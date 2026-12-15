@@ -1,0 +1,210 @@
+/**
+ * 48h appeals / challenges (spec AC-08). $RLO bond → 5-model re-evaluation → upheld (bond + bonus back, scores amended)
+ * or rejected (bond slashed: 50% incentive pool, 50% treasury).
+ */
+import { keccak256, stringToHex } from "viem";
+import { RLO_CONFIG, type Hex } from "@rialfi/core";
+import { ApiError, type Ctx } from "../context.js";
+import { many, one, tx } from "../db.js";
+import type { Session } from "./auth.js";
+import { computeAndStoreEpoch } from "./epoch-close.js";
+import { runPanel, scoreFromPanel } from "./worker.js";
+
+export const REASON_CODES = { MISSCORED_AI: 1, PLAGIARISM: 2, BOT_ENGAGEMENT: 3, FACTUAL_ERROR: 4 } as const;
+export type ReasonCode = keyof typeof REASON_CODES;
+
+const WINDOW_MS = 48 * 3_600_000;
+
+interface OpenInput {
+  submissionId: string;
+  reasonCode: ReasonCode;
+  evidence: string;
+  txHash?: Hex;
+}
+
+async function loadTarget(ctx: Ctx, submissionId: string) {
+  const s = await one<Record<string, unknown>>(
+    ctx.db,
+    `SELECT s.*, e.proposed_at, e.challenge_deadline, e.is_finalized FROM submissions s JOIN epochs e ON e.epoch_id=s.epoch_id WHERE s.id=$1`,
+    [submissionId],
+  );
+  if (!s) throw new ApiError(404, "NOT_FOUND", "submission not found");
+  return s;
+}
+
+/** Window: 48h after scoring, or the epoch root's 48h challenge window. On-chain bonds need the root to be proposed. */
+export function disputeWindow(s: Record<string, unknown>, now: Date) {
+  const scoredDeadline = s.scored_at ? new Date((s.scored_at as Date).getTime() + WINDOW_MS) : null;
+  const rootDeadline = (s.challenge_deadline as Date | null) ?? null;
+  const deadline = [scoredDeadline, rootDeadline].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  return { deadline, open: Boolean(deadline && now < deadline && !s.is_finalized) };
+}
+
+export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
+  if (!(body.reasonCode in REASON_CODES)) throw new ApiError(400, "INVALID_REASON", "unknown appeal reason");
+  const evidence = (body.evidence ?? "").trim();
+  if (evidence.length < 10 || evidence.length > 2000) throw new ApiError(400, "EVIDENCE_REQUIRED", "explain the appeal in 10 to 2000 characters");
+  const s = await loadTarget(ctx, body.submissionId);
+  if (!["scored", "gate_failed"].includes(s.status as string)) throw new ApiError(409, "NOT_DISPUTABLE", "only scored submissions can be appealed");
+  const own = s.creator_id === sess.creatorId;
+  if (own && body.reasonCode !== "MISSCORED_AI") throw new ApiError(400, "INVALID_REASON", "for your own post, choose 'The AI scored it wrong'");
+  if (!own && body.reasonCode === "MISSCORED_AI") throw new ApiError(400, "INVALID_REASON", "'The AI scored it wrong' is only for your own posts");
+  const w = disputeWindow(s, ctx.now());
+  if (!w.open) throw new ApiError(409, "WINDOW_CLOSED", "the 48-hour appeal window has closed");
+  const existing = await one(ctx.db, "SELECT 1 FROM disputes WHERE submission_id=$1 AND status IN ('open','re_evaluating')", [s.id]);
+  if (existing) throw new ApiError(409, "DISPUTE_EXISTS", "this submission already has an open appeal");
+
+  const evidenceCid = `rialfi-evidence:${keccak256(stringToHex(evidence))}`;
+  const bond = RLO_CONFIG.disputeBond;
+  let onchainId: bigint | null = null;
+  let txHash: Hex | null = null;
+  if (ctx.chain.enabled) {
+    if (!s.proposed_at) {
+      throw new ApiError(409, "EPOCH_NOT_PROPOSED", "on-chain appeals open once the epoch root is proposed, for 48 hours after the epoch closes", { deadline: w.deadline?.toISOString() });
+    }
+    if (!body.txHash) {
+      return {
+        requiresTx: true,
+        bondAtto: bond.toString(),
+        to: ctx.chain.deployment!.DisputeModule,
+        calldata: ctx.chain.disputeCalldata(s.epoch_id as number, s.submission_hash as Hex, REASON_CODES[body.reasonCode], evidenceCid, bond),
+        evidenceCid,
+      };
+    }
+    const v = await ctx.chain.verifyDisputeOpened(body.txHash, sess.address, s.submission_hash as Hex).catch((e) => {
+      throw new ApiError(422, "TX_INVALID", (e as Error).message);
+    });
+    onchainId = v.disputeId;
+    txHash = body.txHash;
+  } else if (!ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO appeal bond needs a chain connection");
+
+  const id = await tx(ctx.db, async (c) => {
+    const row = await one<{ id: string }>(
+      c,
+      `INSERT INTO disputes(onchain_dispute_id, submission_id, challenger_id, reason_code, evidence_cid, bond_amount_atto, status, deadline, onchain_tx_hash, previous_points, evidence_text)
+       VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10) RETURNING id`,
+      [onchainId?.toString() ?? null, s.id, sess.creatorId, body.reasonCode, evidenceCid, bond.toString(), w.deadline, txHash, s.final_points, evidence],
+    );
+    await c.query("UPDATE submissions SET status='disputed' WHERE id=$1", [s.id]);
+    await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_bond',$3,$4)", [
+      sess.creatorId,
+      s.id,
+      (-bond).toString(),
+      txHash,
+    ]);
+    return row!.id;
+  });
+  return { disputeId: id, status: "open", bondAtto: bond.toString(), deadline: w.deadline?.toISOString() ?? null };
+}
+
+/** 5-model re-evaluation and resolution. Runs from the worker loop (or immediately in tests). */
+export async function resolveDispute(ctx: Ctx, disputeId: string) {
+  const d = await one<Record<string, unknown>>(ctx.db, "UPDATE disputes SET status='re_evaluating' WHERE id=$1 AND status='open' RETURNING *", [disputeId]);
+  if (!d) return null;
+  try {
+    const s = await one<Record<string, unknown>>(
+      ctx.db,
+      `SELECT s.*, cp.knowledge_base, e.proposed_at FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id JOIN epochs e ON e.epoch_id=s.epoch_id WHERE s.id=$1`,
+      [d.submission_id],
+    );
+    const { agg } = await runPanel(ctx, s!, { forceFive: true });
+    const eng = { likes: s!.likes_count as number, reposts: s!.reposts_count as number, replies: s!.replies_count as number, impressions: s!.impressions_count as number };
+    const sc = scoreFromPanel(agg, eng);
+    const prev = Number(d.previous_points);
+    const reason = d.reason_code as ReasonCode;
+    // Upheld when the 5-model panel moves the score materially in the direction the appeal argued.
+    const upheld = reason === "MISSCORED_AI" ? sc.points > prev * 1.1 + 0.5 : sc.points < prev * 0.9;
+    const prevStatus = Number(prev) > 0 ? "scored" : "gate_failed";
+    const bond = BigInt(String(d.bond_amount_atto));
+    const bonus = upheld ? (bond * 5000n) / 10_000n : 0n;
+
+    await tx(ctx.db, async (c) => {
+      if (upheld) {
+        await c.query(
+          `UPDATE submissions SET status=$2, gate_scores=$3, m_gate=$4, q_qual=$5, q_eng=$6, reply_quality=$7, final_points=$8, ep_score=$9, tq_score=$10, me_score=$11, slop_flags=$12, quality_spread=$13 WHERE id=$1`,
+          [
+            s!.id,
+            sc.pass ? "scored" : "gate_failed",
+            agg.gates,
+            sc.mGate.toFixed(2),
+            sc.qQual.toFixed(4),
+            sc.qEng.toFixed(4),
+            agg.qr.toFixed(4),
+            sc.points.toFixed(4),
+            agg.ep.toFixed(2),
+            agg.tq.toFixed(2),
+            agg.me.toFixed(2),
+            agg.slopFlags,
+            agg.qualitySpread.toFixed(3),
+          ],
+        );
+      } else {
+        await c.query("UPDATE submissions SET status=$2 WHERE id=$1", [s!.id, prevStatus]);
+      }
+    });
+
+    // Amend the epoch root if it was already proposed and the scores changed.
+    let amendedRoot: Hex | null = null;
+    let amendedCid = "";
+    if (upheld && s!.proposed_at) {
+      const r = await computeAndStoreEpoch(ctx, s!.epoch_id as number, { amend: true });
+      amendedRoot = r.result.merkleRoot;
+      amendedCid = r.cid;
+    }
+    const attestation = keccak256(stringToHex(JSON.stringify({ disputeId, upheld, points: sc.points, gates: agg.gates })));
+    let resolveTx: Hex | null = null;
+    if (ctx.chain.enabled && d.onchain_dispute_id) {
+      resolveTx = await ctx.chain.resolveDispute(BigInt(String(d.onchain_dispute_id)), upheld, amendedRoot, amendedCid, attestation);
+    }
+    const notes = upheld
+      ? `Appeal upheld by a 5-model panel: score ${prev.toFixed(1)} → ${sc.points.toFixed(1)}. Bond refunded with a 50% bonus.`
+      : `Appeal rejected: a 5-model panel gave ${sc.points.toFixed(1)} points (was ${prev.toFixed(1)}). The bond is kept: 50% to the incentive pool, 50% to the treasury.`;
+    await tx(ctx.db, async (c) => {
+      await c.query("UPDATE disputes SET status=$2, resolved_at=NOW(), resolution_notes=$3, reevaluation=$4 WHERE id=$1", [
+        disputeId,
+        upheld ? "upheld" : "rejected",
+        notes,
+        JSON.stringify({ gates: agg.gates, points: sc.points, previousPoints: prev, slopFlags: agg.slopFlags, amendedRoot, resolveTx }),
+      ]);
+      if (upheld) {
+        await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_refund',$3,$4)", [
+          d.challenger_id,
+          s!.id,
+          (bond + bonus).toString(),
+          resolveTx,
+        ]);
+      }
+    });
+    return { disputeId, upheld, points: sc.points, previousPoints: prev, amendedRoot };
+  } catch (e) {
+    await ctx.db.query("UPDATE disputes SET status='open' WHERE id=$1 AND status='re_evaluating'", [disputeId]);
+    throw e;
+  }
+}
+
+export async function resolveOpenDisputes(ctx: Ctx, log: (m: string) => void = () => {}) {
+  const rows = await many<{ id: string }>(ctx.db, "SELECT id FROM disputes WHERE status='open' ORDER BY created_at LIMIT 3");
+  for (const r of rows) {
+    try {
+      const out = await resolveDispute(ctx, r.id);
+      if (out) log(`dispute ${r.id}: ${out.upheld ? "UPHELD" : "REJECTED"}`);
+    } catch (e) {
+      log(`dispute ${r.id} re-evaluation failed: ${(e as Error).message}`);
+    }
+  }
+}
+
+export async function getDispute(ctx: Ctx, id: string) {
+  const d = await one(ctx.db, "SELECT d.*, d.bond_amount_atto::text AS bond_amount_atto FROM disputes d WHERE d.id=$1", [id]);
+  if (!d) throw new ApiError(404, "NOT_FOUND", "appeal not found");
+  return d;
+}
+
+export async function listMyDisputes(ctx: Ctx, s: Session) {
+  return many(
+    ctx.db,
+    `SELECT d.id, d.submission_id, d.reason_code, d.status, d.bond_amount_atto::text AS bond_amount_atto, d.resolution_notes, d.deadline, d.created_at, d.resolved_at, d.reevaluation
+     FROM disputes d WHERE d.challenger_id=$1 ORDER BY d.created_at DESC LIMIT 50`,
+    [s.creatorId],
+  );
+}

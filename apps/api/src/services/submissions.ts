@@ -1,0 +1,430 @@
+import {
+  AdapterError,
+  PLATFORM_LABEL,
+  RIALO_MENTION,
+  RLO_CONFIG,
+  TIERS,
+  detectPlatform,
+  finalize,
+  looksLikePromptInjection,
+  qEng,
+  quotaStatus,
+  quoteSubmission,
+  refreshFee,
+  submissionPoints,
+  utcDay,
+  isDuplicate,
+  type CanonicalPost,
+  type Hex,
+  type SocialPlatform,
+} from "@rialfi/core";
+import { ApiError, type Ctx } from "../context.js";
+import { many, one, toVector, tx } from "../db.js";
+import { submissionHashFor } from "../chain.js";
+import type { Session } from "./auth.js";
+import { applyCheckinTx, boostedToday } from "./checkin.js";
+import { ensureEpoch, epochIdAt } from "./epochs.js";
+import { buildExplainer } from "./explainer.js";
+
+export interface DemoContent {
+  text: string;
+  mediaDescriptions?: string[];
+  likes?: number;
+  reposts?: number;
+  replies?: number;
+  impressions?: number;
+  repliesSample?: string[];
+  isThread?: boolean;
+}
+
+export interface SubmitInput {
+  url: string;
+  campaignSlug?: string;
+  txHash?: Hex;
+  demoContent?: DemoContent;
+}
+
+interface Check {
+  key: string;
+  label: string;
+  ok: boolean;
+  detail?: string;
+}
+
+const MAX_POST_AGE_DAYS = 14;
+const ACTIVE_STATUSES = "('pending_fetch','evaluating','escalated','scored','gate_failed','disputed','finalized')";
+
+async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, handle: string | null, demo?: DemoContent): Promise<CanonicalPost> {
+  const found = detectPlatform(ctx.adapters, url);
+  if (!found) throw new ApiError(400, "INVALID_URL", "Link not recognised. Paste a link to a post on X, Bluesky, Farcaster or Threads.");
+  if (demo) {
+    if (!ctx.cfg.demoMode) throw new ApiError(403, "DEMO_DISABLED", "demo mode is off on this server");
+    const media = demo.mediaDescriptions ?? [];
+    // Demo snapshots are still bound to the handle in the URL, so you can't submit someone else's post.
+    const urlHandle = (found.parsed.handle ?? "unknown").replace(/^@/, "").toLowerCase();
+    const sameAuthor = handle !== null && handle.replace(/^@/, "").toLowerCase() === urlHandle;
+    return finalize({
+      platform: found.adapter.platform,
+      externalPostId: found.parsed.externalPostId,
+      canonicalUrl: found.parsed.canonicalUrl,
+      authorPlatformUserId: sameAuthor && identityUserId ? identityUserId : `demo:${urlHandle}`,
+      authorHandle: urlHandle,
+      text: demo.text,
+      postedAt: ctx.now(),
+      mediaUrls: media.map((_, i) => `demo://media/${i}`),
+      mediaDescriptions: media,
+      hasOriginalMedia: media.length > 0,
+      isThread: Boolean(demo.isThread),
+      engagement: { likes: demo.likes ?? 0, reposts: demo.reposts ?? 0, replies: demo.replies ?? 0, impressions: demo.impressions ?? 0 },
+      repliesSample: demo.repliesSample ?? [],
+      mentionsRialo: RIALO_MENTION.test(demo.text) || /\/rialo\b/i.test(demo.text),
+    });
+  }
+  try {
+    return await found.adapter.fetchPost(url);
+  } catch (e) {
+    if (e instanceof AdapterError) throw new ApiError(e.code === "UNAVAILABLE" ? 501 : e.code === "NOT_FOUND" ? 404 : 422, e.code, e.message);
+    throw e;
+  }
+}
+
+/** Shared pre-flight used by both the free preview and the real submit (blueprint §2.2 — before any $RLO tx). */
+async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
+  const found = detectPlatform(ctx.adapters, input.url);
+  if (!found) throw new ApiError(400, "INVALID_URL", "Link not recognised. Paste a link to a post on X, Bluesky, Farcaster or Threads.");
+  const platform = found.adapter.platform as SocialPlatform;
+  const identity = await one<{ id: string; platform_user_id: string; handle: string }>(
+    ctx.db,
+    "SELECT id, platform_user_id, handle FROM social_identities WHERE creator_id=$1 AND platform=$2 AND is_active LIMIT 1",
+    [s.creatorId, platform],
+  );
+  const post = await snapshot(ctx, input.url, identity?.platform_user_id ?? null, identity?.handle ?? null, input.demoContent);
+  const today = utcDay(ctx.now());
+  const epochId = epochIdAt(ctx, ctx.now());
+
+  const campaign = input.campaignSlug
+    ? await one<{ id: string; title: string; status: string; min_tier: number; allowed_platforms: string; starts_at: Date; ends_at: Date }>(
+        ctx.db,
+        "SELECT id, title, status, min_tier, allowed_platforms::text, starts_at, ends_at FROM campaigns WHERE slug=$1",
+        [input.campaignSlug],
+      )
+    : null;
+  if (input.campaignSlug && !campaign) throw new ApiError(404, "CAMPAIGN_NOT_FOUND", "campaign not found");
+  const creator = (await one<{ current_tier: number }>(ctx.db, "SELECT current_tier FROM creators WHERE id=$1", [s.creatorId]))!;
+
+  const days = await many<{ d: string }>(
+    ctx.db,
+    `SELECT to_char(submitted_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS d FROM submissions WHERE creator_id=$1 AND submitted_at >= $2 AND status IN ${ACTIVE_STATUSES}`,
+    [s.creatorId, new Date(ctx.now().getTime() - 8 * 86_400_000)],
+  );
+  const quota = quotaStatus(
+    days.map((x) => x.d),
+    today,
+  );
+  const existing = await one<{ id: string; status: string; creator_id: string }>(ctx.db, "SELECT id, status, creator_id FROM submissions WHERE platform=$1 AND external_post_id=$2", [
+    platform,
+    post.externalPostId,
+  ]);
+
+  const embedding = await ctx.embed(post.text);
+  const nearest = await one<{ sim: number }>(
+    ctx.db,
+    `SELECT 1 - (embedding <=> $1::vector) AS sim FROM submissions
+     WHERE epoch_id=$2 AND embedding IS NOT NULL AND status IN ${ACTIVE_STATUSES} AND NOT (platform=$3 AND external_post_id=$4)
+     ORDER BY embedding <=> $1::vector LIMIT 1`,
+    [toVector(embedding), epochId, platform, post.externalPostId],
+  );
+  const duplicateSimilarity = Math.max(0, Number(nearest?.sim ?? 0));
+
+  const streak = await one<{ free_submit_vouchers: number }>(ctx.db, "SELECT free_submit_vouchers FROM creator_streaks WHERE creator_id=$1", [s.creatorId]);
+  const quote = quoteSubmission({ freeVouchers: streak?.free_submit_vouchers ?? 0, boostedToday: await boostedToday(ctx.db, s.creatorId, today) });
+  const ageDays = (ctx.now().getTime() - post.postedAt.getTime()) / 86_400_000;
+
+  const checks: Check[] = [
+    { key: "public", label: "Link works and the post is public", ok: true },
+    {
+      key: "owner",
+      label: `Your ${PLATFORM_LABEL[platform]} account is linked and wrote this post`,
+      ok: Boolean(identity && identity.platform_user_id.toLowerCase() === post.authorPlatformUserId.toLowerCase()),
+      detail: !identity ? `Link your ${PLATFORM_LABEL[platform]} account in Passport first` : undefined,
+    },
+    { key: "mention", label: "Mentions @RialoHQ (or posted in /rialo)", ok: post.mentionsRialo },
+    { key: "fresh", label: `Posted in the last ${MAX_POST_AGE_DAYS} days`, ok: ageDays <= MAX_POST_AGE_DAYS },
+    {
+      key: "new",
+      label: "Not submitted before",
+      ok: !existing || (existing.status === "rate_limited" && existing.creator_id === s.creatorId),
+    },
+    { key: "duplicate", label: "Not a copy of another post (under 88% similar)", ok: !isDuplicate(duplicateSimilarity), detail: `closest match ${(duplicateSimilarity * 100).toFixed(1)}%` },
+    { key: "quota", label: `Within limits: ${quota.dailyUsed} of ${quota.dailyMax} today, ${quota.weeklyUsed} of ${quota.weeklyMax} this week`, ok: quota.allowed },
+  ];
+  if (campaign) {
+    const now = ctx.now();
+    checks.push({ key: "campaign", label: `Campaign "${campaign.title}" is running`, ok: campaign.status === "active" && now >= campaign.starts_at && now <= campaign.ends_at });
+    checks.push({ key: "tier", label: campaign.min_tier > 0 ? `Your tier meets the campaign minimum (${TIERS[campaign.min_tier]?.name ?? campaign.min_tier})` : "Open to every tier", ok: creator.current_tier >= campaign.min_tier });
+    checks.push({ key: "platform", label: `The campaign accepts ${PLATFORM_LABEL[platform]} posts`, ok: campaign.allowed_platforms.includes(platform) });
+  }
+
+  const warnings: string[] = [];
+  if (looksLikePromptInjection(post.text)) warnings.push("The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the deposit can be lost.");
+  if (!post.hasOriginalMedia) warnings.push("Without an original image or diagram, the original media score will be 0. A screenshot of something you built or a diagram you drew helps.");
+  if (post.text.split(/\s+/).length < 25) warnings.push("The post is very short. Concrete technical explanations usually score higher on depth.");
+
+  const failed = checks.find((c) => !c.ok);
+  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today };
+}
+
+export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
+  const r = await runChecks(ctx, s, input);
+  const submissionHash = submissionHashFor(s.address, r.post.canonicalUrl);
+  const engNow = qEng({ reposts: r.post.engagement.reposts, likes: r.post.engagement.likes, replies: r.post.engagement.replies, impressions: r.post.engagement.impressions }, 0);
+  return {
+    eligible: !r.failed,
+    blockReason: r.failed?.key ?? null,
+    duplicateSimilarity: r.duplicateSimilarity,
+    requiresRloDepositAtto: r.quote.depositAtto.toString(),
+    usesFreeVoucher: r.quote.usesFreeVoucher,
+    discountAppliedPct: r.quote.discountAppliedPct,
+    passRefundAtto: ((r.quote.depositAtto * RLO_CONFIG.passRefundBps) / 10_000n).toString(),
+    warnings: r.warnings,
+    checks: r.checks,
+    submissionHash,
+    platform: r.platform,
+    quota: r.quota,
+    preview: {
+      text: r.post.text,
+      author: r.post.authorHandle,
+      postedAt: r.post.postedAt.toISOString(),
+      media: r.post.mediaDescriptions,
+      engagement: r.post.engagement,
+      canonicalUrl: r.post.canonicalUrl,
+    },
+    estimate: {
+      // Impact simulator: a basic pass vs. a strong pass, with today's engagement.
+      lowPoints: Math.round(submissionPoints(1, 0.4, engNow)),
+      highPoints: Math.round(submissionPoints(1.5, 0.8, Math.min(1, engNow + 0.15))),
+    },
+    escrowAddress: ctx.chain.deployment?.SubmissionFeeEscrow ?? null,
+  };
+}
+
+export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput) {
+  const r = await runChecks(ctx, s, input);
+  const submissionHash = submissionHashFor(s.address, r.post.canonicalUrl);
+  const baseCols = [r.epochId, r.campaign?.id ?? null, s.creatorId, r.platform, r.post.externalPostId, r.post.canonicalUrl, r.post.text, r.post.contentHash, r.post.postedAt];
+
+  // Hard failures that never create a record.
+  for (const key of ["owner", "mention", "fresh", "new", "campaign", "tier", "platform"]) {
+    const c = r.checks.find((x) => x.key === key && !x.ok);
+    if (c) throw new ApiError(key === "new" ? 409 : 422, `CHECK_${key.toUpperCase()}`, c.detail ?? c.label, { checks: r.checks });
+  }
+
+  // AC-03: duplicates are recorded and rejected with zero LLM calls and zero $RLO spent.
+  // AC-02: over-quota submissions are recorded as rate_limited.
+  const terminal = isDuplicate(r.duplicateSimilarity) ? "duplicate_rejected" : !r.quota.allowed ? "rate_limited" : null;
+  if (terminal) {
+    const row = await tx(ctx.db, async (c) => {
+      await ensureEpoch(ctx, c, r.epochId);
+      if (r.existing) await c.query("DELETE FROM submissions WHERE id=$1", [r.existing.id]);
+      return one<{ id: string }>(
+        c,
+        `INSERT INTO submissions(epoch_id, campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at, status, max_similarity, snapshot_source, submitted_at)
+         VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13,$14) RETURNING id`,
+        [...baseCols, r.identity!.id, terminal, r.duplicateSimilarity.toFixed(4), input.demoContent ? "demo" : "live", ctx.now()],
+      );
+    });
+    return { submissionId: row!.id, status: terminal, duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 0, depositAtto: "0" };
+  }
+
+  // $RLO deposit (skipped for the free voucher).
+  const deposit = r.quote.depositAtto;
+  let depositTx: Hex | null = null;
+  if (deposit > 0n) {
+    if (ctx.chain.enabled) {
+      if (!input.txHash) throw new ApiError(402, "DEPOSIT_REQUIRED", "send the $RLO deposit first", { requiresRloDepositAtto: deposit.toString(), submissionHash });
+      await ctx.chain.verifySubmissionDeposit(input.txHash, submissionHash, s.address, deposit).catch((e) => {
+        throw new ApiError(422, "DEPOSIT_INVALID", (e as Error).message);
+      });
+      depositTx = input.txHash;
+    } else if (!ctx.cfg.allowSimulatedRlo) {
+      throw new ApiError(503, "CHAIN_UNAVAILABLE", "$RLO deposits need a chain connection");
+    }
+  }
+
+  const id = await tx(ctx.db, async (c) => {
+    await ensureEpoch(ctx, c, r.epochId);
+    if (r.quote.usesFreeVoucher) {
+      const v = await one(c, "UPDATE creator_streaks SET free_submit_vouchers = free_submit_vouchers - 1 WHERE creator_id=$1 AND free_submit_vouchers > 0 RETURNING 1", [s.creatorId]);
+      if (!v) throw new ApiError(409, "VOUCHER_GONE", "the free voucher is already used, run the check again");
+    }
+    if (r.existing) await c.query("DELETE FROM submissions WHERE id=$1", [r.existing.id]);
+    const row = await one<{ id: string }>(
+      c,
+      `INSERT INTO submissions(epoch_id, campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at,
+          media_urls, has_original_media, embedding, max_similarity, likes_count, reposts_count, replies_count, impressions_count, status,
+          submission_hash, used_free_voucher, deposit_atto, deposit_tx_hash, deposit_status, is_thread, replies_sample, media_descriptions, snapshot_source, submitted_at)
+       VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13::vector,$14,$15,$16,$17,$18,'evaluating',$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id`,
+      [
+        ...baseCols,
+        r.identity!.id,
+        JSON.stringify(r.post.mediaUrls),
+        r.post.hasOriginalMedia,
+        toVector(r.embedding),
+        r.duplicateSimilarity.toFixed(4),
+        r.post.engagement.likes,
+        r.post.engagement.reposts,
+        r.post.engagement.replies,
+        r.post.engagement.impressions,
+        submissionHash,
+        r.quote.usesFreeVoucher,
+        deposit.toString(),
+        depositTx,
+        deposit > 0n ? "held" : "none",
+        r.post.isThread,
+        JSON.stringify(r.post.repliesSample),
+        JSON.stringify(r.post.mediaDescriptions),
+        input.demoContent ? "demo" : "live",
+        ctx.now(),
+      ],
+    );
+    if (deposit > 0n) {
+      await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'submission_deposit',$3,$4)", [
+        s.creatorId,
+        row!.id,
+        (-deposit).toString(),
+        depositTx,
+      ]);
+    }
+    // Check-in & submit are merged for beginners (blueprint §2.1).
+    await applyCheckinTx(c, s.creatorId, r.today, "auto_via_submit", 0n, null);
+    return row!.id;
+  });
+  return { submissionId: id, status: "evaluating", duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 20, depositAtto: deposit.toString() };
+}
+
+export async function getSubmission(ctx: Ctx, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, "NOT_FOUND", "submission not found");
+  const s = await one<Record<string, unknown>>(
+    ctx.db,
+    `SELECT s.*, c.rialo_address, c.display_name, si.handle, cp.slug AS campaign_slug, cp.title AS campaign_title,
+       (SELECT row_to_json(d) FROM (SELECT id, status, resolution_notes, created_at FROM disputes WHERE submission_id=s.id ORDER BY created_at DESC LIMIT 1) d) AS dispute
+     FROM submissions s JOIN creators c ON c.id=s.creator_id JOIN social_identities si ON si.id=s.social_identity_id
+     LEFT JOIN campaigns cp ON cp.id=s.campaign_id WHERE s.id=$1`,
+    [id],
+  );
+  if (!s) throw new ApiError(404, "NOT_FOUND", "submission not found");
+  const evals = await many<Record<string, unknown>>(ctx.db, "SELECT * FROM ai_evaluations WHERE submission_id=$1 ORDER BY round_number, created_at", [id]);
+  const gates = (s.gate_scores as number[] | null) ?? null;
+  return {
+    id: s.id,
+    status: s.status,
+    platform: s.platform,
+    canonicalUrl: s.canonical_url,
+    text: s.content_text,
+    author: { address: s.rialo_address, handle: s.handle },
+    campaign: s.campaign_slug ? { slug: s.campaign_slug, title: s.campaign_title } : null,
+    postedAt: s.posted_at,
+    submittedAt: s.submitted_at,
+    scoredAt: s.scored_at,
+    gates,
+    mGate: Number(s.m_gate),
+    qQual: Number(s.q_qual),
+    qEng: Number(s.q_eng),
+    quality: s.ep_score === null ? null : { ep: Number(s.ep_score), tq: Number(s.tq_score), me: Number(s.me_score), qr: Number(s.reply_quality) },
+    finalPoints: Number(s.final_points),
+    engagement: { likes: s.likes_count, reposts: s.reposts_count, replies: s.replies_count, impressions: s.impressions_count, refreshed: s.engagement_refreshed },
+    duplicateSimilarity: s.max_similarity === null ? null : Number(s.max_similarity),
+    slopFlags: s.slop_flags,
+    escalationReasons: s.escalation_reasons,
+    qualitySpread: s.quality_spread === null ? null : Number(s.quality_spread),
+    deposit: { atto: String(s.deposit_atto), status: s.deposit_status, usedFreeVoucher: s.used_free_voucher, depositTx: s.deposit_tx_hash, settleTx: s.settle_tx_hash },
+    snapshotSource: s.snapshot_source,
+    contentHash: s.content_hash,
+    submissionHash: s.submission_hash,
+    dispute: s.dispute ?? null,
+    disputeDeadline: s.scored_at ? new Date((s.scored_at as Date).getTime() + 48 * 3_600_000).toISOString() : null,
+    explainer: buildExplainer(s, evals),
+    modelEvaluations: evals.map((e) => ({
+      round: e.round_number,
+      provider: e.model_provider,
+      modelId: e.model_id,
+      promptVersion: e.prompt_version,
+      scores: {
+        gates: [e.g_alignment, e.g_accuracy, e.g_compliance, e.g_originality],
+        ep: Number(e.ep_score),
+        tq: Number(e.tq_score),
+        me: Number(e.me_score),
+        qr: Number(e.qr_score),
+      },
+      slopFlags: e.slop_flags,
+      reasoning: e.reasoning_json,
+      responseHash: e.response_hash,
+      latencyMs: e.latency_ms,
+    })),
+  };
+}
+
+export async function listMySubmissions(ctx: Ctx, s: Session) {
+  return many(
+    ctx.db,
+    `SELECT s.id, s.platform, s.canonical_url, left(s.content_text, 160) AS excerpt, s.status, s.final_points::float AS points, s.gate_scores,
+        s.deposit_atto::text AS deposit_atto, s.deposit_status, s.used_free_voucher, s.submitted_at, s.scored_at, s.epoch_id, cp.title AS campaign_title
+     FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id WHERE s.creator_id=$1 ORDER BY s.submitted_at DESC LIMIT 50`,
+    [s.creatorId],
+  );
+}
+
+export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: { txHash?: Hex; demoEngagement?: Partial<DemoContent> }) {
+  const row = await one<Record<string, unknown>>(ctx.db, "SELECT * FROM submissions WHERE id=$1 AND creator_id=$2", [id, s.creatorId]);
+  if (!row) throw new ApiError(404, "NOT_FOUND", "submission not found");
+  if (!["scored", "finalized"].includes(row.status as string)) throw new ApiError(409, "NOT_SCORED", "only posts that passed can be refreshed");
+  if (row.engagement_refreshed) throw new ApiError(409, "ALREADY_REFRESHED", "engagement can be refreshed once per post");
+  const ep = await one<{ proposed_at: Date | null }>(ctx.db, "SELECT proposed_at FROM epochs WHERE epoch_id=$1", [row.epoch_id]);
+  if (ep?.proposed_at) throw new ApiError(409, "EPOCH_CLOSED", "this post's epoch is closed, so engagement can no longer be refreshed");
+  const readyAt = new Date((row.posted_at as Date).getTime() + 72 * 3_600_000);
+  if (ctx.now() < readyAt) throw new ApiError(409, "TOO_EARLY", `you can refresh from ${readyAt.toISOString()}`, { readyAt: readyAt.toISOString() });
+
+  const creator = (await one<{ current_tier: number }>(ctx.db, "SELECT current_tier FROM creators WHERE id=$1", [s.creatorId]))!;
+  const fee = refreshFee(creator.current_tier);
+  let feeTx: Hex | null = null;
+  if (fee > 0n) {
+    const treasury = process.env.TREASURY_ADDRESS as Hex | undefined;
+    if (ctx.chain.enabled && treasury) {
+      if (!body.txHash) throw new ApiError(402, "FEE_REQUIRED", "send the $RLO refresh fee first", { feeAtto: fee.toString(), treasury });
+      await ctx.chain.verifyRloTransfer(body.txHash, s.address, treasury, fee).catch((e) => {
+        throw new ApiError(422, "FEE_INVALID", (e as Error).message);
+      });
+      feeTx = body.txHash;
+    } else if (!ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO refresh fee needs a chain connection");
+  }
+
+  let eng: { likes: number; reposts: number; replies: number; impressions: number };
+  if (row.snapshot_source === "demo") {
+    if (!ctx.cfg.demoMode) throw new ApiError(403, "DEMO_DISABLED", "demo mode is off");
+    const d = body.demoEngagement ?? {};
+    eng = { likes: d.likes ?? (row.likes_count as number), reposts: d.reposts ?? (row.reposts_count as number), replies: d.replies ?? (row.replies_count as number), impressions: d.impressions ?? (row.impressions_count as number) };
+  } else {
+    const post = await snapshot(ctx, row.canonical_url as string, null, null);
+    eng = post.engagement;
+  }
+  // only count growth, never shrink
+  eng = {
+    likes: Math.max(eng.likes, row.likes_count as number),
+    reposts: Math.max(eng.reposts, row.reposts_count as number),
+    replies: Math.max(eng.replies, row.replies_count as number),
+    impressions: Math.max(eng.impressions, row.impressions_count as number),
+  };
+  const prev = Number(row.final_points);
+  const newQEng = qEng(eng, Number(row.reply_quality));
+  const candidate = submissionPoints(Number(row.m_gate), Number(row.q_qual), newQEng);
+  const delta = Math.max(0, candidate - prev);
+  await tx(ctx.db, async (c) => {
+    await c.query(
+      `UPDATE submissions SET likes_count=$2, reposts_count=$3, replies_count=$4, impressions_count=$5, q_eng=$6, final_points=$7,
+         engagement_refreshed=TRUE, refresh_baseline_points=$8 WHERE id=$1`,
+      [id, eng.likes, eng.reposts, eng.replies, eng.impressions, newQEng.toFixed(4), (prev + delta).toFixed(4), prev.toFixed(4)],
+    );
+    if (fee > 0n) await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'engagement_refresh_fee',$3,$4)", [s.creatorId, id, (-fee).toString(), feeTx]);
+  });
+  return { submissionId: id, prevPoints: prev, newPoints: prev + delta, deltaPoints: delta, feeAtto: fee.toString() };
+}

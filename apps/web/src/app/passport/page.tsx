@@ -1,0 +1,581 @@
+"use client";
+
+import { useState } from "react";
+import type { Address, Hex } from "viem";
+import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, TIERS } from "@rialfi/core/client";
+import { api, type SubmissionDetail } from "@/lib/api";
+import { useWallet } from "@/lib/wallet";
+import { useApi } from "@/lib/use-api";
+import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
+import { ScoreExplainer } from "@/components/explainer";
+import { ConnectModal } from "@/components/shell";
+import { Badge, Button, Card, Empty, Modal, Notice, PanelHead, ProgressBar, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
+
+interface MySubmission {
+  id: string;
+  platform: string;
+  canonical_url: string;
+  excerpt: string;
+  status: string;
+  points: number;
+  deposit_atto: string;
+  deposit_status: string;
+  used_free_voucher: boolean;
+  submitted_at: string;
+  scored_at: string | null;
+  campaign_title: string | null;
+}
+interface Gate {
+  gate_id: string;
+  name: string;
+  min_tier: number;
+  min_rep_score: number;
+  min_mindshare_bps: number;
+  max_claims: number | null;
+  claimed_count: number;
+  campaign_slug: string | null;
+}
+interface GateCheck {
+  eligible: boolean;
+  alreadyClaimed: boolean;
+  missingRequirements: Array<{ key: string; label: string }>;
+  needsProof: boolean;
+}
+
+const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
+
+/* ------------------------------------------------------------ passport card */
+
+function PassportCard() {
+  const w = useWallet();
+  const me = w.me!;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "teal" | "red"; text: string } | null>(null);
+  const onchain = w.config?.rloMode === "onchain";
+  const canMint = onchain && me.latestEpoch?.finalized && me.tier > 0;
+
+  const mint = async () => {
+    if (!me.latestEpoch || !w.config?.chain) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const p = await api<{ leaf: Record<string, string | number>; proof: Hex[] }>(`/v1/epochs/${me.latestEpoch.epochId}/proof/${w.address}`);
+      await w.write({ address: w.config.chain.ReputationPassport as Address, abi: ReputationPassportAbi, functionName: "mintOrSyncPassport", args: [me.latestEpoch.epochId, { ...p.leaf, epochPointsScaled: BigInt(p.leaf.epochPointsScaled!) }, p.proof] });
+      setMsg({ tone: "teal", text: "Your Passport is up to date on chain." });
+    } catch (e) {
+      setMsg({ tone: "red", text: (e as Error).message.split("\n")[0]! });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pillars: Array<[string, number, number, string]> = [
+    ["Content", me.pillars.social, SCORING.rep.social, "Scores of your passing posts"],
+    ["On-chain", me.pillars.onchain, SCORING.rep.chain, "Activity from this wallet"],
+    ["Trust", me.pillars.trust, SCORING.rep.trust, "Streaks, clean history, referrals"],
+  ];
+
+  return (
+    <Card className="overflow-hidden p-0 sm:p-0">
+      {/* The Passport itself: a soulbound token, drawn as a solid slate card in both themes. */}
+      <div className="bg-[#0f1419] p-6 text-[#edf0f3] dark:bg-sunken">
+        <div className="flex items-start justify-between gap-4 text-xs text-[#9ba5b0]">
+          <span>Reputation Passport</span>
+          <span className="num">{shortAddr(me.address)}</span>
+        </div>
+        <div className="mt-6 flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-xs text-[#9ba5b0]">Tier {me.tier}</div>
+            <div className="truncate font-display text-[2rem] font-bold leading-tight">{me.tierName}</div>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="num text-[2rem] leading-tight">{num(me.repScore)}</div>
+            <div className="text-xs text-[#9ba5b0]">of 1,000</div>
+          </div>
+        </div>
+        <ol className="mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
+          {TIERS.map((t) => (
+            <li key={t.id} title={`${t.name}${Number.isFinite(t.minScore) ? `: ${t.minScore}+` : ""}`}>
+              <div className={cx("h-1 rounded-full", t.id <= me.tier && me.tier > 0 ? "bg-[#46cdc2]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
+              <div className={cx("mt-1.5 truncate text-[10px]", t.id === me.tier ? "text-[#edf0f3]" : "text-[#6f7883]")}>{t.name}</div>
+            </li>
+          ))}
+        </ol>
+        {me.progress.nextName && (
+          <p className="mt-4 text-xs text-[#9ba5b0]">
+            <span className="font-semibold tabular-nums text-[#edf0f3]">{num(me.progress.remaining)}</span> points to {me.progress.nextName}
+          </p>
+        )}
+      </div>
+      <div className="space-y-4 p-6">
+        <div className="text-sm font-semibold">How the score is made</div>
+        {pillars.map(([label, value, wgt, hint]) => (
+          <div key={label}>
+            <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+              <span>
+                {label} <span className="text-xs text-muted">counts {weight(wgt)}</span>
+              </span>
+              <span className="num text-[13px]">{num(value)}</span>
+            </div>
+            <ProgressBar value={(value / 1000) * 100} tone="teal" label={label} />
+            <p className="mt-1 text-xs text-muted">{hint}</p>
+          </div>
+        ))}
+        <p className="border-t border-line pt-4 text-[13px] text-muted">
+          Updated every {SCORING.epochDays} days, when an epoch closes, and anchored on chain. The Passport cannot be transferred.
+        </p>
+        {canMint && (
+          <Button onClick={mint} loading={busy} variant="secondary" size="sm">
+            Update Passport on chain (epoch {me.latestEpoch!.epochId})
+          </Button>
+        )}
+        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------ accounts */
+
+function LinkAccount({ onLinked }: { onLinked: () => void }) {
+  const w = useWallet();
+  const [platform, setPlatform] = useState<"x_manual" | "bluesky" | "farcaster">("x_manual");
+  const [ch, setCh] = useState<{ challengeCode: string; howTo: string; expiresAt: string } | null>(null);
+  const [handle, setHandle] = useState("");
+  const [proofUrl, setProofUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const start = async () => {
+    setErr(null);
+    setBusy(true);
+    try {
+      setCh(await api("/v1/identities/challenge", { body: { platform } }));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verify = async (demo = false) => {
+    setErr(null);
+    setBusy(true);
+    try {
+      const r = await api<{ onchainCalldata: Hex | null }>("/v1/identities/verify", { body: { platform, handle: handle.trim(), proofUrl: proofUrl.trim() || undefined, demo } });
+      if (r.onchainCalldata && w.config?.chain && w.config.rloMode === "onchain") {
+        await w.sendTx(w.config.chain.IdentityRegistry as Address, r.onchainCalldata).catch(() => undefined); // optional on-chain anchor
+      }
+      setCh(null);
+      setHandle("");
+      setProofUrl("");
+      onLinked();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div role="radiogroup" aria-label="Platform" className="flex flex-wrap gap-1.5">
+        {(["x_manual", "bluesky", "farcaster"] as const).map((p) => (
+          <button
+            key={p}
+            role="radio"
+            aria-checked={platform === p}
+            onClick={() => {
+              setPlatform(p);
+              setCh(null);
+            }}
+            className={cx("h-8 rounded-[var(--radius-control)] border px-3 text-[13px] font-semibold", platform === p ? "border-cobalt text-cobalt" : "border-line text-muted hover:text-ink")}
+          >
+            {PLATFORM_NAME[p]}
+          </button>
+        ))}
+        <span className="flex h-8 items-center px-2 text-[13px] text-faint">Threads later</span>
+      </div>
+      {!ch ? (
+        <Button onClick={start} loading={busy} size="sm">
+          Get a verification code
+        </Button>
+      ) : (
+        <div className="space-y-3">
+          <div className="rounded-[var(--radius-control)] bg-sunken p-4">
+            <div className="text-xs text-muted">Your code, valid for 30 minutes</div>
+            <div className="num mt-1 select-all text-xl tracking-wide">{ch.challengeCode}</div>
+            <p className="mt-2 text-sm text-muted">{ch.howTo}</p>
+          </div>
+          <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={platform === "bluesky" ? "yourname.bsky.social" : platform === "farcaster" ? "Farcaster username" : "X username, without @"} className={cx(fieldCls, "h-10 text-sm")} />
+          {platform === "x_manual" && <input value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} placeholder="Link to the X post with the code" className={cx(fieldCls, "h-10 text-sm")} />}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => verify(false)} loading={busy} disabled={!handle.trim()} size="sm">
+              Verify
+            </Button>
+            {w.config?.demoMode && (
+              <Button onClick={() => verify(true)} disabled={busy || !handle.trim()} variant="secondary" size="sm">
+                Verify in demo mode
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {err && <Notice tone="red">{err}</Notice>}
+    </div>
+  );
+}
+
+function Accounts() {
+  const w = useWallet();
+  const ids = w.me!.identities;
+  return (
+    <Card>
+      <PanelHead title="Linked accounts" id="accounts">
+        Posts are only scored from accounts you have proved are yours.
+      </PanelHead>
+      {ids.length > 0 && (
+        <ul className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
+          {ids.map((i) => (
+            <li key={i.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
+              <span>
+                <span className="text-muted">{PLATFORM_NAME[i.platform]}</span> <b>@{i.handle}</b>
+              </span>
+              <span className="text-xs font-semibold text-teal">Verified</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-5">
+        <div className="mb-3 text-sm font-semibold">{ids.length ? "Link another account" : "Link an account"}</div>
+        <LinkAccount onLinked={() => void w.refreshMe()} />
+      </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------ access gates */
+
+function GateRow({ g }: { g: Gate }) {
+  const w = useWallet();
+  const chk = useApi<GateCheck>(w.address ? `/v1/gates/${g.gate_id}/check?address=${w.address}` : null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const claim = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      let txHash: Hex | undefined;
+      if (w.config?.rloMode === "onchain" && w.config.chain) {
+        if (chk.data?.needsProof) throw new Error("This gate needs a mindshare proof. Claim it through the contract with your epoch proof.");
+        txHash = await w.write({ address: w.config.chain.AccessGate as Address, abi: AccessGateAbi, functionName: "claimAccessSpot", args: [BigInt(g.gate_id)] });
+      }
+      await api(`/v1/gates/${g.gate_id}/claim`, { body: { txHash } });
+      await chk.reload();
+    } catch (e) {
+      setErr((e as Error).message.split("\n")[0]!);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const c = chk.data;
+  const left = g.max_claims !== null ? g.max_claims - g.claimed_count : null;
+  return (
+    <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0">
+        <div className="font-semibold">{g.name}</div>
+        <div className="mt-0.5 text-[13px] text-muted">
+          {tierName(g.min_tier)} tier, reputation <span className="tabular-nums">{g.min_rep_score}</span>
+          {left !== null && (
+            <>
+              , <span className="tabular-nums">{left}</span> of <span className="tabular-nums">{g.max_claims}</span> spots left
+            </>
+          )}
+        </div>
+        {c && !c.eligible && !c.alreadyClaimed && c.missingRequirements.length > 0 && <div className="mt-1.5 text-[13px] text-amber">Still needed: {c.missingRequirements.map((m) => m.label.charAt(0).toLowerCase() + m.label.slice(1)).join("; ")}</div>}
+        {err && <div className="mt-1.5 text-[13px] text-red">{err}</div>}
+      </div>
+      <div className="shrink-0">
+        {!c ? (
+          <Spinner className="text-muted" />
+        ) : c.alreadyClaimed ? (
+          <span className="text-sm font-semibold text-teal">Claimed</span>
+        ) : c.eligible ? (
+          <Button size="sm" variant="teal" onClick={claim} loading={busy}>
+            Claim
+          </Button>
+        ) : (
+          <span className="text-sm text-muted">Locked</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------ history + appeals */
+
+function AppealModal({ s, onClose, onDone }: { s: SubmissionDetail; onClose: () => void; onDone: () => void }) {
+  const w = useWallet();
+  const [evidence, setEvidence] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const bond = BigInt(w.config?.rlo.disputeBond ?? "0");
+  const send = async () => {
+    setErr(null);
+    try {
+      setBusy("Sending…");
+      const base = { submissionId: s.id, reasonCode: "MISSCORED_AI", evidence: evidence.trim() };
+      let r = await api<{ requiresTx?: boolean; to?: Address; calldata?: Hex; bondAtto?: string }>("/v1/disputes", { body: base });
+      if (r.requiresTx && r.to && r.calldata && w.config?.chain) {
+        setBusy("Approve the $RLO bond in your wallet…");
+        await w.write({ address: w.config.chain.RloToken as Address, abi: RloTokenAbi, functionName: "approve", args: [r.to, BigInt(r.bondAtto!)] });
+        setBusy("Opening the appeal on chain…");
+        const txHash = await w.sendTx(r.to, r.calldata);
+        r = await api("/v1/disputes", { body: { ...base, txHash } });
+      }
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message.split("\n")[0]!);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="Appeal this score">
+      <p className="text-sm text-muted">
+        Five AI judges will score the post again. The appeal needs a bond of <b className="tabular-nums text-ink">{rlo(bond)}</b>. If they agree the score was wrong, the bond comes back with a bonus of up to 50%. If not, it is kept: half to the incentive pool, half to the treasury.
+      </p>
+      <label className="mt-5 block">
+        <span className="text-sm font-semibold">What did the judges get wrong?</span>
+        <textarea
+          value={evidence}
+          onChange={(e) => setEvidence(e.target.value)}
+          rows={4}
+          maxLength={2000}
+          placeholder="For example: the post includes an original diagram that was not counted."
+          className={cx(fieldCls, "mt-1.5 py-2.5 text-sm")}
+        />
+      </label>
+      {s.disputeDeadline && <p className="mt-2 text-xs text-muted">Appeal window: {timeLeft(s.disputeDeadline)}</p>}
+      {err && <Notice tone="red" className="mt-3">{err}</Notice>}
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button onClick={send} loading={!!busy} disabled={evidence.trim().length < 10}>
+          {busy ?? `Appeal with ${rlo(bond)} bond`}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+const DEPOSIT_COPY: Record<string, string> = { refunded: "80% returned", slashed: "kept", held: "held until scored" };
+
+function HistoryItem({ s }: { s: MySubmission }) {
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<SubmissionDetail | null>(null);
+  const [appeal, setAppeal] = useState(false);
+  const sc = STATUS_COPY[s.status] ?? { label: s.status, tone: "muted" as const };
+  const toggle = async () => {
+    setOpen((o) => !o);
+    if (!detail) setDetail(await api<SubmissionDetail>(`/v1/submissions/${s.id}`));
+  };
+  const canAppeal = detail && ["scored", "gate_failed"].includes(detail.status) && !detail.dispute && detail.disputeDeadline && new Date(detail.disputeDeadline) > new Date();
+  const appealStatus = detail?.dispute ? ({ upheld: ["Appeal upheld", "teal"], rejected: ["Appeal rejected", "red"] } as const)[detail.dispute.status as "upheld" | "rejected"] ?? (["Appeal in review", "amber"] as const) : null;
+  return (
+    <li>
+      <button onClick={toggle} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-4 text-left" aria-expanded={open}>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+            <Badge tone={sc.tone}>{sc.label}</Badge>
+            <span>{dateShort(s.submitted_at)}</span>
+            <span>{PLATFORM_NAME[s.platform]}</span>
+            {s.campaign_title && <span className="truncate">{s.campaign_title}</span>}
+          </div>
+          <p className="mt-1.5 line-clamp-2 text-sm">{clip(s.excerpt, 150)}</p>
+        </div>
+        <div className="text-right">
+          <div className="num text-lg">{s.points > 0 ? num(s.points, 1) : "0"}</div>
+          <div className="text-[11px] text-muted">points</div>
+        </div>
+      </button>
+      {open && (
+        <div className="pb-6">
+          {!detail ? (
+            <Skeleton className="h-40" />
+          ) : (
+            <div className="rounded-[var(--radius-control)] bg-sunken/60 p-5">
+              <ScoreExplainer ex={detail.explainer} evaluations={detail.modelEvaluations} />
+              <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-[13px] text-muted">
+                <a href={detail.canonicalUrl} target="_blank" rel="noreferrer" className="font-semibold text-cobalt hover:underline">
+                  Open the post ↗
+                </a>
+                {detail.deposit.usedFreeVoucher ? (
+                  <span>Free first post</span>
+                ) : (
+                  detail.deposit.atto !== "0" && (
+                    <span>
+                      Deposit <span className="tabular-nums">{rlo(detail.deposit.atto)}</span>, {DEPOSIT_COPY[detail.deposit.status] ?? detail.deposit.status}
+                    </span>
+                  )
+                )}
+                {appealStatus && <Badge tone={appealStatus[1]}>{appealStatus[0]}</Badge>}
+                {canAppeal && (
+                  <Button size="sm" variant="secondary" onClick={() => setAppeal(true)} className="ml-auto">
+                    Appeal ({timeLeft(detail.disputeDeadline)})
+                  </Button>
+                )}
+              </div>
+              {detail.dispute?.resolution_notes && <p className="mt-3 text-[13px] text-muted">{detail.dispute.resolution_notes}</p>}
+            </div>
+          )}
+        </div>
+      )}
+      {appeal && detail && (
+        <AppealModal
+          s={detail}
+          onClose={() => setAppeal(false)}
+          onDone={async () => {
+            setAppeal(false);
+            setDetail(await api<SubmissionDetail>(`/v1/submissions/${s.id}`));
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------ $RLO */
+
+const LEDGER: Record<string, string> = {
+  submission_deposit: "Submission deposit",
+  submission_pass_refund: "Deposit returned (passed)",
+  submission_slop_slash: "Deposit kept (failed)",
+  checkin_deposit: "Check-in stake",
+  checkin_milestone_refund: "Stake returned (7-day streak)",
+  engagement_refresh_fee: "Engagement refresh",
+  dispute_bond: "Appeal bond",
+  dispute_refund: "Appeal bond returned",
+};
+
+function RloPanel() {
+  const w = useWallet();
+  const ledger = useApi<{ summary: Record<string, string>; entries: Array<{ id: string; tx_type: string; amount_atto: string; created_at: string; excerpt: string | null }> }>("/v1/rlo/ledger");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const faucet = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ simulated: boolean; message?: string }>("/v1/dev/faucet", { body: {} });
+      setMsg(r.simulated ? r.message! : "Sent 50 test $RLO and some gas to your wallet.");
+      void ledger.reload();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const s = ledger.data?.summary;
+  return (
+    <Card>
+      <PanelHead
+        title="$RLO"
+        action={
+          w.config?.faucet && (
+            <Button size="sm" variant="secondary" onClick={faucet} loading={busy}>
+              Get test $RLO
+            </Button>
+          )
+        }
+      >
+        Deposits, refunds and bonds for this wallet.
+      </PanelHead>
+      {msg && <p className="mt-3 text-[13px] text-muted">{msg}</p>}
+      {s && (
+        <dl className="mt-4 divide-y divide-line text-sm">
+          {[
+            ["Held in escrow", s.heldAtto],
+            ["Returned to you", s.refundedAtto],
+            ["Kept for failed posts", s.slashedAtto],
+          ].map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-3 py-2">
+              <dt className="text-muted">{k}</dt>
+              <dd className="num">{rlo(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <details className="mt-4 text-sm">
+        <summary className="cursor-pointer font-semibold">All movements</summary>
+        <ul className="mt-2 divide-y divide-line">
+          {(ledger.data?.entries ?? []).map((e) => {
+            const neg = e.amount_atto.startsWith("-");
+            return (
+              <li key={e.id} className="flex justify-between gap-3 py-2">
+                <span>
+                  {LEDGER[e.tx_type] ?? e.tx_type}
+                  <span className="block text-xs text-muted">{dateShort(e.created_at)}</span>
+                </span>
+                <span className={cx("num text-[13px]", neg ? "text-ink" : "text-teal")}>{e.amount_atto === "0" ? "0" : `${neg ? "−" : "+"}${rlo(e.amount_atto.replace("-", ""))}`}</span>
+              </li>
+            );
+          })}
+          {ledger.data?.entries.length === 0 && <li className="py-2 text-muted">No $RLO movements yet.</li>}
+        </ul>
+      </details>
+      {w.config?.rloMode === "simulated" && <p className="mt-3 text-xs text-muted">Simulated mode: amounts are recorded in a ledger without on-chain transactions.</p>}
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------ page */
+
+export default function Passport() {
+  const w = useWallet();
+  const subs = useApi<MySubmission[]>(w.address ? "/v1/submissions" : null);
+  const gates = useApi<Gate[]>("/v1/gates");
+  const [open, setOpen] = useState(false);
+  if (!w.ready) return null;
+  if (!w.address)
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <h1 className="text-2xl">Your Passport</h1>
+        <p className="mt-2 text-muted">Connect a wallet to see your tier, the access it opens and the reasons behind every score.</p>
+        <Button className="mt-6" onClick={() => setOpen(true)}>
+          Connect wallet
+        </Button>
+        <ConnectModal open={open} onClose={() => setOpen(false)} />
+      </div>
+    );
+  if (!w.me) return <Skeleton className="h-96" />;
+  return (
+    <div className="space-y-8">
+      <h1 className="text-3xl sm:text-[2.25rem]">Passport</h1>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
+        <div className="min-w-0 space-y-6">
+          <PassportCard />
+          <Accounts />
+          <RloPanel />
+        </div>
+        <div className="min-w-0 space-y-6">
+          <Card>
+            <PanelHead title="Partner access">Partners open these to Passport holders by tier. No forms, no payment per post.</PanelHead>
+            <ul className="mt-5 divide-y divide-line">{gates.data ? gates.data.map((g) => <GateRow key={g.gate_id} g={g} />) : <Skeleton className="h-24" />}</ul>
+          </Card>
+          <Card>
+            <PanelHead title="Your posts">Open one to see what each judge said. You can appeal a score for 48 hours.</PanelHead>
+            <ul className="mt-2 divide-y divide-line">
+              {subs.loading ? (
+                <Skeleton className="mt-3 h-24" />
+              ) : subs.data?.length ? (
+                subs.data.map((s) => <HistoryItem key={s.id} s={s} />)
+              ) : (
+                <Empty title="No posts yet">Your first submission is free.</Empty>
+              )}
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

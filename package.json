@@ -1,0 +1,15 @@
+{
+  "name": "rialfi",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "test:contracts": "cd contracts && forge test",
+    "db:migrate": "pnpm --filter @rialfi/api db:migrate",
+    "db:seed": "pnpm --filter @rialfi/api db:seed",
+    "dev:api": "pnpm --filter @rialfi/api dev",
+    "dev:web": "pnpm --filter @rialfi/web dev",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

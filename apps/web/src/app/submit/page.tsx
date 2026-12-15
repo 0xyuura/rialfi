@@ -1,0 +1,420 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import type { Address, Hex } from "viem";
+import { SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
+import { api, ApiErr, type CampaignCard, type SubmissionDetail } from "@/lib/api";
+import { useWallet } from "@/lib/wallet";
+import { useApi } from "@/lib/use-api";
+import { PLATFORM_NAME, STATUS_COPY, num, rlo } from "@/lib/format";
+import { ScoreExplainer } from "@/components/explainer";
+import { ConnectModal } from "@/components/shell";
+import { Badge, Button, ButtonLink, Card, Field, Metric, Notice, PanelHead, Spinner, cx, fieldCls } from "@/components/ui";
+
+interface Preflight {
+  eligible: boolean;
+  blockReason: string | null;
+  duplicateSimilarity: number;
+  requiresRloDepositAtto: string;
+  usesFreeVoucher: boolean;
+  discountAppliedPct: number;
+  passRefundAtto: string;
+  warnings: string[];
+  checks: Array<{ key: string; label: string; ok: boolean; detail?: string }>;
+  submissionHash: Hex;
+  platform: string;
+  quota: { dailyUsed: number; dailyMax: number; weeklyUsed: number; weeklyMax: number };
+  preview: { text: string; author: string; media: string[]; engagement: { likes: number; reposts: number; replies: number; impressions: number }; canonicalUrl: string };
+  estimate: { lowPoints: number; highPoints: number };
+  escrowAddress: Address | null;
+}
+
+const PLATFORMS = [
+  { id: "x_manual", host: /(^|\.)(x|twitter)\.com$/ },
+  { id: "bluesky", host: /(^|\.)bsky\.app$/ },
+  { id: "farcaster", host: /(^|\.)(warpcast\.com|farcaster\.xyz)$/ },
+  { id: "threads", host: /(^|\.)threads\.(net|com)$/ },
+] as const;
+
+function detect(url: string) {
+  try {
+    const h = new URL(url.trim()).hostname.toLowerCase();
+    return PLATFORMS.find((p) => p.host.test(h))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const STEPS = ["Paste the link", "Automatic checks", "Confirm"] as const;
+function Stepper({ step }: { step: 1 | 2 | 3 }) {
+  return (
+    <ol className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Submission steps">
+      {STEPS.map((n, i) => {
+        const s = i + 1;
+        const state = s < step ? "done" : s === step ? "current" : "todo";
+        return (
+          <li key={n} aria-current={state === "current" ? "step" : undefined} className={cx("flex items-center gap-2", state === "todo" ? "text-faint" : state === "done" ? "text-muted" : "font-semibold text-ink")}>
+            <span className={cx("num grid size-5 place-items-center rounded-full text-[11px]", state === "done" ? "bg-teal text-white dark:text-canvas" : state === "current" ? "bg-cobalt text-cobalt-ink" : "ring-1 ring-inset ring-line-strong")}>{state === "done" ? "✓" : s}</span>
+            {n}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const FIX_LINK: Record<string, { href: string; label: string }> = {
+  owner: { href: "/passport#accounts", label: "Link the account in Passport" },
+  campaign: { href: "/campaigns", label: "Choose another campaign" },
+  tier: { href: "/campaigns", label: "See beginner campaigns" },
+};
+
+function SubmitWizard() {
+  const w = useWallet();
+  const params = useSearchParams();
+  const campaigns = useApi<CampaignCard[]>("/v1/campaigns");
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [url, setUrl] = useState("");
+  const [campaign, setCampaign] = useState(params.get("campaign") ?? "");
+  const [demoText, setDemoText] = useState("");
+  const [demoMedia, setDemoMedia] = useState("");
+  const [pf, setPf] = useState<Preflight | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<{ id: string; status: string } | null>(null);
+  const [detail, setDetail] = useState<SubmissionDetail | null>(null);
+
+  const platform = detect(url);
+  const demo = Boolean(w.config?.demoMode);
+  const myHandle = w.me?.identities.find((i) => i.platform === platform)?.handle;
+  const body = useMemo(
+    () => ({
+      url: url.trim(),
+      campaignSlug: campaign || undefined,
+      demoContent: demo && demoText.trim() ? { text: demoText.trim(), mediaDescriptions: demoMedia.trim() ? [demoMedia.trim()] : [], likes: 12, reposts: 3, replies: 2, impressions: 900 } : undefined,
+    }),
+    [url, campaign, demo, demoText, demoMedia],
+  );
+
+  // Poll until the judges are done.
+  useEffect(() => {
+    if (!result || ["duplicate_rejected", "rate_limited"].includes(result.status)) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const d = await api<SubmissionDetail>(`/v1/submissions/${result.id}`);
+        if (stop) return;
+        setDetail(d);
+        if (["evaluating", "escalated", "pending_fetch"].includes(d.status)) setTimeout(tick, 2000);
+        else void w.refreshMe();
+      } catch {
+        if (!stop) setTimeout(tick, 4000);
+      }
+    };
+    void tick();
+    return () => {
+      stop = true;
+    };
+  }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!w.ready) return null;
+  if (!w.address)
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <h1 className="text-2xl">Connect a wallet to submit</h1>
+        <p className="mt-2 text-muted">Your wallet is your RialFi account. Your first submission is free.</p>
+        <Button className="mt-6" onClick={() => setConnectOpen(true)}>
+          Connect wallet
+        </Button>
+        <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
+      </div>
+    );
+
+  const runPreflight = async () => {
+    setBusy("preflight");
+    setErr(null);
+    try {
+      const r = await api<Preflight>("/v1/submissions/preflight", { body });
+      setPf(r);
+      setStep(2);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submit = async () => {
+    if (!pf) return;
+    setErr(null);
+    try {
+      let txHash: Hex | undefined;
+      const fee = BigInt(pf.requiresRloDepositAtto);
+      // Over-limit and duplicate outcomes are recorded server-side for free: never take a deposit for them.
+      if (fee > 0n && pf.eligible && w.config?.rloMode === "onchain") {
+        if (!pf.escrowAddress) throw new Error("The escrow contract is not configured");
+        setBusy("Approve the $RLO permit in your wallet…");
+        const deadline = BigInt(Math.floor(Date.now() / 1000) + 1800);
+        const { v, r, s } = await w.signPermit(pf.escrowAddress, fee, deadline);
+        setBusy("Sending the deposit…");
+        txHash = await w.write({ address: pf.escrowAddress, abi: SubmissionFeeEscrowAbi, functionName: "depositForSubmissionWithPermit", args: [pf.submissionHash, fee, deadline, v, r, s] });
+      }
+      setBusy("Sending to the judges…");
+      const res = await api<{ submissionId: string; status: string }>("/v1/submissions", { body: { ...body, txHash } });
+      setResult({ id: res.submissionId, status: res.status });
+    } catch (e) {
+      const msg = e instanceof ApiErr ? e.message : (e as Error).message.split("\n")[0]!;
+      setErr(/insufficient|exceeds balance|ERC20InsufficientBalance/i.test(msg) ? "Not enough $RLO. Check in with $RLO for a half-price deposit, or use the test faucet in Passport." : msg);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reset = () => {
+    setResult(null);
+    setDetail(null);
+    setPf(null);
+    setUrl("");
+    setDemoText("");
+    setDemoMedia("");
+    setErr(null);
+    setStep(1);
+  };
+
+  /* ---------- result ---------- */
+  if (result) {
+    const status = detail?.status ?? result.status;
+    const sc = STATUS_COPY[status] ?? { label: status, tone: "muted" as const };
+    const pending = ["evaluating", "escalated", "pending_fetch"].includes(status);
+    const refundAtto = detail ? (BigInt(detail.deposit.atto) * 8000n) / 10000n : 0n;
+    return (
+      <div className="mx-auto max-w-3xl space-y-6">
+        <Stepper step={3} />
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-2xl">{pending ? "Scoring your post" : "Your result"}</h1>
+            <Badge tone={sc.tone}>{sc.label}</Badge>
+          </div>
+          {result.status === "duplicate_rejected" && (
+            <Notice tone="red" title="Too similar to another post" className="mt-4">
+              No judge ran and no $RLO was used. Try writing it from your own angle.
+            </Notice>
+          )}
+          {result.status === "rate_limited" && (
+            <Notice tone="amber" title="Daily limit reached" className="mt-4">
+              The limit is 2 posts a day and 7 a week. You can submit this link again tomorrow at no extra cost.
+            </Notice>
+          )}
+          {pending && (
+            <p className="mt-4 flex items-center gap-3 text-sm text-muted">
+              <Spinner className="text-cobalt" />
+              {status === "escalated" ? "The first three judges disagreed, so two more are scoring it." : "Three AI judges are scoring it separately. This usually takes under 20 seconds."}
+            </p>
+          )}
+          {detail && !pending && (
+            <div className="mt-6 space-y-6">
+              <ScoreExplainer ex={detail.explainer} evaluations={detail.modelEvaluations} />
+              {detail.deposit.atto !== "0" && detail.deposit.status === "refunded" && (
+                <Notice tone="teal" title={`${rlo(refundAtto)} returned to your wallet`}>
+                  You deposited {rlo(detail.deposit.atto)}. The post passed all four gates, so 80% came back. The other 20% pays for the AI judges.
+                </Notice>
+              )}
+              {detail.deposit.atto !== "0" && detail.deposit.status === "slashed" && (
+                <Notice tone="red" title={`Deposit of ${rlo(detail.deposit.atto)} kept`}>
+                  The post failed a gate. Half the deposit was burned and half went to the appeal pool. You can appeal from your Passport within 48 hours.
+                </Notice>
+              )}
+              {detail.deposit.usedFreeVoucher && <p className="text-sm text-muted">This used your free submission, so no $RLO was charged.</p>}
+            </div>
+          )}
+        </Card>
+        <div className="flex flex-wrap gap-3">
+          <ButtonLink href="/passport">Open Passport</ButtonLink>
+          <Button variant="secondary" onClick={reset}>
+            Submit another post
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- wizard ---------- */
+  const eligibleCampaigns = (campaigns.data ?? []).filter((c) => c.status === "active");
+  const tier = w.me?.tier ?? 0;
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header>
+        <h1 className="text-3xl sm:text-[2.25rem]">Submit a post</h1>
+        <p className="mt-2 text-muted">Paste a link to a post you wrote. Checks run first, and no $RLO moves until you confirm.</p>
+      </header>
+      <Stepper step={step} />
+
+      {step === 1 && (
+        <Card className="space-y-6">
+          <Field
+            label="Link to your post"
+            hint={
+              platform ? (
+                myHandle ? (
+                  <>
+                    {PLATFORM_NAME[platform]} post. Your linked account is <b className="text-ink">@{myHandle}</b>.
+                  </>
+                ) : (
+                  <span className="text-amber">
+                    {PLATFORM_NAME[platform]} post, but you have not linked a {PLATFORM_NAME[platform]} account yet.{" "}
+                    <Link href="/passport#accounts" className="font-semibold underline">
+                      Link it
+                    </Link>
+                  </span>
+                )
+              ) : (
+                "X, Bluesky or Farcaster. X posts are read from the link you paste: RialFi never uses the X API or asks you to log in to X."
+              )
+            }
+          >
+            <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" placeholder="https://x.com/yourname/status/…" className={cx(fieldCls, "h-11")} />
+          </Field>
+          <Field label="Campaign" hint="Optional. Without one, the post is scored as a general post about Rialo.">
+            <select value={campaign} onChange={(e) => setCampaign(e.target.value)} className={cx(fieldCls, "h-11")}>
+              <option value="">No campaign</option>
+              {eligibleCampaigns.map((c) => (
+                <option key={c.slug} value={c.slug} disabled={tier < c.minTier}>
+                  {c.title}
+                  {tier < c.minTier ? ` (opens at ${TIERS[c.minTier]?.name})` : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {demo && (
+            <div className="space-y-3 rounded-[var(--radius-control)] border border-dashed border-amber/50 p-4">
+              <div>
+                <div className="text-sm font-semibold text-amber">Demo mode: type the post text</div>
+                <p className="mt-0.5 text-xs text-muted">This server cannot reach social networks, so paste the post text here. In production it is read from the link.</p>
+              </div>
+              <textarea value={demoText} onChange={(e) => setDemoText(e.target.value)} rows={5} placeholder="Post text. Remember to mention @RialoHQ." className={cx(fieldCls, "py-2.5 text-sm")} />
+              <input value={demoMedia} onChange={(e) => setDemoMedia(e.target.value)} placeholder="Describe an attached image or diagram (optional)" className={cx(fieldCls, "h-10 text-sm")} />
+            </div>
+          )}
+          {err && <Notice tone="red">{err}</Notice>}
+          <Button size="lg" className="w-full" onClick={runPreflight} loading={busy === "preflight"} disabled={!platform || (demo && !demoText.trim())}>
+            Run checks
+          </Button>
+        </Card>
+      )}
+
+      {step === 2 && pf && (
+        <div className="space-y-6">
+          <Card>
+            <PanelHead title="Checks">Nothing has been charged.</PanelHead>
+            <ul className="mt-4 space-y-2.5">
+              {pf.checks.map((c) => (
+                <li key={c.key} className="flex items-start gap-3 text-sm">
+                  <span className={cx("mt-px w-4 shrink-0 text-center font-bold", c.ok ? "text-teal" : "text-red")} aria-label={c.ok ? "passed" : "failed"}>
+                    {c.ok ? "✓" : "✕"}
+                  </span>
+                  <span>
+                    {c.label}
+                    {c.detail && <span className="block text-xs text-muted">{c.detail}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {pf.warnings.length > 0 && (
+              <div className="mt-5 space-y-2">
+                {pf.warnings.map((x) => (
+                  <Notice key={x} tone="amber">
+                    {x}
+                  </Notice>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card>
+            <PanelHead title="The post">by @{pf.preview.author}</PanelHead>
+            <blockquote className="mt-4 line-clamp-6 whitespace-pre-line border-l-2 border-line-strong pl-4 text-[15px] leading-relaxed">{pf.preview.text}</blockquote>
+            <p className="mt-3 text-xs text-muted">
+              {pf.preview.media.length} {pf.preview.media.length === 1 ? "image" : "images"}, <span className="tabular-nums">{pf.preview.engagement.likes}</span> likes, <span className="tabular-nums">{pf.preview.engagement.reposts}</span> reposts, <span className="tabular-nums">{pf.preview.engagement.replies}</span> replies
+            </p>
+          </Card>
+
+          <Card>
+            <PanelHead title="If you submit" />
+            <div className="mt-4 grid grid-cols-3 gap-4">
+              <Metric label="Posts today" value={pf.quota.dailyUsed} unit={`of ${pf.quota.dailyMax}`} hint={`${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`} />
+              <Metric label="Deposit" value={pf.usesFreeVoucher ? "Free" : rlo(pf.requiresRloDepositAtto).replace(" $RLO", "")} unit={pf.usesFreeVoucher ? undefined : "$RLO"} text={pf.usesFreeVoucher} hint={pf.usesFreeVoucher ? "Free first post" : pf.discountAppliedPct > 0 ? `${pf.discountAppliedPct}% off from your check-in` : undefined} />
+              <Metric label="Likely points" value={`${num(pf.estimate.lowPoints)}–${num(pf.estimate.highPoints)}`} hint="If all four gates pass" />
+            </div>
+            <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">
+              {pf.usesFreeVoucher ? "This uses your free submission, so no $RLO is charged." : `If the post passes all four gates, ${rlo(pf.passRefundAtto)} comes back. If it fails a gate, the deposit is kept.`}
+            </p>
+          </Card>
+
+          {!pf.eligible && pf.blockReason && (
+            <Notice tone="red" title="This post cannot be submitted yet">
+              {pf.checks.find((c) => c.key === pf.blockReason)?.label}.{" "}
+              {FIX_LINK[pf.blockReason] && (
+                <Link className="font-semibold underline" href={FIX_LINK[pf.blockReason]!.href}>
+                  {FIX_LINK[pf.blockReason]!.label}
+                </Link>
+              )}
+            </Notice>
+          )}
+          <div className="flex gap-3">
+            <Button variant="secondary" size="lg" onClick={() => setStep(1)}>
+              Back
+            </Button>
+            <Button className="flex-1" size="lg" onClick={() => setStep(3)} disabled={!pf.eligible && !["quota", "duplicate"].includes(pf.blockReason ?? "")}>
+              Continue
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {step === 3 && pf && (
+        <Card className="space-y-6">
+          <PanelHead title="Confirm" />
+          <dl className="divide-y divide-line text-sm">
+            {[
+              ["Platform", PLATFORM_NAME[pf.platform]],
+              ["Campaign", eligibleCampaigns.find((c) => c.slug === campaign)?.title ?? "None"],
+              ["Deposit", pf.usesFreeVoucher ? "Free first post" : rlo(pf.requiresRloDepositAtto)],
+              ...(!pf.usesFreeVoucher && pf.eligible ? [["Back if it passes", rlo(pf.passRefundAtto)]] : []),
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-4 py-2.5">
+                <dt className="text-muted">{k}</dt>
+                <dd className={cx("text-right", /\$RLO/.test(v ?? "") && "num")}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {!pf.eligible && (
+            <Notice tone="amber">
+              {pf.blockReason === "quota" ? "You are over today's limit. The post will be recorded as over the limit, nothing is charged, and you can submit it again tomorrow." : "The post will be rejected as a duplicate before any judge runs or any $RLO is used."}
+            </Notice>
+          )}
+          {w.config?.rloMode === "onchain" && !pf.usesFreeVoucher && pf.eligible && <p className="text-[13px] text-muted">Your wallet will ask for one permit signature, then one deposit transaction to the escrow contract.</p>}
+          {err && <Notice tone="red">{err}</Notice>}
+          <div className="flex gap-3">
+            <Button variant="secondary" size="lg" onClick={() => setStep(2)} disabled={!!busy}>
+              Back
+            </Button>
+            <Button className="flex-1" size="lg" onClick={submit} loading={!!busy}>
+              {busy ?? (pf.usesFreeVoucher || !pf.eligible ? "Submit" : `Deposit ${rlo(pf.requiresRloDepositAtto)} and submit`)}
+            </Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+export default function SubmitPage() {
+  return (
+    <Suspense fallback={null}>
+      <SubmitWizard />
+    </Suspense>
+  );
+}

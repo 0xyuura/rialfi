@@ -1,0 +1,362 @@
+[
+  {
+    "platform": "Rally",
+    "scoring": {
+      "inputs": [
+        "G1: Content Alignment (0-2 AI gate, threshold e.g. 80%)",
+        "G2: Information Accuracy (0-2 AI gate vs Knowledge Base, threshold e.g. 80%)",
+        "G3: Campaign Compliance (0-2 AI gate, threshold e.g. 60%)",
+        "G4: Originality & Authenticity (0-2 pre-screened via vector similarity vs prior submissions, threshold e.g. 60%)",
+        "EP: Engagement Potential (0-5 AI quality metric)",
+        "TQ: Technical Quality (0-5 AI quality metric; images excluded)",
+        "RT: Retweets (log-scaled, peak tweet for threads)",
+        "LK: Likes (log-scaled, peak tweet for threads)",
+        "RP: Replies (log-scaled, peak tweet for threads)",
+        "QR: Quality of Replies (0-1 AI score in docs; displayed 1-5 in UI)",
+        "FR: Followers of Repliers (log-scaled)",
+        "IM: Impressions (log-scaled; UI also displays Bookmarks and Quotes)",
+        "Sorsa Score / External Multiplier API (POST {xId} -> {multiplier}, e.g. 2.50x for Sorsa 812)"
+      ],
+      "weights": {
+        "source": "[DOKUMENTASI: https://docs.rally.fun/scoring-system]",
+        "perMetricRange": "0.0 to 1.0 configurable per campaign across all 12 metrics (0.0 disables metric/gate)",
+        "gateBeta": 0.5,
+        "observedExactCampaignWeights": "Unknown (not exposed as raw W[1..12] vector in observed GET responses)"
+      },
+      "formula": {
+        "gatePass": "min(active G1..G4) > 0",
+        "gateMultiplier": "M_gate = 1 + 0.5 * (avg(active G1..G4) - 1)",
+        "campaignPoints": "Q = M_gate * sum(W[i] * normalized_metrics[i])",
+        "refreshEngagement": "user_Q[period] += max(0, Q_current - Q_baseline)",
+        "leaderboardPoints": "S_LB = round(Q^alpha * 100), alpha in {1.0 Balanced, 3.0 Default, 8.0 Extreme}",
+        "finalDistributionScore": "S_final = max(user_Q[period], 0)^alpha * external_multiplier",
+        "rewardShare": "share_u = S_final_u / sum(S_final_all); payout_u = share_u * (0.85 * gross_pool) * (1 - 0.10 if referred_and_referrer_active else 1)"
+      },
+      "confidence": "tinggi untuk M_gate, Q^alpha*100, alpha=1/3/8, 15% pool fee, dan Merkle payout (tervalidasi <0.01% error di riwayat pengguna); sedang untuk posisi tepat Sorsa Boost 2.50x dan bobot mentah W[i]"
+    },
+    "rewards": {
+      "currencies": ["RLP (off-chain Rally Points)", "ERC-20 tokens (USDC, USDG, RLS, GLP, etc.)"],
+      "protocolFeePct": 15,
+      "distributionCurves": {
+        "Balanced": { "alpha": 1.0, "top10PctShareApprox": "~25%" },
+        "Default": { "alpha": 3.0, "top10PctShareApprox": "~90%" },
+        "Extreme": { "alpha": 8.0, "top10PctShareApprox": "~99%" }
+      },
+      "payoutSchedule": "Per campaign period finalization; RLP auto-credited, ERC-20 claimed on-chain via claimMerkleRewards using shareAtto (1e18) and Merkle proof",
+      "referralSplit": "10% of referred creator's Campaign Points/payout transferred to referrer only when referrer is active in the same campaign period; plus 200 RLP per active invite observed in UI",
+      "otherSources": ["Daily streak check-in (+25 RLP, 30-day gift trail)", "Custom tasks (+100 RLP)", "Rally Spins Beta", "Wingston NFT Staking (10 RLP/day base x rarity tier multiplier, full UTC day rule)"],
+      "onChainContracts": {
+        "ethereum_1": {
+          "NFTStakingProxy": "0xa1912ADc32431Ab8A9Ff108629b962B6299b7052",
+          "NFTStakingImpl": "0xB00B5e3f524767e61b820fE4317789F661A55E39",
+          "WingstonNFT": "0x5510CD555B0AE386B420421a7aD98c6785499983"
+        },
+        "base_8453": {
+          "CampaignFactory": "0x9dff846fd91f5b8d45bff9c6016483e3a7c72699",
+          "XID": "0x45b35d22ade2b0456128f6602ad935cb5fda4501",
+          "TreasuryProxy": "0xe9f3778b407e316074484bacf35c17f2a5058da9",
+          "BridgeReceiver": "0xa1912adc32431ab8a9ff108629b962b6299b7052"
+        },
+        "zksync_324": {
+          "CampaignFactory": "0x36c496413cec85033b1c117ca01ec23469fc3dd9",
+          "XID": "0xe9f3778b407e316074484bacf35c17f2a5058da9",
+          "Treasury": "0x30f07a5a536323a2cecd99fef84cf088dbaa1531",
+          "BridgeReceiver": "0xead83c8818e9f3936cc7ee261811bcda4e6a1790"
+        },
+        "robinhood_4663": {
+          "CampaignFactory": "0x3f454f20e4632b89757363131409502bc849a816",
+          "XID": "0x2d51a66e86579dba8b42f037da27afc16301029b",
+          "Treasury": "0xae2a2853f82023a82a404adba3e371ef9d373057",
+          "BridgeReceiver": "0xfe54427d9c5b2fc31c3f2e878f307bd571a2a753"
+        },
+        "genlayer_rally_testnet_61899": {
+          "role": "Intelligent Contracts (CampaignFactory.py, CampaignIC.py, XID.py, BridgeSender.py)"
+        }
+      }
+    },
+    "tiers": {
+      "holderTiers": {
+        "basis": "30-day rolling average RLP balance",
+        "observed": [
+          { "name": "Bronze", "observedUserAvgRlp": 3769, "nextTierThresholdRlp": 5000 },
+          { "name": "Silver", "thresholdRlp": 5000 },
+          { "name": "Eclipse (Tier V)", "note": "Observed on /rewards promo banner; intermediate tier thresholds not fully exposed" }
+        ]
+      },
+      "nftStakingTiers": [
+        { "tier": "Common", "multiplier": 1.0, "dailyRlp": 10, "supply": 2100 },
+        { "tier": "Rare", "multiplier": 1.5, "dailyRlp": 15, "supply": 450 },
+        { "tier": "Epic", "multiplier": 2.0, "dailyRlp": 20, "supply": 300 },
+        { "tier": "Legendary", "multiplier": 3.0, "dailyRlp": 30, "supply": 150 }
+      ]
+    },
+    "antiSpam": {
+      "preScreening": "Vector similarity duplicate detection (0.0 Duplicate rejects before full LLM analysis)",
+      "qualityGates": "Any active gate scored 0 disqualifies submission (0 pts)",
+      "eligibilityFilters": ["Minimum X followers (e.g. 250+)", "X Verified only toggle", "New posts only toggle", "Open vs Elite Creator gating", "External Multiplier API 4xx/0 denial"],
+      "contentRules": ["No AI-generated slop", "No starting posts with @mention or #hashtag", "Disqualification enabled for misleading video edits"],
+      "economicFriction": "Optional submission fee on permissionless campaigns (observed 100 RLP or 0.0009 ETH on Base; free retry after 0 score)",
+      "consensus": "GenLayer Optimistic Democracy with multi-LLM validators, commit-reveal voting, max 2-point variance tolerance, and bonded Validator Appeals"
+    },
+    "epochs": {
+      "campaignPeriods": "Campaign-defined multi-period schedule (periodIndex 0..N); each period finalizes scores and Merkle root",
+      "globalLeaderboards": ["Weekly (last 7 days)", "Monthly (last 30 days)", "Events"],
+      "stakingAccrual": "Full UTC day (00:00-24:00 UTC) indexed on-chain",
+      "streakCycle": "7-day check-in loop + 30-day gift milestones (days 3, 7, 14, 21, 30) with rest-day recovery"
+    },
+    "endpoints": [
+      {
+        "path": "/api/auth/session",
+        "method": "GET",
+        "purpose": "Authenticated creator profile, X metrics, Sorsa score, and RLP balance",
+        "responseShape": "{ expires: string, user: { id: number, xId: string, xUsername: string, xFollowersCount: number, xVerified: boolean, sorsaScore: number, rallyPoints: number, loginWallet: string, loginWalletCount: number, hasAlphaAccess: boolean } }"
+      },
+      {
+        "path": "/api/config/chains",
+        "method": "GET",
+        "purpose": "Supported networks, RPCs, explorers, and campaign availability",
+        "responseShape": "Array<{ id: number, name: string, platform: string, explorerUrl: string, rpcUrl: string, campaignsEnabled: boolean, isActive: boolean, nativeCurrency: { name: string, symbol: string, decimals: number } }>"
+      },
+      {
+        "path": "/api/config/contracts",
+        "method": "GET",
+        "purpose": "Protocol contract addresses for a given chainId",
+        "responseShape": "{ bridgeReceiver: string|null, bridgeSender: string, campaignFactory: string, nftCollection: string|null, nftStaking: string|null, treasury: string|null, xid: string, deployedAt: string }"
+      },
+      {
+        "path": "/api/campaigns",
+        "method": "GET",
+        "purpose": "List campaigns filtered by participation, states, and pagination",
+        "responseShape": "{ campaigns: Array<CampaignSummary> } (200 OK observed)"
+      },
+      {
+        "path": "/api/campaigns/{address}/submission-price",
+        "method": "GET",
+        "purpose": "Quote native/USD fee for submitting to a campaign on a given chain",
+        "responseShape": "{ chainId: number, chainName: string, priceInUSD: string, priceInWei: string }"
+      },
+      {
+        "path": "/api/missions",
+        "method": "GET",
+        "purpose": "List missions inside a campaign and current user participation points",
+        "responseShape": "Array<{ id: string, campaignAddress: string, title: string, type: string, format: string|null, rules: string, videoRules: string, sourceVideoUrl: string|null, evaluateTweetText: boolean, active: boolean, participantsCount: number, tokenSymbol: string, userTotalPoints: number, userParticipationPeriods: Array<{ periodIndex: number, periodPoints: number }> }>"
+      },
+      {
+        "path": "/api/submissions",
+        "method": "GET",
+        "purpose": "Fetch user submissions for a campaign",
+        "responseShape": "Array<SubmissionObject>"
+      },
+      {
+        "path": "/api/submissions/{submissionId}/ranking",
+        "method": "GET",
+        "purpose": "Rank and percentile of a single submission within its campaign",
+        "responseShape": "{ percentile: number, rank: number, totalSubmissions: number }"
+      },
+      {
+        "path": "/api/submissions/{submissionId}/flag",
+        "method": "GET",
+        "purpose": "Check issue/flag status on a submission",
+        "responseShape": "FlagStatusObject (200 OK observed)"
+      },
+      {
+        "path": "/api/leaderboard",
+        "method": "GET",
+        "purpose": "Campaign leaderboard entries and user position",
+        "responseShape": "LeaderboardResponse (200 OK observed)"
+      },
+      {
+        "path": "/api/me/campaigns-rewards",
+        "method": "GET",
+        "purpose": "Earned token rewards, sharePercentage, shareAtto, and Merkle proofs per campaign period",
+        "responseShape": "{ campaigns: Array<{ intelligentContractAddress: string, distributionContractAddress: string, campaignTitle: string, tokenSymbol: string, tokenAddress: string, tokenDecimals: number, chainId: number, useMerkleClaiming: boolean, totalRewardAmount: number, unclaimedRewardAmount: number, periods: Array<{ periodIndex: number, status: string, pointsEarned: number, rewardAmount: number, sharePercentage: number, claimed: boolean, shareAtto: string, proof: Array<string> }> }> }"
+      },
+      {
+        "path": "/api/me/transactions",
+        "method": "GET",
+        "purpose": "On-chain transaction history including triggered GenLayer analysis transactions",
+        "responseShape": "Array<{ id: string, hash: string, method: string, status: string, chainId: number, campaignName: string, campaignAddress: string, errorMessage: string|null, isRetryable: boolean, triggeredTxs: Array<{ hash: string, method: string, status: string }> }>"
+      },
+      {
+        "path": "/api/me/streak",
+        "method": "GET",
+        "purpose": "Daily check-in streak, 30-day cycle gifts, and rest-day status",
+        "responseShape": "{ currentStreak: number, bestStreak: number, activeToday: boolean, r1: { current: number, best: number, cycleProgress: number, todayCycleDay: number, todayRlp: number, restDay: { available: boolean, usedDay: string|null, availableAgainDay: string|null } } }"
+      },
+      {
+        "path": "/api/staking/config",
+        "method": "GET",
+        "purpose": "Wingston NFT staking contract parameters and rarity tier multipliers",
+        "responseShape": "{ enabled: boolean, chainId: number, stakingContractAddress: string, collectionAddress: string, baseDailyRate: number, nextBaseDailyRate: number, tiers: Array<{ tier: string, multiplier: number, count: number }>, lastIndexedBlockTime: string }"
+      },
+      {
+        "path": "/api/staking/positions",
+        "method": "GET",
+        "purpose": "User staked NFT positions and projected daily RLP",
+        "responseShape": "{ xId: string, positions: Array<unknown>, totals: { stakedCount: number, projectedDailyRlp: number, earnedRlp: number, lastRewardDay: string|null }, freshness: { lastIndexedBlock: number, lastIndexedBlockTime: string } }"
+      },
+      {
+        "path": "/api/public/stats",
+        "method": "GET",
+        "purpose": "Public platform-wide statistics (documented on docs.rally.fun)",
+        "responseShape": "{ success: boolean, data: { activeCampaigns: number, totalParticipants: number, totalSubmissions: number, totalImpressions: number } }"
+      }
+    ]
+  },
+  {
+    "platform": "Nucleus",
+    "scoring": {
+      "inputs": [
+        "On-chain token net worth across EVM, Solana, Bitcoin (Native, Stablecoin, Altcoin, Others; spam/low-liquidity filtered)",
+        "On-chain NFT collectibles count, collections, and floor-price USD valuation",
+        "On-chain activity categorized across 6 verticals (NFTs, DeFI, AI, RWA, GAMING, MEMECOINS)",
+        "Off-chain X account public metrics (followers, following, tweets, likes, media, listed) & Health/Viability rating",
+        "Off-chain AI tweet narrative classification across 15+ categories (category_confidence and category_weight)",
+        "Badges (e.g. Twitter +10 pts, country badge 0 pts)",
+        "7-day post-mint NFT Holder Rankings (time-weighted mint retention ratio r and extra accumulated NFTs x)",
+        "Campaign Contribution mindshare % (capped at 1 tweet/day, 7/week) + Partner campaign multipliers (e.g. 1.10x-3.0x)",
+        "Referral Own Score + Network Score (from Completed referrals with 5/5 linked accounts)"
+      ],
+      "weights": {
+        "onchainVsOffchainOverall": "Unknown (server-side proprietary calculation; not exposed in UI or API)",
+        "holderRetentionPiecewise": "0% -> -100 pp, 25% -> -25 pp, 50% -> 0 pp, 75% -> +5 pp, 100% -> +10 pp",
+        "holderAccumulationAsymptote": "+90 pp soft ceiling (+100 pp total project cap)",
+        "holderDailyDecay": "-2 pp per day toward 0% at 08:00 UTC"
+      },
+      "formula": {
+        "effectiveReputation": "R_eff = max(0, R_base * (1 + M_t / 100))",
+        "holderDailyDecay": "M_{t+1} = sign(M_t) * max(0, |M_t| - 2) + sum(new_completed_project_adjustments)",
+        "holderRetention": "delta_ret(r) = -100 * (1 - 2*r)^2 for r < 0.5; 20 * (r - 0.5) for 0.5 <= r <= 1.0",
+        "holderAccumulation": "delta_acc(x) = 90 * (log2(1 + x)^1.563) / (log2(1 + x)^1.563 + 3)",
+        "narrativeConfidence": "category_confidence[k] = category_weight[k] / sum(category_weight)",
+        "percentileApprox": "percentile ≈ (1 - rank / total_ranked) * 100",
+        "referralTotalScore": "totalScore = ownScore + referralScore"
+      },
+      "confidence": "tinggi untuk Holder Retention (0.0000 error), Holder Accumulation (RMSE 0.00375 pp), daily decay (-2 pp/hari), narrative normalization (<0.00005 error), dan 7-tier thresholds; rendah untuk bobot internal On-Chain vs Off-Chain pada skor Overall dan Network Score referral"
+    },
+    "rewards": {
+      "currencies": ["$AURA (native platform currency)", "Partner Stablecoins (USDC/USDT)", "Partner Token Airdrops (e.g. $POWER)", "Guaranteed Whitelists (GTD WL / VIP WL)"],
+      "accessUnlockMechanism": "Reputation Leaderboard grants direct GTD WL / allocation access (e.g. Top 500 or Top 1,000) without social posting; Holder Rankings multiplier boosts daily Reputation standing; Primary Community aggregation unlocks community benefits",
+      "payoutResponsibility": "Partner projects own token launches, claims, and airdrop risk; Nucleus tracks eligibility and assigned reward wallets per campaign",
+      "referralRewards": "Reusable invite link (1,000 max uses); Completed referral requires 5/5 linked accounts (Twitter, Telegram, Discord, Email, Wallet) and adds to Network Score",
+      "onChainContracts": {
+        "platformContracts": "None exposed in UI or observed API responses (no public SBT, EAS, or reward vault address)"
+      }
+    },
+    "tiers": {
+      "basis": "Percentile calculated independently for Overall, On-Chain, and Off-Chain",
+      "definitions": [
+        { "tier": 7, "name": "Unknown", "minPercentile": 0, "label": "Bottom 10%" },
+        { "tier": 6, "name": "Fragment", "minPercentile": 10, "label": "Top 90%" },
+        { "tier": 5, "name": "Trace", "minPercentile": 25, "label": "Top 75%" },
+        { "tier": 4, "name": "Signal", "minPercentile": 50, "label": "Top 50%" },
+        { "tier": 3, "name": "Core", "minPercentile": 75, "label": "Top 25%" },
+        { "tier": 2, "name": "Nexus", "minPercentile": 90, "label": "Top 10%" },
+        { "tier": 1, "name": "Singularity", "minPercentile": 99, "label": "Top 1%" }
+      ]
+    },
+    "antiSpam": {
+      "postingRateLimits": "Max 1 tweet/day and 7 tweets/week per Contribution campaign (best tweet counted if exceeded)",
+      "reviewWindow": "Up to 24h automated tracking (+ manual Paste Link) and >=72h review window",
+      "contentPenalties": ["Penalties for multi-project farming in one tweet", "Low-context GM tags penalized", "AI-generated slop penalized", "Original product screenshots rewarded"],
+      "sybilDefense": ["X Account Health & Engagement Viability rating", "5-account connection completion gate for referrals", "Permanent wallet attribution for Holder Rankings (unlinking does not erase penalty; retroactive recalculation on link)", "Exclusion of gifts, unverified incoming transfers, and team wallets in Holder Rankings", "Spam & low-liquidity token filtering in on-chain net worth"]
+    },
+    "epochs": {
+      "seasons": "Observed Nucleus Season 3 (2026-08-19 14:00 UTC to 2026-10-19 14:00 UTC, $AURA Top 5,000) and Referral S1; formal reset/rollover cadence not documented",
+      "rankingRefresh": "Global User & Community Rankings every 12h (02:30 / 14:30 UTC); Holder Rankings daily at 08:00 UTC; Campaign Reputation Leaderboards daily at 09:00 UTC",
+      "holderWindow": "7-day post-mint tracking window per NFT collection"
+    },
+    "endpoints": [
+      {
+        "path": "/v1/users/me",
+        "method": "GET",
+        "purpose": "Authenticated Nucleus profile, AURA points, linked refs, and notification settings",
+        "responseShape": "{ success: boolean, profile: { _id: string, user_id: string, username: string, role: string, platform_access: boolean, enrolled_projects: string[], aura_points: number, commitments_completed: number, referred_by: string|null, country: string, user_settings: object } }"
+      },
+      {
+        "path": "/v1/users/me/linked_accounts",
+        "method": "GET",
+        "purpose": "Connected off-chain accounts and X public_metrics",
+        "responseShape": "{ success: boolean, linked_accounts: Array<{ account_type: string, account_user_id: string, account_details: { username?: string, public_metrics?: { followers_count: number, following_count: number, tweet_count: number, like_count: number }, verified?: boolean }, needs_relink: boolean, linked_at: string }> }"
+      },
+      {
+        "path": "/v1/metrics/reputation-tier",
+        "method": "GET",
+        "purpose": "Overall, On-Chain, and Off-Chain tiers, percentiles, and 7 tier definitions",
+        "responseShape": "{ user_id: string, overall: { tier: number, name: string, percentile: number, percentile_label: string, next_tier: string }, onchain: object, offchain: object, tier_definitions: Array<{ tier: number, name: string, min_percentile: number, label: string }> }"
+      },
+      {
+        "path": "/v1/wallets/",
+        "method": "GET",
+        "purpose": "Multi-chain linked wallets (EVM, SOL, BTC) with primary mint and delegate flags",
+        "responseShape": "{ success: boolean, wallets: { [chain: string]: Array<{ _id: string, is_mint: boolean, address: string, chain: string, linked_at: string, last_balance_update: string, delegate_address: string|null }> } }"
+      },
+      {
+        "path": "/v1/wallets/balance/me",
+        "method": "GET",
+        "purpose": "Aggregated token net worth and narrative categorization across linked wallets",
+        "responseShape": "{ success: boolean, data: { updated_at: string, total_net_worth: number, wallets: Array<{ network: string, net_worth: number, tokens: Array<{ symbol: string, value_usd: number, token_type: string, possible_spam: boolean, low_liquidity: boolean, verified_contract: boolean, high_level_categories: string[] }> }> } }"
+      },
+      {
+        "path": "/v1/wallets/collectibles/me",
+        "method": "GET",
+        "purpose": "NFT holdings and floor-price valuations across linked wallets",
+        "responseShape": "{ success: boolean, data: { total_net_worth: number, wallets: Array<{ network: string, collections_count: number, collections: Array<{ collection_name: string, total_balance: number, floor_price_usd: number, total_value_usd: number }> }> } }"
+      },
+      {
+        "path": "/v1/tweets/categories/me",
+        "method": "GET",
+        "purpose": "Off-chain AI narrative classification of user's X posts",
+        "responseShape": "{ id: string, user_id: string, twitter_username: string, categories: string[], category_confidence: { [category: string]: number }, category_weight: { [category: string]: number } }"
+      },
+      {
+        "path": "/v1/badges/users",
+        "method": "GET",
+        "purpose": "Earned badges and point values",
+        "responseShape": "{ user_id: string, badges: Array<{ user_badge_id: string, badge: { id: string, name: string, points: number, badge_type: string, badge_category: string }, points: number }> }"
+      },
+      {
+        "path": "/v1/referrals/dashboard",
+        "method": "GET",
+        "purpose": "Referral ownScore, networkScore, totalScore, connection checklist, and invite link",
+        "responseShape": "{ currentUser: { userId: string, percentile: string, ownScore: number, referralScore: number, totalScore: number, totalReferralCount: number, completedReferralCount: number, profileConnections: { twitter: boolean, discord: boolean, email: boolean, telegram: boolean, wallet: boolean, stepsCompleted: number, totalSteps: number } }, inviteLink: { code: string, link: string } }"
+      },
+      {
+        "path": "/v1/projects/",
+        "method": "GET",
+        "purpose": "Paginated Opportunities catalog",
+        "responseShape": "{ projects: Array<{ id: string, slug: string, name: string, status: string, start_time: string, end_time: string, additional_fields: { campaign_type: string, reward_type: string, reward_amount?: string, eligibility?: string } }> }"
+      },
+      {
+        "path": "/v1/projects/leaderboard/{project_id}/me",
+        "method": "GET",
+        "purpose": "User's rank and holder_multiplier on a campaign Reputation Leaderboard",
+        "responseShape": "{ user_id: string, username: string, rank: number, rank_network: number, holder_multiplier: number }"
+      },
+      {
+        "path": "/v1/metrics/posts/{twitter_user_id}",
+        "method": "GET",
+        "purpose": "Tracked campaign posts by user for a project window",
+        "responseShape": "Array<{ post_id: string, user_x_id: string, post_type: string, status: string, post_created_at: string }>"
+      },
+      {
+        "path": "/v1/metrics/external/mindshare-leaderboard-v2/nucleus-project/{project_id}",
+        "method": "POST",
+        "purpose": "Read-query loading campaign Contribution Leaderboard and mindshare summary",
+        "responseShape": "MindshareLeaderboardResponse (200 OK observed)"
+      },
+      {
+        "path": "/v1/metrics/category-leaderboard/composite",
+        "method": "GET",
+        "purpose": "Global Overall Onchain/Offchain user leaderboard",
+        "responseShape": "{ entries: Array<{ rank: number, userId: string, username: string, imageUrl: string, category: string }> }"
+      },
+      {
+        "path": "/v1/holder-rankings/projects",
+        "method": "GET",
+        "purpose": "Tracked 7-day NFT Holder Rankings projects and profile balance in pp",
+        "responseShape": "{ items: Array<object>, nextCursor: string|null, total: number, profileBalancePp: string, lastReputationUpdateAt: string, nextReputationUpdateAt: string }"
+      }
+    ]
+  }
+]

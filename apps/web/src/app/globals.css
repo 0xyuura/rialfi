@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Palette from the blueprint (§1): warm alabaster canvas, deep slate dark mode, Rialo cobalt for actions,
+   teal for success. Amber and red are reserved for warning and failure. See apps/web/DESIGN.md. */
+:root {
+  --c-canvas: #faf9f6;
+  --c-surface: #ffffff;
+  --c-sunken: #f3f1ec;
+  --c-ink: #15181c;
+  --c-muted: #5f6670;
+  --c-faint: #8a9099;
+  --c-line: #e4e0d6;
+  --c-line-strong: #cfcabd;
+  --c-cobalt: #2445e6;
+  --c-cobalt-ink: #ffffff;
+  --c-cobalt-soft: #eaeefd;
+  --c-teal: #0a7f7a;
+  --c-teal-soft: #e0f2f0;
+  --c-amber: #9a6100;
+  --c-amber-soft: #fbf1dc;
+  --c-red: #b8352b;
+  --c-red-soft: #fbe7e4;
+  color-scheme: light;
+}
+
+.dark {
+  --c-canvas: #0f1419;
+  --c-surface: #151b22;
+  --c-sunken: #1b222b;
+  --c-ink: #edf0f3;
+  --c-muted: #9ba5b0;
+  --c-faint: #6f7883;
+  --c-line: #262e38;
+  --c-line-strong: #36404c;
+  --c-cobalt: #7b92ff;
+  --c-cobalt-ink: #0f1419;
+  --c-cobalt-soft: #1c2546;
+  --c-teal: #46cdc2;
+  --c-teal-soft: #11302e;
+  --c-amber: #eeb352;
+  --c-amber-soft: #2f2610;
+  --c-red: #ff8074;
+  --c-red-soft: #371b19;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-sunken: var(--c-sunken);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-faint: var(--c-faint);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-cobalt: var(--c-cobalt);
+  --color-cobalt-ink: var(--c-cobalt-ink);
+  --color-cobalt-soft: var(--c-cobalt-soft);
+  --color-teal: var(--c-teal);
+  --color-teal-soft: var(--c-teal-soft);
+  --color-amber: var(--c-amber);
+  --color-amber-soft: var(--c-amber-soft);
+  --color-red: var(--c-red);
+  --color-red-soft: var(--c-red-soft);
+  --font-display: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --radius-panel: 10px;
+  --radius-control: 6px;
+}
+
+html {
+  background: var(--c-canvas);
+  color: var(--c-ink);
+}
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
+::selection {
+  background: var(--c-cobalt-soft);
+}
+:focus-visible {
+  outline: 2px solid var(--c-cobalt);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+/* Figures, scores, amounts and addresses only (DESIGN.md). */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

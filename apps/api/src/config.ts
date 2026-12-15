@@ -1,0 +1,101 @@
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import type { Hex } from "@rialfi/core";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(here, "../../..");
+
+// Local env files (apps/api/.env, .env.local — e.g. written by `chain:local`). Real env vars win; tests never load them.
+if (!process.env.VITEST) {
+  for (const f of [".env.local", ".env"]) {
+    const p = path.join(REPO_ROOT, "apps/api", f);
+    if (existsSync(p)) process.loadEnvFile(p);
+  }
+}
+
+function bool(v: string | undefined, d = false) {
+  if (v === undefined || v === "") return d;
+  return ["1", "true", "yes", "on"].includes(v.toLowerCase());
+}
+
+export interface Deployment {
+  chainId: number;
+  RloToken: Hex;
+  IdentityRegistry: Hex;
+  EpochScoreRoot: Hex;
+  ReputationPassport: Hex;
+  AccessGate: Hex;
+  CampaignVault: Hex;
+  DisputeModule: Hex;
+  DailyCheckIn: Hex;
+  SubmissionFeeEscrow: Hex;
+}
+
+function loadDeployment(): Deployment | null {
+  const file = process.env.DEPLOYMENT_FILE ?? (process.env.CHAIN_ID ? path.join(REPO_ROOT, "contracts/deployments", `${process.env.CHAIN_ID}.json`) : "");
+  if (!file || !existsSync(file)) return null;
+  return JSON.parse(readFileSync(file, "utf8")) as Deployment;
+}
+
+export interface Config {
+  port: number;
+  databaseUrl: string;
+  jwtSecret: string;
+  adminToken: string;
+  corsOrigin: string;
+  /** Allows `demoContent` snapshots instead of live platform fetches (local demos / offline dev). */
+  demoMode: boolean;
+  /** Without a chain, record $RLO deposits as simulated ledger entries (dev only). */
+  allowSimulatedRlo: boolean;
+  /** Use the deterministic heuristic panel when provider keys are missing (dev only). */
+  allowHeuristicPanel: boolean;
+  epochGenesis: Date;
+  rpcUrl: string | null;
+  scorerKey: Hex | null;
+  deployment: Deployment | null;
+  faucetEnabled: boolean;
+  farcasterHubUrl: string | undefined;
+  defaultKnowledgeBase: string;
+  workerIntervalMs: number;
+  models: {
+    anthropic: string;
+    google: string;
+    openai: string;
+    escalationAnthropic: string;
+    escalationGoogle: string;
+  };
+}
+
+export const DEFAULT_KB = `Rialo (@RialoHQ) is a blockchain built by Subzero Labs. Its REX runtime is RISC-V based and SVM-compatible.
+Rialo supports native Web Calls executed inside a Trusted Execution Environment (TEE), so contracts can read HTTPS data without an oracle middleman.
+Rialo supports Reactive Transactions: transactions scheduled or triggered by conditions/time without external keepers.
+Do not reward claims about price, token launch dates, or partnerships that are not in this knowledge base.`;
+
+export function loadConfig(env = process.env): Config {
+  return {
+    port: Number(env.PORT ?? 8787),
+    databaseUrl: env.DATABASE_URL ?? "postgres://postgres@localhost:5432/rialfi",
+    jwtSecret: env.JWT_SECRET ?? "dev-only-insecure-jwt-secret-change-me",
+    adminToken: env.ADMIN_TOKEN ?? "dev-admin",
+    corsOrigin: env.CORS_ORIGIN ?? "http://localhost:3000",
+    demoMode: bool(env.DEMO_MODE, false),
+    allowSimulatedRlo: bool(env.ALLOW_SIMULATED_RLO, false),
+    allowHeuristicPanel: bool(env.ALLOW_HEURISTIC_PANEL, false),
+    epochGenesis: new Date(env.EPOCH_GENESIS ?? "2026-12-01T00:00:00Z"),
+    rpcUrl: env.RPC_URL ?? null,
+    scorerKey: (env.SCORER_PRIVATE_KEY as Hex | undefined) ?? null,
+    deployment: loadDeployment(),
+    faucetEnabled: bool(env.DEV_FAUCET, false),
+    farcasterHubUrl: env.FARCASTER_HUB_URL,
+    defaultKnowledgeBase: env.DEFAULT_KB ?? DEFAULT_KB,
+    workerIntervalMs: Number(env.WORKER_INTERVAL_MS ?? 3000),
+    models: {
+      anthropic: env.PANEL_MODEL_ANTHROPIC ?? "claude-sonnet-5-5",
+      google: env.PANEL_MODEL_GOOGLE ?? "gemini-2.5-pro",
+      openai: env.PANEL_MODEL_OPENAI ?? "gpt-5",
+      escalationAnthropic: env.ESCALATION_MODEL_ANTHROPIC ?? "claude-opus-5-5",
+      escalationGoogle: env.ESCALATION_MODEL_GOOGLE ?? "gemini-2.5-flash",
+    },
+  };
+}

@@ -1,1 +1,130 @@
-# rialfi
+# RialFi
+
+Social InfoFi & Reputation dApp for the Rialo (`@RialoHQ`) ecosystem: a 3-model AI panel scores posts and gives a
+human-readable "Kenapa skormu segini?" explanation. Scores roll into a 14-day epoch reputation, then an SBT
+Reputation Passport and partner `AccessGate` claims. `$RLO` is used only as a refundable anti-spam deposit, a
+Daily Check-In booster and a dispute bond. There is no pay-per-post (X policy, Jan 2026).
+
+Source-of-truth specs live in [`docs/`](docs/) (`rialfi-spec.md`, `BLUEPRINT-UI-UX-AND-RLO.md`, `RESEARCH.md`, `mechanics.json`).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/core` | Pure TS: scoring formulas, panel median/escalation, epoch aggregation, Merkle tree (OZ-compatible), check-in/quota/$RLO math, social adapters (`XManualAdapter`, Bluesky, Farcaster, Threads stub), sandboxed rubric prompt, contract ABIs |
+| `contracts` | Foundry, solc 0.8.28, OZ v5: `RloToken`, `IdentityRegistry`, `EpochScoreRoot`, `ReputationPassport` (ERC-5192), `CampaignVault`, `AccessGate`, `DisputeModule`, `DailyCheckIn`, `SubmissionFeeEscrow` |
+| `db/migrations` | PostgreSQL 16 + pgvector schema (001–005; 005 moves campaign difficulty to English values `beginner` / `intermediate` / `builder`) |
+| `apps/api` | Hono API + AI scoring worker + epoch close/finalize + disputes |
+| `apps/web` | Next.js 16 App Router + Tailwind 4, 5 screens: `/`, `/campaigns`, `/campaigns/[slug]`, `/submit`, `/passport`. All copy is English. Light, dark and match-system themes (switch in the header, remembered in `localStorage`). Design rules in [`apps/web/DESIGN.md`](apps/web/DESIGN.md) |
+
+## Quick start (local, fully on-chain on anvil)
+
+Prereqs: Node 22+, pnpm 10, PostgreSQL 16 with `pgvector`, Foundry (`forge`, `anvil`).
+
+```bash
+pnpm install
+```
+
+```bash
+createdb rialfi && psql -d rialfi -c "CREATE EXTENSION IF NOT EXISTS vector"
+```
+
+```bash
+pnpm db:migrate && pnpm db:seed
+```
+
+Start a local chain (its own terminal), then deploy. `chain:local` deploys every contract, seeds 3 gates and writes `apps/api/.env.local`:
+
+```bash
+anvil --port 8545
+```
+
+```bash
+pnpm --filter @rialfi/api chain:local
+```
+
+Run the API with the offline dev panel and demo snapshots, then the web app:
+
+```bash
+DEMO_MODE=1 ALLOW_HEURISTIC_PANEL=1 pnpm dev:api
+```
+
+```bash
+pnpm dev:web
+```
+
+Open http://localhost:3000, click **Hubungkan Dompet → Dompet Demo** (a burner key in localStorage), then
+**Ambil $RLO test** on Passport. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
+
+Close an epoch manually (normally after 14 days):
+
+```bash
+pnpm --filter @rialfi/api epoch:close -- --force
+```
+
+Finalize it after the 48h challenge window:
+
+```bash
+pnpm --filter @rialfi/api epoch:close -- --finalize
+```
+
+## Environment (`apps/api`)
+
+| Var | Default / meaning |
+|---|---|
+| `DATABASE_URL` | `postgres://postgres@localhost:5432/rialfi` |
+| `PORT`, `CORS_ORIGIN` | `8787`, `http://localhost:3000` |
+| `JWT_SECRET`, `ADMIN_TOKEN` | session signing; `x-admin-token` for campaign create / epoch admin routes |
+| `EPOCH_GENESIS` | start of epoch 1 (14-day epochs) |
+| `RPC_URL`, `CHAIN_ID`, `SCORER_PRIVATE_KEY`, `DEPLOYMENT_FILE`, `TREASURY_ADDRESS` | on-chain mode (written by `chain:local`) |
+| `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY` (or `OPEN_WEIGHTS_API_KEY` + `OPEN_WEIGHTS_BASE_URL`) | real 3-model panel |
+| `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override model ids (Claude: `claude-sonnet-5-5` panel, `claude-opus-5-5` escalation) |
+| `FARCASTER_HUB_URL`, `DEFAULT_KB` | adapter hub, default knowledge base |
+| `WORKER_INTERVAL_MS`, `DISABLE_WORKER=1` | worker loop |
+| **Dev-only flags** | `DEMO_MODE` (paste post text instead of fetching), `ALLOW_HEURISTIC_PANEL` (offline deterministic judges), `ALLOW_SIMULATED_RLO`, `DEV_FAUCET` |
+
+The web app reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`). The UI shows a banner whenever a dev flag is on.
+
+## Tests
+
+```bash
+pnpm --filter @rialfi/core test
+```
+
+```bash
+pnpm test:contracts
+```
+
+API tests need the `rialfi_test` database (migrated). `chain.test.ts` spawns its own anvil on port 8546 and is skipped if Foundry is missing:
+
+```bash
+pnpm --filter @rialfi/api test
+```
+
+Current status: core 55/55, contracts 41/41, API 29/29 (21 end-to-end + 8 against a real anvil deployment). A
+Playwright beginner journey also passed through the real UI: landing → Dompet Demo → faucet → link X →
+free check-in → voucher submit → Boosted upgrade (permit) → $RLO deposit submit with refund → Passport.
+
+## Acceptance criteria
+
+| AC | Where verified |
+|---|---|
+| AC-01 one-time proof-of-control, identity can't be claimed twice | `e2e.test.ts` (ALREADY_CLAIMED), `chain.test.ts` (IdentityRegistry) |
+| AC-02 daily/weekly quota → `rate_limited`, no deposit, no LLM | `e2e.test.ts` |
+| AC-03 cosine ≥ 0.88 duplicate rejected before LLM and before $RLO | `e2e.test.ts` (0 evaluations, voucher untouched) |
+| AC-04 3-model median, escalation to 5 when spread > 1.5 | `e2e.test.ts` (stub evaluators), `core/test/panel.test.ts` |
+| AC-05 4 gates × quality × log engagement formula | `core/test/scoring.test.ts` |
+| AC-06 epoch Merkle root on-chain equals API root, proofs verify, Passport mint | `chain.test.ts`, `contracts/test` |
+| AC-07 AccessGate claim by tier/rep/mindshare | `e2e.test.ts`, `chain.test.ts` |
+| AC-08 48h dispute: bond, 5-model re-run, finalize blocked while open | `e2e.test.ts`, `chain.test.ts` |
+| $RLO 80% refund / 50% burn + 50% pool, Boosted discount, free voucher | `chain.test.ts`, `RloFlows.t.sol`, `e2e.test.ts` |
+
+## Deviations and open points
+
+- Contracts are EVM reference Solidity; Rialo itself is SVM/RISC-V, so porting is future work. The TEE attestation is stubbed with the scorer key's signature.
+- The dispute bond is paid in `$RLO` (approve + `openDispute`), not in a native token.
+- No `temperature` is sent to Claude (rejected by current models); Claude calls use structured JSON output plus server-side refusal fallback.
+- Gemini/OpenAI model ids are defaults and not verified against live APIs. The heuristic panel is for offline dev only.
+- Inactivity decay is applied relative to the undecayed EMA. The slash ledger row records amount 0 because the funds go on-chain (burn + pool), not back to the user.
+- On-chain disputes need the epoch root to be proposed first. Mid-epoch appeals work in simulated mode.
+- `DailyCheckIn` allows a same-day Free → Boosted upgrade, which keeps the streak the attestor already synced.
