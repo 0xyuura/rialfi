@@ -17,7 +17,17 @@ Source-of-truth specs live in [`docs/`](docs/) (`rialfi-spec.md`, `BLUEPRINT-UI-
 | `apps/api` | Hono API + AI scoring worker + epoch close/finalize + disputes |
 | `apps/web` | Next.js 16 App Router + Tailwind 4, 5 screens: `/`, `/campaigns`, `/campaigns/[slug]`, `/submit`, `/passport`. All copy is English. Light, dark and match-system themes (switch in the header, remembered in `localStorage`). Design rules in [`apps/web/DESIGN.md`](apps/web/DESIGN.md) |
 
-## Quick start (local, fully on-chain on anvil)
+## Run it on your machine (one command)
+
+Needs Node 22+, pnpm 10 and Foundry (`forge`, `anvil`). For the database, either a PostgreSQL 16 with `pgvector` already on port 5432, or Docker: the script then starts `pgvector/pgvector:pg16` from `docker-compose.yml`.
+
+```bash
+pnpm local
+```
+
+It installs packages if needed, migrates, starts anvil, deploys every contract, seeds 3 campaigns and 3 gates, then runs the API (offline judges, demo snapshots) and the web app. Open http://localhost:3000 when it prints `Ready`. Logs go to `.local/`, and Ctrl-C stops everything it started. Each run starts a fresh chain, so the script clears the dev data first; set `RIALFI_KEEP_DATA=1` to keep it.
+
+## Quick start, step by step (local, fully on-chain on anvil)
 
 Prereqs: Node 22+, pnpm 10, PostgreSQL 16 with `pgvector`, Foundry (`forge`, `anvil`).
 
@@ -53,8 +63,8 @@ DEMO_MODE=1 ALLOW_HEURISTIC_PANEL=1 pnpm dev:api
 pnpm dev:web
 ```
 
-Open http://localhost:3000, click **Hubungkan Dompet → Dompet Demo** (a burner key in localStorage), then
-**Ambil $RLO test** on Passport. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
+Open http://localhost:3000, click **Connect wallet → Demo wallet** (a burner key in localStorage), then
+**Get test $RLO** on Passport. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
 
 Close an epoch manually (normally after 14 days):
 

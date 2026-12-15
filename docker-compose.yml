@@ -1,0 +1,18 @@
+# Local PostgreSQL 16 with pgvector for development. `pnpm local` starts it when nothing answers on port 5432.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: rialfi
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - rialfi-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "rialfi"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  rialfi-pg:
