@@ -1,0 +1,9 @@
+# Only what the web build needs: apps/web, apps/api, packages/core, db/migrations and the workspace files.
+/contracts
+/docs
+/scripts
+/.local
+**/node_modules
+**/.next
+**/.env
+**/.env.local
