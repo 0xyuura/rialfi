@@ -111,6 +111,9 @@ pnpm --filter @rialfi/api epoch:close -- --finalize
 | `WALLETCONNECT_PROJECT_ID` | Reown project id; shows the WalletConnect (QR) option. Public value, add the site domain to its allowlist on Reown |
 | **Dev-only flags** | `DEMO_MODE` (paste post text instead of fetching), `ALLOW_HEURISTIC_PANEL` (offline deterministic judges), `ALLOW_SIMULATED_RLO`, `DEV_FAUCET` |
 
+Agent browser (optional): `pnpm camofox` starts [camofox-browser](https://github.com/jo-inc/camofox-browser) on
+`127.0.0.1:9377` for the `camofox-browser` MCP tools in `.mcp.json`. See `.claude/skills/camofox-browser/SKILL.md`.
+
 The web app reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`). The UI shows a banner whenever a dev flag is on.
 
 ## Tests

@@ -11,6 +11,7 @@
     "db:seed": "pnpm --filter @rialfi/api db:seed",
     "dev:api": "pnpm --filter @rialfi/api dev",
     "dev:web": "pnpm --filter @rialfi/web dev",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "camofox": "bash scripts/camofox.sh"
   }
 }
