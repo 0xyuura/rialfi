@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { SMART_ENGAGEMENT, SCORING } from "@rialfi/core/client";
 import type { Ranking as R, RankEntry } from "@/lib/api";
@@ -8,7 +8,8 @@ import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
 import { num, pct, shortAddr } from "@/lib/format";
 import { TierProgress } from "@/components/tier";
-import { Badge, Button, Card, Empty, Notice, PanelHead, Skeleton, cx } from "@/components/ui";
+import { Button, Card, Empty, Notice, PanelHead, Skeleton, cx } from "@/components/ui";
+import { Avatar, NumberTicker, TierChip, spotlight } from "@/components/fx";
 
 const PAGE = 50;
 
@@ -34,15 +35,19 @@ function Standing() {
       <dl className="mt-5 grid grid-cols-3 gap-4">
         <div>
           <dt className="text-xs text-muted">Rank</dt>
-          <dd className="num mt-1 text-2xl">{r.rank > 0 ? `#${num(r.rank)}` : "—"}</dd>
+          <dd className="num mt-1 text-2xl">{r.rank > 0 ? `#${num(r.rank)}` : "None"}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Tier</dt>
-          <dd className="mt-1 text-2xl font-semibold">{w.me.tierName}</dd>
+          <dd className="mt-1.5">
+            <TierChip tier={w.me.tier} name={w.me.tierName} className="px-3 py-1 text-base" />
+          </dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Total points</dt>
-          <dd className="num mt-1 text-2xl">{num(r.totalPoints, 1)}</dd>
+          <dd className="mt-1 text-2xl">
+            <NumberTicker value={r.totalPoints} format={(n) => num(n, 1)} />
+          </dd>
         </div>
       </dl>
       <div className="mt-5">
@@ -64,7 +69,7 @@ function Ladder({ data }: { data: R }) {
         {tiers.map((t) => (
           <li key={t.id} className="py-3 first:pt-0 last:pb-0">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="font-semibold">{t.name}</span>
+              <TierChip tier={t.id} name={t.name} className="text-[13px]" />
               <span className="text-[13px] text-muted">
                 {t.topPct === 100 ? "Everyone ranked" : `Top ${t.topPct}%`}
                 {t.cutoffRank && t.topPct !== 100 ? <span className="tabular-nums">, {t.cutoffRank === 1 ? "rank 1" : `ranks 1–${num(t.cutoffRank)}`}</span> : null}
@@ -95,17 +100,57 @@ function HowMindshare() {
   );
 }
 
+/** The top three, second and third either side of first (mobbin leaderboards). */
+function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
+  const order = entries.length === 3 ? [entries[1]!, entries[0]!, entries[2]!] : entries;
+  const lift: Record<number, string> = { 1: "sm:-translate-y-4", 2: "", 3: "sm:translate-y-2" };
+  return (
+    <ol aria-label="Top three" className={cx("grid gap-4", entries.length === 1 ? "sm:max-w-sm" : entries.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+      {order.map((e, i) => {
+        const first = e.rank === 1;
+        const mine = !!me && e.address.toLowerCase() === me.toLowerCase();
+        return (
+          <li
+            key={e.address}
+            onPointerMove={spotlight}
+            className={cx(
+              "fx-rise fx-spot relative flex flex-col items-center rounded-[var(--radius-panel)] border bg-surface px-5 pb-6 pt-7 text-center shadow-[var(--shadow-panel)]",
+              first ? "fx-beam border-cobalt/30" : "border-line",
+              entries.length === 3 && lift[e.rank],
+              entries.length === 3 && !first && "max-sm:order-last",
+            )}
+            style={{ "--d": `${i * 70}ms` } as CSSProperties}
+          >
+            <span className={cx("num absolute left-4 top-4 grid size-7 place-items-center rounded-full text-xs font-semibold", first ? "bg-cobalt text-cobalt-ink" : "bg-sunken text-muted")}>{e.rank}</span>
+            <Avatar seed={e.address} label={who(e)} size={first ? 72 : 60} />
+            <div className="mt-3 max-w-full truncate font-display text-lg font-bold">{who(e)}</div>
+            <div className="mt-1 flex items-center gap-1.5">
+              <TierChip tier={e.tier} name={e.tierName} />
+              {mine && <span className="text-xs text-muted">you</span>}
+            </div>
+            <div className="mt-4 text-3xl tracking-tight">
+              <NumberTicker value={e.totalPoints} format={(n) => num(n, 1)} />
+            </div>
+            <div className="text-xs text-muted">points, {pct(e.mindshareBps)} mindshare</div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function Ranking() {
   const w = useWallet();
   const [pages, setPages] = useState(1);
   const { data, error, loading } = useApi<R>(`/v1/ranking?limit=${PAGE * pages}`);
   return (
     <div className="space-y-8">
-      <header className="max-w-2xl">
-        <h1 className="text-3xl sm:text-[2.25rem]">Ranking</h1>
-        <p className="mt-2 text-muted">Every creator with a scored X post, ordered by all-time points. Your place here sets your tier, and your tier sets the campaigns and access you can reach.</p>
+      <header className="fx-rise max-w-2xl">
+        <h1 className="text-4xl sm:text-5xl">Ranking</h1>
+        <p className="mt-3 text-lg leading-relaxed text-muted">Every creator with a scored X post, ordered by all-time points. Your place here sets your tier, and your tier sets the campaigns and access you can reach.</p>
       </header>
       {error && <Notice tone="red">{error}</Notice>}
+      {data && data.entries.length > 0 && <Podium entries={data.entries.slice(0, 3)} me={w.address} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <Card className="p-0 sm:p-0">
@@ -132,17 +177,22 @@ export default function Ranking() {
                   {data.entries.map((e) => {
                     const mine = !!w.address && e.address.toLowerCase() === w.address.toLowerCase();
                     return (
-                      <tr key={e.address} className={cx(mine && "bg-sunken")} aria-current={mine ? "true" : undefined}>
-                        <td className="num py-2.5 pl-5 pr-2 text-muted">{e.rank}</td>
+                      <tr key={e.address} className={cx("transition-colors hover:bg-sunken/50", mine && "bg-cobalt-soft/50")} aria-current={mine ? "true" : undefined}>
+                        <td className="num py-3 pl-5 pr-2 text-muted">{e.rank}</td>
                         <td className="w-full max-w-0 px-2 py-2.5">
-                          <div className="truncate font-semibold">
-                            {who(e)}
-                            {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
+                          <div className="flex items-center gap-3">
+                            <Avatar seed={e.address} label={who(e)} size={32} />
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold">
+                                {who(e)}
+                                {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
+                              </div>
+                              {e.xHandle && e.displayName && <div className="truncate text-xs text-muted">@{e.xHandle}</div>}
+                            </div>
                           </div>
-                          {e.xHandle && e.displayName && <div className="truncate text-xs text-muted">@{e.xHandle}</div>}
                         </td>
                         <td className="px-2 py-2.5">
-                          <Badge tone={e.tier >= 4 ? "cobalt" : e.tier === 3 ? "teal" : "muted"}>{e.tierName}</Badge>
+                          <TierChip tier={e.tier} name={e.tierName} />
                         </td>
                         <td className="num px-2 py-2.5 text-right">{num(e.totalPoints, 1)}</td>
                         <td className="num hidden px-2 py-2.5 text-right sm:table-cell">{pct(e.mindshareBps)}</td>

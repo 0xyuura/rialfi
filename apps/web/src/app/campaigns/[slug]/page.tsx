@@ -93,7 +93,7 @@ export default function CampaignDetail() {
         </Link>
         <div className="mt-3 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
-            <h1 className="text-3xl sm:text-[2.25rem]">{c.title}</h1>
+            <h1 className="fx-rise text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
             <div className="mt-5">
               <Facts
                 items={[
@@ -112,7 +112,7 @@ export default function CampaignDetail() {
               Tiers follow the points ranking. Score posts in a beginner campaign to climb it.
             </Notice>
           ) : (
-            <ButtonLink href={`/submit?campaign=${c.slug}`} size="lg" className="shrink-0">
+            <ButtonLink href={`/submit?campaign=${c.slug}`} size="lg" arrow className="shrink-0">
               Submit a post
             </ButtonLink>
           )}

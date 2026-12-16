@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import type { Address, Hex } from "viem";
 import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { api, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
@@ -11,6 +11,7 @@ import { ScoreExplainer } from "@/components/explainer";
 import { ConnectModal } from "@/components/shell";
 import { nextTierSentence } from "@/components/tier";
 import { ConnectX } from "@/components/connect-x";
+import { Avatar, NumberTicker } from "@/components/fx";
 import { Badge, Button, Card, Empty, Modal, Notice, PanelHead, ProgressBar, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
 
 interface MySubmission {
@@ -78,24 +79,31 @@ function PassportCard() {
   ];
 
   return (
-    <Card className="overflow-hidden p-0 sm:p-0">
-      {/* The Passport itself: a soulbound token, drawn as a solid slate card in both themes. */}
-      <div className="bg-[#0f1419] p-6 text-[#edf0f3] dark:bg-sunken">
-        <div className="flex items-start justify-between gap-4 text-xs text-[#9ba5b0]">
-          <span>Reputation Passport</span>
+    <Card className="fx-beam overflow-hidden p-0 sm:p-0">
+      {/* The Passport itself: a soulbound token, drawn as a solid ink card in both themes, with a beam of light round it. */}
+      <div className="relative overflow-hidden bg-[#0a0d12] p-6 text-[#edf0f3] dark:bg-[#0d1219]">
+        <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(70_205_194/0.28),transparent)]" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-10 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(123_146_255/0.25),transparent)]" />
+        <div className="relative flex items-center justify-between gap-4 text-xs text-[#9ba5b0]">
+          <span className="flex items-center gap-2.5">
+            <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={30} className="ring-white/10" />
+            Reputation Passport
+          </span>
           <span className="num">{shortAddr(me.address)}</span>
         </div>
-        <div className="mt-6 flex items-end justify-between gap-4">
+        <div className="relative mt-6 flex items-end justify-between gap-4">
           <div className="min-w-0">
             <div className="text-xs text-[#9ba5b0]">{me.ranking.rank > 0 ? `Rank #${num(me.ranking.rank)} of ${num(me.ranking.ranked)}` : "Not ranked yet"}</div>
             <div className="truncate font-display text-[2rem] font-bold leading-tight">{me.tierName}</div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="num text-[2rem] leading-tight">{num(me.ranking.totalPoints, 1)}</div>
+            <div className="text-[2rem] leading-tight">
+              <NumberTicker value={me.ranking.totalPoints} format={(n) => num(n, 1)} />
+            </div>
             <div className="text-xs text-[#9ba5b0]">total points</div>
           </div>
         </div>
-        <ol className="mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
+        <ol className="relative mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
             <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
               <div className={cx("h-1 rounded-full", t.id > 0 && t.id <= me.tier ? "bg-[#46cdc2]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
@@ -103,7 +111,7 @@ function PassportCard() {
             </li>
           ))}
         </ol>
-        <p className="mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
+        <p className="relative mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
       </div>
       <div className="space-y-4 p-6">
         <div className="text-sm font-semibold">Reputation score <span className="num ml-1 font-normal text-muted">{num(me.repScore)} of 1,000</span></div>
@@ -579,10 +587,10 @@ export default function Passport() {
   if (!w.ready) return null;
   if (!w.address)
     return (
-      <div className="mx-auto max-w-md py-10">
-        <h1 className="text-2xl">Your Passport</h1>
-        <p className="mt-2 text-muted">Connect a wallet to see your tier, the access it opens and the reasons behind every score.</p>
-        <Button className="mt-6" onClick={() => setOpen(true)}>
+      <div className="fx-rise mx-auto max-w-md py-16 text-center">
+        <h1 className="text-4xl">Your Passport</h1>
+        <p className="mt-3 text-muted">Connect a wallet to see your tier, the access it opens and the reasons behind every score.</p>
+        <Button className="mt-7" size="lg" arrow onClick={() => setOpen(true)}>
           Connect wallet
         </Button>
         <ConnectModal open={open} onClose={() => setOpen(false)} />
@@ -591,8 +599,8 @@ export default function Passport() {
   if (!w.me) return <Skeleton className="h-96" />;
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl sm:text-[2.25rem]">Passport</h1>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
+      <h1 className="fx-rise text-4xl sm:text-5xl">Passport</h1>
+      <div className="fx-rise grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]" style={{ "--d": "80ms" } as CSSProperties}>
         <div className="min-w-0 space-y-6">
           <PassportCard />
           <Accounts />

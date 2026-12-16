@@ -243,7 +243,7 @@ function SubmitWizard() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
-        <h1 className="text-3xl sm:text-[2.25rem]">Submit a post</h1>
+        <h1 className="fx-rise text-4xl sm:text-5xl">Submit a post</h1>
         <p className="mt-2 text-muted">Paste a link to a post you wrote. Checks run first, and no $RLO moves until you confirm.</p>
       </header>
       <Stepper step={step} />

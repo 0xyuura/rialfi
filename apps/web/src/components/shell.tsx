@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { shortAddr } from "@/lib/format";
 import { Button, Modal, Notice, cx } from "./ui";
+import { Avatar, TierChip } from "./fx";
 import { ConnectXModal } from "./connect-x";
 
 /** Five navigation items: the blueprint's four plus Ranking, which tiers now follow. */
@@ -60,7 +61,7 @@ function ThemeSwitch() {
     applyTheme(t);
   };
   return (
-    <div role="radiogroup" aria-label="Theme" className="flex items-center rounded-[var(--radius-control)] border border-line p-0.5">
+    <div role="radiogroup" aria-label="Theme" className="flex items-center rounded-full bg-sunken p-0.5">
       {THEMES.map((t) => (
         <button
           key={t.id}
@@ -69,7 +70,7 @@ function ThemeSwitch() {
           aria-label={t.label}
           title={t.label}
           onClick={() => choose(t.id)}
-          className={cx("grid size-7 place-items-center rounded transition-colors", theme === t.id ? "bg-sunken text-ink" : "text-faint hover:text-ink")}
+          className={cx("grid size-7 place-items-center rounded-full transition-colors", theme === t.id ? "bg-surface text-ink shadow-[var(--shadow-panel)]" : "text-faint hover:text-ink")}
         >
           <Icon d={t.icon} className="size-4" />
         </button>
@@ -95,7 +96,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       setBusy(null);
     }
   };
-  const option = "flex w-full items-center gap-3 rounded-[var(--radius-control)] border border-line p-3.5 text-left transition-colors hover:border-cobalt disabled:pointer-events-none disabled:opacity-50";
+  const option = "flex w-full items-center gap-3 rounded-[var(--radius-control)] border border-line p-3.5 text-left transition-[border-color,background-color] hover:border-cobalt hover:bg-cobalt-soft/40 disabled:pointer-events-none disabled:opacity-50";
   const connecting = <span className="font-normal text-muted"> connecting…</span>;
   return (
     <Modal open={open} onClose={onClose} title="Connect a wallet">
@@ -186,12 +187,13 @@ function WalletButton() {
         </span>
       )}
       <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
-      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2.5 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-sm hover:border-line-strong" aria-expanded={menu}>
-        {w.me && <span className="hidden font-semibold sm:inline">{w.me.tierName}</span>}
+      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-full bg-surface pl-1 pr-3 text-sm ring-1 ring-inset ring-line hover:ring-line-strong" aria-expanded={menu}>
+        <Avatar seed={w.address} label={x?.handle ?? w.me?.displayName ?? "R"} size={28} className="ring-0" />
+        {w.me && <TierChip tier={w.me.tier} name={w.me.tierName} className="hidden sm:inline-flex" />}
         <span className="num text-muted">{shortAddr(w.address)}</span>
       </button>
       {menu && (
-        <div className="absolute right-0 top-11 z-40 w-72 rounded-[var(--radius-panel)] border border-line bg-surface p-1.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.25)]">
+        <div className="fx-rise absolute right-0 top-11 z-40 w-72 rounded-[var(--radius-panel)] border border-line bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
           <div className="px-3 py-2.5">
             <div className="text-xs text-muted">{w.kind === "burner" ? "Demo wallet, stored in this browser" : (w.walletName ?? "Browser wallet")}</div>
             <div className="num mt-1 break-all text-[13px]">{w.address}</div>
@@ -210,7 +212,7 @@ function WalletButton() {
                 setMenu(false);
                 setXOpen(true);
               }}
-              className="w-full rounded px-3 py-2 text-left text-sm font-semibold text-cobalt hover:bg-sunken"
+              className="w-full rounded-[var(--radius-control)] px-3 py-2 text-left text-sm font-semibold text-cobalt hover:bg-sunken"
             >
               Connect X
             </button>
@@ -220,7 +222,7 @@ function WalletButton() {
               setMenu(false);
               w.disconnect();
             }}
-            className="w-full rounded px-3 py-2 text-left text-sm hover:bg-sunken"
+            className="w-full rounded-[var(--radius-control)] px-3 py-2 text-left text-sm hover:bg-sunken"
           >
             Disconnect
           </button>
@@ -255,24 +257,38 @@ function DevBanner() {
   );
 }
 
+/** The RialFi mark: three rising bars, the ranking the product is built around. */
+function Mark() {
+  return (
+    <span aria-hidden className="grid size-7 place-items-center rounded-[9px] bg-ink text-canvas">
+      <svg viewBox="0 0 16 16" className="size-4" fill="currentColor">
+        <rect x="2" y="9" width="3" height="5" rx="1" />
+        <rect x="6.5" y="5.5" width="3" height="8.5" rx="1" opacity=".8" />
+        <rect x="11" y="2" width="3" height="12" rx="1" className="text-teal" fill="var(--c-teal)" />
+      </svg>
+    </span>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
-    <div className="flex min-h-dvh flex-col pb-20 md:pb-0">
+    <div className="flex min-h-dvh flex-col overflow-x-clip pb-24 md:pb-0">
       <DevBanner />
-      <header className="border-b border-line bg-canvas">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-4 sm:px-6">
-          <Link href="/" className="font-display text-[19px] font-bold tracking-tight">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/75 backdrop-blur-xl backdrop-saturate-150">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-2 font-display text-[19px] font-bold tracking-tight">
+            <Mark />
             RialFi
           </Link>
-          <nav aria-label="Main" className="hidden h-full items-stretch gap-6 md:flex">
+          <nav aria-label="Main" className="hidden items-center gap-0.5 rounded-full bg-sunken/80 p-1 md:flex">
             {NAV.map((n) => (
               <Link
                 key={n.href}
                 href={n.href}
                 aria-current={active(n.href) ? "page" : undefined}
-                className={cx("-mb-px flex items-center border-b-2 text-sm font-semibold transition-colors", active(n.href) ? "border-cobalt text-ink" : "border-transparent text-muted hover:text-ink")}
+                className={cx("rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors", active(n.href) ? "bg-surface text-ink shadow-[var(--shadow-panel)]" : "text-muted hover:text-ink")}
               >
                 {n.label}
               </Link>
@@ -285,10 +301,15 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">{children}</main>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-5">
+      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-30 rounded-full border border-line bg-surface/85 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.35)] backdrop-blur-xl md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5 p-1">
           {NAV.map((n) => (
-            <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cx("flex flex-col items-center gap-1 pb-2.5 pt-2 text-[11px] font-semibold", active(n.href) ? "text-cobalt" : "text-muted")}>
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-current={active(n.href) ? "page" : undefined}
+              className={cx("flex flex-col items-center gap-0.5 rounded-full py-1.5 text-[10.5px] font-semibold transition-colors", active(n.href) ? "bg-cobalt-soft text-cobalt" : "text-muted")}
+            >
               <Icon d={n.icon} />
               {n.label}
             </Link>
@@ -296,8 +317,12 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <footer className="border-t border-line">
-        <div className="mx-auto max-w-6xl px-4 py-6 text-xs leading-relaxed text-muted sm:px-6">
-          RialFi does not pay per post. Following X&apos;s January 2026 developer policy, what you earn is reputation, a soulbound Passport and access that partners open to it.
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-8 text-xs leading-relaxed text-muted sm:flex-row sm:items-start sm:gap-8 sm:px-6">
+          <span className="flex shrink-0 items-center gap-2 font-display text-sm font-bold text-ink">
+            <Mark />
+            RialFi
+          </span>
+          <p className="max-w-2xl">RialFi does not pay per post. Following X&apos;s January 2026 developer policy, what you earn is reputation, a soulbound Passport and access that partners open to it.</p>
         </div>
       </footer>
     </div>

@@ -1,8 +1,12 @@
+"use client";
+
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { TIERS } from "@rialfi/core/client";
 import type { CampaignCard as C } from "@/lib/api";
 import { DIFFICULTY, dateShort } from "@/lib/format";
-import { Badge, Skeleton } from "./ui";
+import { Arrow, Badge, Skeleton } from "./ui";
+import { spotlight, TierChip } from "./fx";
 
 const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
 
@@ -48,5 +52,54 @@ function CampaignRow({ c }: { c: C }) {
         </div>
       </Link>
     </li>
+  );
+}
+
+/** Campaigns as cards you open, with a light that follows the pointer (magicui Magic Card). */
+export function CampaignGrid({ items, loading }: { items: C[] | null | undefined; loading?: boolean }) {
+  if (loading || !items)
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-56" />
+        ))}
+      </div>
+    );
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map((c, i) => (
+        <li key={c.slug} className="fx-rise" style={{ "--d": `${Math.min(i, 8) * 50}ms` } as CSSProperties}>
+          <CampaignTile c={c} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CampaignTile({ c }: { c: C }) {
+  const diff = DIFFICULTY[c.difficulty] ?? DIFFICULTY.beginner!;
+  return (
+    <Link
+      href={`/campaigns/${c.slug}`}
+      onPointerMove={spotlight}
+      className="fx-spot group flex h-full flex-col rounded-[var(--radius-panel)] border border-line bg-surface p-5 shadow-[var(--shadow-panel)] transition-transform hover:-translate-y-0.5"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={diff.tone}>{diff.label}</Badge>
+        {c.minTier > 0 && <TierChip tier={c.minTier} name={`${tierName(c.minTier)} and up`} />}
+      </div>
+      <h3 className="mt-4 text-lg leading-snug group-hover:text-cobalt">{c.title}</h3>
+      <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{c.teaser}</p>
+      <div className="flex-1" />
+      <dl className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-t border-line pt-4 text-[13px]">
+        <dt className="text-muted">Counts toward</dt>
+        <dt className="text-right text-muted">Ends</dt>
+        <dd className="truncate font-semibold">{c.benefitLabel}</dd>
+        <dd className="text-right font-semibold">{dateShort(c.endsAt)}</dd>
+      </dl>
+      <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-cobalt">
+        See how it is scored <Arrow />
+      </span>
+    </Link>
   );
 }
