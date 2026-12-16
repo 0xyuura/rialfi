@@ -11,15 +11,54 @@ interface Session {
   address: Address;
   kind: Kind;
   token: string;
+  /** EIP-6963 id (reverse DNS) of the extension used, so later signatures go to the same wallet. */
+  rdns?: string;
 }
 
 interface EthProvider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+  on?(event: string, fn: (...args: unknown[]) => void): void;
+  removeListener?(event: string, fn: (...args: unknown[]) => void): void;
 }
 declare global {
   interface Window {
     ethereum?: EthProvider;
   }
+}
+
+/** A wallet extension found in this browser (EIP-6963), or the legacy window.ethereum. */
+export interface BrowserWallet {
+  rdns: string;
+  name: string;
+  icon: string | null;
+  provider: EthProvider;
+}
+const LEGACY_RDNS = "window.ethereum";
+
+/** Collects EIP-6963 announcements; falls back to window.ethereum when no wallet announces itself. */
+function useBrowserWallets(): BrowserWallet[] {
+  const [list, setList] = useState<BrowserWallet[]>([]);
+  useEffect(() => {
+    const found = new Map<string, BrowserWallet>();
+    const publish = () => {
+      const all = [...found.values()];
+      if (!all.length && window.ethereum) all.push({ rdns: LEGACY_RDNS, name: "Browser wallet", icon: null, provider: window.ethereum });
+      setList(all);
+    };
+    const onAnnounce = (e: Event) => {
+      const d = (e as CustomEvent<{ info: { rdns: string; name: string; icon: string }; provider: EthProvider }>).detail;
+      if (!d?.info?.rdns || !d.provider) return;
+      // Only data: image icons, never remote URLs, so a wallet cannot make the page load arbitrary content.
+      const icon = typeof d.info.icon === "string" && d.info.icon.startsWith("data:image/") ? d.info.icon : null;
+      found.set(d.info.rdns, { rdns: d.info.rdns, name: d.info.name || d.info.rdns, icon, provider: d.provider });
+      publish();
+    };
+    window.addEventListener("eip6963:announceProvider", onAnnounce);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    publish();
+    return () => window.removeEventListener("eip6963:announceProvider", onAnnounce);
+  }, []);
+  return list;
 }
 
 export interface WriteReq {
@@ -34,11 +73,15 @@ interface WalletCtx {
   configError: string | null;
   address: Address | null;
   kind: Kind | null;
+  /** Name of the browser wallet in use, when kind is "injected". */
+  walletName: string | null;
   ready: boolean;
   me: Me | null;
   hasInjected: boolean;
+  browserWallets: BrowserWallet[];
   refreshMe(): Promise<void>;
-  connect(kind: Kind): Promise<void>;
+  /** For "injected", pass the rdns of the wallet chosen from browserWallets. */
+  connect(kind: Kind, rdns?: string): Promise<void>;
   disconnect(): void;
   signMessage(message: string): Promise<Hex>;
   write(req: WriteReq): Promise<Hex>;
@@ -76,7 +119,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
-  const [hasInjected, setHasInjected] = useState(false);
+  const browserWallets = useBrowserWallets();
+  const hasInjected = browserWallets.length > 0;
   const chain = useMemo(() => chainFrom(config), [config]);
 
   const saveSession = useCallback((s: Session | null) => {
@@ -88,7 +132,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setHasInjected(Boolean(window.ethereum));
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (raw) {
@@ -120,15 +163,25 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     void refreshMe();
   }, [refreshMe]);
 
+  const providerFor = useCallback(
+    (rdns?: string): EthProvider => {
+      const hit = (rdns && browserWallets.find((b) => b.rdns === rdns)) || (rdns ? null : browserWallets[0]);
+      if (hit) return hit.provider;
+      if (rdns && rdns !== LEGACY_RDNS) throw new Error("The wallet you connected with is not available in this browser. Unlock it or reconnect.");
+      if (window.ethereum) return window.ethereum;
+      throw new Error("No browser wallet found. Use the demo wallet instead.");
+    },
+    [browserWallets],
+  );
+
   const walletClient = useCallback(
-    async (kind: Kind, needChain: boolean) => {
+    async (kind: Kind, needChain: boolean, rdns?: string) => {
       if (kind === "burner") {
         const account = privateKeyToAccount(burnerKey());
         // Pass the LocalAccount object (not its address) so viem signs locally instead of calling eth_sign on the RPC.
         return { client: createWalletClient({ account, chain: chain ?? undefined, transport: http(chain?.rpcUrls.default.http[0] ?? "http://127.0.0.1:8545") }), account, address: account.address };
       }
-      if (!window.ethereum) throw new Error("No browser wallet found. Use the demo wallet instead.");
-      const client = createWalletClient({ chain: chain ?? undefined, transport: custom(window.ethereum) });
+      const client = createWalletClient({ chain: chain ?? undefined, transport: custom(providerFor(rdns)) });
       const [account] = await client.requestAddresses();
       if (!account) throw new Error("No account selected in the wallet.");
       if (needChain && chain) {
@@ -140,16 +193,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       return { client, account, address: account };
     },
-    [chain],
+    [chain, providerFor],
   );
 
   const connect = useCallback(
-    async (kind: Kind) => {
-      const { client, account, address } = await walletClient(kind, false);
+    async (kind: Kind, rdns?: string) => {
+      const { client, account, address } = await walletClient(kind, false, rdns);
       const nonce = await api<{ nonce: string; message: string }>("/v1/auth/nonce", { body: { address }, auth: false });
       const signature = await client.signMessage({ account, message: nonce.message });
       const res = await api<{ accessToken: string }>("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature }, auth: false });
-      saveSession({ address, kind, token: res.accessToken });
+      saveSession({ address, kind, token: res.accessToken, rdns: kind === "injected" ? rdns : undefined });
     },
     [walletClient, saveSession],
   );
@@ -159,18 +212,32 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const signMessage = useCallback(
     async (message: string) => {
       if (!session) throw new Error("Connect your wallet first");
-      const { client, account } = await walletClient(session.kind, false);
+      const { client, account } = await walletClient(session.kind, false, session.rdns);
       return client.signMessage({ account, message });
     },
     [session, walletClient],
   );
+
+  // Switching account inside the wallet must not keep acting as the old address: sign out instead.
+  useEffect(() => {
+    if (session?.kind !== "injected") return;
+    const hit = browserWallets.find((b) => b.rdns === session.rdns) ?? (session.rdns ? null : browserWallets[0]);
+    const p = hit?.provider;
+    if (!p?.on) return;
+    const onAccounts = (...args: unknown[]) => {
+      const accts = (args[0] as string[] | undefined) ?? [];
+      if (!accts.length || accts[0]!.toLowerCase() !== session.address.toLowerCase()) saveSession(null);
+    };
+    p.on("accountsChanged", onAccounts);
+    return () => p.removeListener?.("accountsChanged", onAccounts);
+  }, [session, browserWallets, saveSession]);
 
   const publicClient = useMemo(() => (chain ? createPublicClient({ chain, transport: http(chain.rpcUrls.default.http[0]) }) : null), [chain]);
 
   const write = useCallback(
     async (req: WriteReq) => {
       if (!session || !chain || !publicClient) throw new Error("On-chain mode is off");
-      const { client, account } = await walletClient(session.kind, true);
+      const { client, account } = await walletClient(session.kind, true, session.rdns);
       const hash = await client.writeContract({ account, chain, address: req.address, abi: req.abi as never, functionName: req.functionName as never, args: (req.args ?? []) as never });
       const r = await publicClient.waitForTransactionReceipt({ hash });
       if (r.status !== "success") throw new Error("The transaction failed on chain");
@@ -182,7 +249,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const sendTx = useCallback(
     async (to: Address, data: Hex) => {
       if (!session || !chain || !publicClient) throw new Error("On-chain mode is off");
-      const { client, account } = await walletClient(session.kind, true);
+      const { client, account } = await walletClient(session.kind, true, session.rdns);
       const hash = await client.sendTransaction({ account, chain, to, data });
       const r = await publicClient.waitForTransactionReceipt({ hash });
       if (r.status !== "success") throw new Error("The transaction failed on chain");
@@ -196,7 +263,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     async (spender: Address, value: bigint, deadline: bigint) => {
       if (!session || !chain || !publicClient || !config?.chain) throw new Error("On-chain mode is off");
       const token = config.chain.RloToken as Address;
-      const { client, account, address } = await walletClient(session.kind, true);
+      const { client, account, address } = await walletClient(session.kind, true, session.rdns);
       const nonce = (await publicClient.readContract({ address: token, abi: RloTokenAbi, functionName: "nonces", args: [address] })) as bigint;
       const sig = await client.signTypedData({
         account,
@@ -221,9 +288,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     configError,
     address: session?.address ?? null,
     kind: session?.kind ?? null,
+    walletName: session?.kind === "injected" ? (browserWallets.find((b) => b.rdns === session.rdns)?.name ?? "Browser wallet") : null,
     ready,
     me,
     hasInjected,
+    browserWallets,
     refreshMe,
     connect,
     disconnect,

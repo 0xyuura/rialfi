@@ -11,6 +11,7 @@ import { CampaignList } from "@/components/campaign-card";
 import { CheckInCard } from "@/components/checkin";
 import { TierProgress } from "@/components/tier";
 import { ConnectModal } from "@/components/shell";
+import { ConnectXModal } from "@/components/connect-x";
 import { Button, ButtonLink, Card, Metric, PanelHead, Skeleton, TextLink, cx } from "@/components/ui";
 
 const BPS = 10_000n;
@@ -108,7 +109,7 @@ function Landing({ campaigns }: { campaigns: C[] | null }) {
             Paste a link to your post on X. Three AI judges score it and tell you why. Passing posts earn points, your total points set your rank and tier, and Rialo partners open testnet access, allowlists and grants by tier.
           </p>
           <ol className="mt-8 max-w-xl space-y-2.5 text-[15px]">
-            {["Connect a wallet. It takes one signature and no fee.", "Link your X account with one public post.", "Check in, then submit your first post. That one is free."].map((s, i) => (
+            {["Connect an EVM wallet. It takes one signature and no fee.", "Connect X by posting a one-time code. No X login needed.", "Check in, then submit your first post. That one is free."].map((s, i) => (
               <li key={s} className="flex gap-3">
                 <span className="num w-4 shrink-0 text-muted">{i + 1}</span>
                 {s}
@@ -148,9 +149,10 @@ function Landing({ campaigns }: { campaigns: C[] | null }) {
 /* ------------------------------------------------------------------ signed in */
 
 function GettingStarted({ me }: { me: Me }) {
+  const [xOpen, setXOpen] = useState(false);
   const steps = [
-    { t: "Connect a wallet", done: true, href: null, cta: null },
-    { t: "Link one social account", done: me.onboarding.identityLinked, href: "/passport#accounts", cta: "Link an account" },
+    { t: "Connect an EVM wallet", done: true, href: null, cta: null },
+    { t: "Connect X", done: me.onboarding.identityLinked, href: null, cta: "Connect X" },
     { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/submit", cta: "Submit, free" },
   ];
   const next = steps.find((s) => !s.done);
@@ -166,14 +168,19 @@ function GettingStarted({ me }: { me: Me }) {
               {s.done ? <span aria-label="done">✓</span> : i + 1}
             </span>
             <span className={cx(s.done && "text-muted line-through decoration-line-strong")}>{s.t}</span>
-            {s === next && s.href && (
+            {s === next && s.cta && (s.href ? (
               <Link href={s.href} className="ml-auto whitespace-nowrap font-semibold text-cobalt hover:underline sm:ml-0">
                 {s.cta} →
               </Link>
-            )}
+            ) : (
+              <button onClick={() => setXOpen(true)} className="ml-auto whitespace-nowrap font-semibold text-cobalt hover:underline sm:ml-0">
+                {s.cta} →
+              </button>
+            ))}
           </li>
         ))}
       </ol>
+      <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
     </Card>
   );
 }

@@ -10,6 +10,7 @@ import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, pct, rlo, shortAddr, 
 import { ScoreExplainer } from "@/components/explainer";
 import { ConnectModal } from "@/components/shell";
 import { nextTierSentence } from "@/components/tier";
+import { ConnectX } from "@/components/connect-x";
 import { Badge, Button, Card, Empty, Modal, Notice, PanelHead, ProgressBar, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
 
 interface MySubmission {
@@ -134,77 +135,6 @@ function PassportCard() {
 
 /* ------------------------------------------------------------ accounts */
 
-function LinkAccount({ onLinked }: { onLinked: () => void }) {
-  const w = useWallet();
-  const platform = "x_manual";
-  const [ch, setCh] = useState<{ challengeCode: string; howTo: string; expiresAt: string } | null>(null);
-  const [handle, setHandle] = useState("");
-  const [proofUrl, setProofUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const start = async () => {
-    setErr(null);
-    setBusy(true);
-    try {
-      setCh(await api("/v1/identities/challenge", { body: { platform } }));
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const verify = async (demo = false) => {
-    setErr(null);
-    setBusy(true);
-    try {
-      const r = await api<{ onchainCalldata: Hex | null }>("/v1/identities/verify", { body: { platform, handle: handle.trim(), proofUrl: proofUrl.trim() || undefined, demo } });
-      if (r.onchainCalldata && w.config?.chain && w.config.rloMode === "onchain") {
-        await w.sendTx(w.config.chain.IdentityRegistry as Address, r.onchainCalldata).catch(() => undefined); // optional on-chain anchor
-      }
-      setCh(null);
-      setHandle("");
-      setProofUrl("");
-      onLinked();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      {!ch ? (
-        <Button onClick={start} loading={busy} size="sm">
-          Get a verification code
-        </Button>
-      ) : (
-        <div className="space-y-3">
-          <div className="rounded-[var(--radius-control)] bg-sunken p-4">
-            <div className="text-xs text-muted">Your code, valid for 30 minutes</div>
-            <div className="num mt-1 select-all text-xl tracking-wide">{ch.challengeCode}</div>
-            <p className="mt-2 text-sm text-muted">{ch.howTo}</p>
-          </div>
-          <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="X username, without @" className={cx(fieldCls, "h-10 text-sm")} />
-          <input value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} placeholder="Link to the X post with the code" className={cx(fieldCls, "h-10 text-sm")} />
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => verify(false)} loading={busy} disabled={!handle.trim()} size="sm">
-              Verify
-            </Button>
-            {w.config?.demoMode && (
-              <Button onClick={() => verify(true)} disabled={busy || !handle.trim()} variant="secondary" size="sm">
-                Verify in demo mode
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {err && <Notice tone="red">{err}</Notice>}
-    </div>
-  );
-}
-
 function Accounts() {
   const w = useWallet();
   const ids = w.me!.identities;
@@ -227,7 +157,7 @@ function Accounts() {
       )}
       <div className="mt-5">
         <div className="mb-3 text-sm font-semibold">{ids.length ? "Link another X account" : "Link your X account"}</div>
-        <LinkAccount onLinked={() => void w.refreshMe()} />
+        <ConnectX onLinked={() => void w.refreshMe()} />
       </div>
     </Card>
   );

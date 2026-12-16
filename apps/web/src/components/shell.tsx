@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { shortAddr } from "@/lib/format";
 import { Button, Modal, Notice, cx } from "./ui";
+import { ConnectXModal } from "./connect-x";
 
 /** Five navigation items: the blueprint's four plus Ranking, which tiers now follow. */
 const NAV = [
@@ -81,33 +82,55 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   const w = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const go = async (kind: "injected" | "burner") => {
-    setBusy(kind);
+  const go = async (kind: "injected" | "burner", rdns?: string) => {
+    setBusy(rdns ?? kind);
     setErr(null);
     try {
-      await w.connect(kind);
+      await w.connect(kind, rdns);
       onClose();
     } catch (e) {
-      setErr((e as Error).message.split("\n")[0] ?? "Could not connect");
+      const m = (e as Error).message.split("\n")[0] ?? "Could not connect";
+      setErr(/reject|denied|cancel/i.test(m) ? "The request was cancelled in the wallet." : m);
     } finally {
       setBusy(null);
     }
   };
-  const option = "flex w-full items-start gap-3 rounded-[var(--radius-control)] border border-line p-4 text-left transition-colors hover:border-cobalt disabled:pointer-events-none disabled:opacity-50";
+  const option = "flex w-full items-center gap-3 rounded-[var(--radius-control)] border border-line p-3.5 text-left transition-colors hover:border-cobalt disabled:pointer-events-none disabled:opacity-50";
+  const connecting = <span className="font-normal text-muted"> connecting…</span>;
   return (
     <Modal open={open} onClose={onClose} title="Connect a wallet">
-      <p className="text-sm text-muted">Your wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
+      <p className="text-sm text-muted">Your EVM wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
       <div className="mt-5 space-y-2">
+        {w.browserWallets.map((b) => (
+          <button key={b.rdns} onClick={() => go("injected", b.rdns)} disabled={!!busy} className={option}>
+            {b.icon ? (
+              // eslint-disable-next-line @next/next/no-img-element -- data: icon supplied by the wallet itself
+              <img src={b.icon} alt="" className="size-8 shrink-0 rounded-md" />
+            ) : (
+              <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-sm font-semibold text-muted">{b.name.charAt(0)}</span>
+            )}
+            <span className="min-w-0">
+              <span className="block font-semibold">
+                {b.name}
+                {busy === b.rdns && connecting}
+              </span>
+              <span className="block text-[13px] text-muted">Installed in this browser</span>
+            </span>
+          </button>
+        ))}
+        {!w.browserWallets.length && (
+          <div className="rounded-[var(--radius-control)] bg-sunken p-3.5 text-[13px] text-muted">
+            No EVM wallet extension found. Install MetaMask, Rabby or Coinbase Wallet, or open this page in your wallet app&apos;s browser on mobile.
+          </div>
+        )}
         <button onClick={() => go("burner")} disabled={!!busy} className={option}>
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-sm font-semibold text-muted">D</span>
           <span className="min-w-0">
-            <span className="block font-semibold">Demo wallet {busy === "burner" && <span className="font-normal text-muted">connecting…</span>}</span>
-            <span className="mt-0.5 block text-sm text-muted">The quickest way to try RialFi. A key is created for you and kept in this browser only.</span>
-          </span>
-        </button>
-        <button onClick={() => go("injected")} disabled={!!busy || !w.hasInjected} className={option}>
-          <span className="min-w-0">
-            <span className="block font-semibold">Browser wallet {busy === "injected" && <span className="font-normal text-muted">connecting…</span>}</span>
-            <span className="mt-0.5 block text-sm text-muted">{w.hasInjected ? "Use the wallet extension installed in this browser." : "No wallet extension found in this browser."}</span>
+            <span className="block font-semibold">
+              Demo wallet
+              {busy === "burner" && connecting}
+            </span>
+            <span className="block text-[13px] text-muted">A key created for you and kept in this browser only.</span>
           </span>
         </button>
       </div>
@@ -120,6 +143,7 @@ function WalletButton() {
   const w = useWallet();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [xOpen, setXOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
@@ -137,8 +161,17 @@ function WalletButton() {
         <ConnectModal open={open} onClose={() => setOpen(false)} />
       </>
     );
+  const x = w.me?.identities.find((i) => i.platform === "x_manual");
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative flex items-center gap-2">
+      {w.me && !x && (
+        <span className="hidden sm:block">
+          <Button size="sm" variant="secondary" onClick={() => setXOpen(true)}>
+            Connect X
+          </Button>
+        </span>
+      )}
+      <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
       <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2.5 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-sm hover:border-line-strong" aria-expanded={menu}>
         {w.me && <span className="hidden font-semibold sm:inline">{w.me.tierName}</span>}
         <span className="num text-muted">{shortAddr(w.address)}</span>
@@ -146,10 +179,28 @@ function WalletButton() {
       {menu && (
         <div className="absolute right-0 top-11 z-40 w-72 rounded-[var(--radius-panel)] border border-line bg-surface p-1.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.25)]">
           <div className="px-3 py-2.5">
-            <div className="text-xs text-muted">{w.kind === "burner" ? "Demo wallet, stored in this browser" : "Browser wallet"}</div>
+            <div className="text-xs text-muted">{w.kind === "burner" ? "Demo wallet, stored in this browser" : (w.walletName ?? "Browser wallet")}</div>
             <div className="num mt-1 break-all text-[13px]">{w.address}</div>
           </div>
           <div className="my-1 border-t border-line" />
+          {x ? (
+            <div className="flex items-center justify-between px-3 py-2 text-sm">
+              <span>
+                <span className="text-muted">X</span> <b>@{x.handle}</b>
+              </span>
+              <span className="text-xs font-semibold text-teal">Connected</span>
+            </div>
+          ) : (
+            <button
+              onClick={() => {
+                setMenu(false);
+                setXOpen(true);
+              }}
+              className="w-full rounded px-3 py-2 text-left text-sm font-semibold text-cobalt hover:bg-sunken"
+            >
+              Connect X
+            </button>
+          )}
           <button
             onClick={() => {
               setMenu(false);
