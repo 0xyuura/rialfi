@@ -6,7 +6,7 @@ import { RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/clien
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import type { CampaignCard as C, Me, RankEntry, Ranking } from "@/lib/api";
-import { num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
+import { dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
 import { CampaignGrid } from "@/components/campaign-card";
 import { Avatar, NumberTicker, SpotlightCard, TierChip, avatarColor, tierTone } from "@/components/fx";
 import { CheckInCard } from "@/components/checkin";
@@ -26,211 +26,214 @@ const W = SCORING.qualWeights;
 
 const who = (e: RankEntry) => e.displayName ?? (e.xHandle ? `@${e.xHandle}` : shortAddr(e.address));
 
-function Stat({ label, value }: { label: string; value: number | null }) {
-  return (
-    <div className="px-4 py-5 text-center sm:px-6">
-      <div className="text-3xl font-medium tracking-tight sm:text-4xl">{value === null ? <span className="num text-faint">0</span> : <NumberTicker value={value} format={(n) => num(Math.round(n))} />}</div>
-      <div className="mt-1 text-[13px] text-muted">{label}</div>
-    </div>
-  );
-}
-
-/** The real ranking, top five, framed like a window with a travelling light (magicui Border Beam). */
-function LivePreview({ ranking, epoch }: { ranking: Ranking | null; epoch: EpochNow | null }) {
+/** The epoch board: the live figures across the top, the top five underneath, all from the API. */
+function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; epoch: EpochNow | null; campaigns: C[] | null }) {
   const top = ranking?.entries.slice(0, 5) ?? [];
-  const shareTotal = top.reduce((a, e) => a + e.mindshareBps, 0);
+  const maxShare = Math.max(1, ...top.map((e) => e.mindshareBps));
+  const figs: Array<[string, number | null, string?]> = [
+    ["Posts this epoch", epoch ? epoch.totalSubmissions : null],
+    ["Creators this epoch", epoch ? epoch.activeCreators : null],
+    ["Ranked creators", ranking ? ranking.ranked : null],
+    ["Open campaigns", campaigns ? campaigns.length : null],
+  ];
   return (
-    <div className="fx-beam rounded-[22px] border border-line bg-surface/70 p-2 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.45)] backdrop-blur">
-      <div className="flex items-center justify-between px-3 pb-2 pt-1 text-xs text-muted">
-        <span className="font-semibold text-ink">Live ranking</span>
-        <span>{epoch ? `Epoch ${epoch.epochId}, all-time points` : ""}</span>
+    <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <div className="flex items-center gap-3">
+          <span className="text-sm font-semibold">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
+          <span className="text-sm text-muted">{epoch ? `Closes ${dateShort(epoch.endsAt)}, ${timeLeft(epoch.endsAt)}` : ""}</span>
+        </div>
+        <TextLink href="/ranking">Full ranking</TextLink>
       </div>
-      <div className="grid gap-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <div className="rounded-[16px] border border-line bg-surface">
-          {!ranking ? (
-            <Skeleton className="m-4 h-48" />
-          ) : !top.length ? (
-            <div className="px-5 py-10 text-center text-sm text-muted">Nobody is ranked yet. The first scored post on X opens the ranking.</div>
-          ) : (
-            <ol className="divide-y divide-line">
-              {top.map((e) => (
-                <li key={e.address} className="flex items-center gap-3 px-4 py-3">
-                  <span className="num w-5 text-sm text-muted">{e.rank}</span>
-                  <Avatar seed={e.address} label={who(e)} size={32} />
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{who(e)}</span>
+      <dl className="grid grid-cols-2 border-b border-line md:grid-cols-4">
+        {figs.map(([k, v], i) => (
+          <div key={k} className={cx("px-5 py-5", "border-line", i % 2 === 1 && "border-l", i >= 2 && "max-md:border-t md:border-l")}>
+            <dt className="label">{k}</dt>
+            <dd className="mt-2 text-4xl font-semibold tracking-[-0.045em] sm:text-5xl">{v === null ? <span className="num text-faint">0</span> : <NumberTicker value={v} format={(n) => num(Math.round(n))} />}</dd>
+          </div>
+        ))}
+      </dl>
+      {!ranking ? (
+        <Skeleton className="m-5 h-48" />
+      ) : !top.length ? (
+        <div className="px-5 py-12 text-center text-sm text-muted">Nobody is ranked yet. The first scored post on X opens the ranking.</div>
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left">
+              <th className="label w-12 py-2.5 pl-5 font-medium">#</th>
+              <th className="label py-2.5 font-medium">Creator</th>
+              <th className="label hidden py-2.5 font-medium sm:table-cell">Tier</th>
+              <th className="label hidden w-56 py-2.5 font-medium md:table-cell">Mindshare</th>
+              <th className="label py-2.5 pr-5 text-right font-medium">Points</th>
+            </tr>
+          </thead>
+          <tbody>
+            {top.map((e) => (
+              <tr key={e.address} className="border-t border-line">
+                <td className="num py-3.5 pl-5 text-muted">{e.rank}</td>
+                <td className="py-3.5">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Avatar seed={e.address} label={who(e)} size={26} />
+                    <span className="truncate font-medium">{who(e)}</span>
+                  </span>
+                </td>
+                <td className="hidden py-3.5 sm:table-cell">
                   <TierChip tier={e.tier} name={e.tierName} />
-                  <span className="num w-16 text-right text-sm">{num(e.totalPoints, 1)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-        <div className="flex flex-col rounded-[16px] border border-line bg-surface p-4">
-          <div className="text-sm font-semibold">Mindshare this epoch</div>
-          <p className="mt-0.5 text-xs text-muted">Share of the epoch&apos;s points and smart engagement among the top five.</p>
-          {top.length > 0 && shareTotal > 0 ? (
-            <>
-              <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-sunken" role="img" aria-label="Mindshare split among the top five">
-                {top.map((e) => (
-                  <span key={e.address} className="h-full border-r-2 border-surface last:border-r-0" style={{ width: `${(e.mindshareBps / shareTotal) * 100}%`, background: avatarColor(e.address) }} />
-                ))}
-              </div>
-              <ul className="mt-4 space-y-2 text-[13px]">
-                {top.map((e) => (
-                  <li key={e.address} className="flex items-center gap-2">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: avatarColor(e.address) }} />
-                    <span className="min-w-0 flex-1 truncate">{who(e)}</span>
-                    <span className="num">{pct(e.mindshareBps)}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="mt-4 text-[13px] text-muted">{ranking ? "No mindshare yet this epoch." : ""}</p>
-          )}
-          <div className="flex-1" />
-          <TextLink href="/ranking" className="mt-4">
-            Full ranking
-          </TextLink>
-        </div>
-      </div>
+                </td>
+                <td className="hidden py-3.5 md:table-cell">
+                  <span className="flex items-center gap-3">
+                    <span className="h-1.5 w-28 overflow-hidden rounded-[2px] bg-sunken">
+                      <span className="block h-full rounded-[2px] bg-ink" style={{ width: `${(e.mindshareBps / maxShare) * 100}%` }} />
+                    </span>
+                    <span className="num text-muted">{pct(e.mindshareBps)}</span>
+                  </span>
+                </td>
+                <td className="num py-3.5 pr-5 text-right text-base font-semibold">{num(e.totalPoints, 1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
 
 const GATES = [
-  ["About Rialo", "The post is about Rialo, not a passing mention."],
-  ["Accurate", "Claims about Rialo check out against the docs."],
-  ["Follows the rules", "The campaign brief and X's rules are kept."],
-  ["Original", "Not a copy of another post, by you or anyone."],
+  ["About Rialo", "About Rialo, not a passing mention."],
+  ["Accurate", "Claims check out against the docs."],
+  ["Follows the rules", "The brief and X's rules are kept."],
+  ["Original", "Not a copy, by you or anyone."],
 ] as const;
 
-function BentoCell({ title, children, className, delay = 0 }: { title: string; children: ReactNode; className?: string; delay?: number }) {
-  return (
-    <div className={cx("fx-rise flex flex-col rounded-[var(--radius-panel)] border border-line bg-surface p-5 shadow-[var(--shadow-panel)] sm:p-6", className)} style={{ "--d": `${delay}ms` } as CSSProperties}>
-      <h3 className="text-lg">{title}</h3>
-      {children}
-    </div>
-  );
-}
-
-/** How a post is scored: every cell holds the real rule and its number from the scoring code (magicui Bento Grid). */
+/** How one post becomes points: the real pipeline, left to right, each step with its rule from the scoring code. */
 function HowScoring() {
-  const quality: Array<[string, number]> = [
-    ["Technical accuracy", W.tq],
-    ["Depth", W.ep],
-    ["Original media", W.me],
-  ];
-  const ladder = [...TIERS].filter((t) => t.id > 0);
+  const ladder = [...TIERS].filter((t) => t.id > 0).reverse();
   const msw = SMART_ENGAGEMENT.mindshareWeight;
+  const steps: Array<{ k: string; fig: ReactNode; body: ReactNode }> = [
+    {
+      k: "Gates",
+      fig: "4 of 4",
+      body: (
+        <ul className="space-y-2">
+          {GATES.map(([g, d]) => (
+            <li key={g}>
+              <span className="font-medium">{g}.</span> <span className="text-muted">{d}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      k: "Judges",
+      fig: "3",
+      body: (
+        <p className="text-muted">
+          Three AI judges score the post and the median counts. Two more join when the first three are more than <span className="num text-ink">{SCORING.escalationSpread}</span> points apart.
+        </p>
+      ),
+    },
+    {
+      k: "Quality",
+      fig: "0 to 5",
+      body: (
+        <ul className="space-y-2.5">
+          {(
+            [
+              ["Accuracy", W.tq],
+              ["Depth", W.ep],
+              ["Original media", W.me],
+            ] as const
+          ).map(([q, v]) => (
+            <li key={q}>
+              <div className="flex justify-between">
+                <span className="text-muted">{q}</span>
+                <span className="num">{weight(v)}</span>
+              </div>
+              <div className="mt-1 h-1 rounded-[1px] bg-sunken">
+                <div className="h-full rounded-[1px] bg-ink" style={{ width: `${v * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    {
+      k: "Engagement",
+      fig: weight(SCORING.submissionMix.eng),
+      body: (
+        <p className="text-muted">
+          Of each post&apos;s score, on a log scale so a small account with a good post can compete. Mindshare then splits <span className="num text-ink">{weight(1 - msw)}</span> points and <span className="num text-ink">{weight(msw)}</span> replies and quotes from ranked creators.
+        </p>
+      ),
+    },
+    {
+      k: "Tier",
+      fig: `Top ${TIERS[5].topPct}%`,
+      body: (
+        <ul className="space-y-1.5">
+          {ladder.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-2">
+              <TierChip tier={t.id} name={t.name} />
+              <span className="num text-muted">{t.topPct === 100 ? "All" : `${t.topPct}%`}</span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+  ];
   return (
-    <section aria-labelledby="how" className="space-y-6">
-      <div className="mx-auto max-w-2xl text-center">
-        <h2 id="how" className="text-3xl sm:text-4xl">
-          What the judges look at
+    <section aria-labelledby="how">
+      <div className="grid gap-4 border-b border-line pb-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-end">
+        <h2 id="how" className="text-3xl sm:text-[40px] sm:leading-[1.05]">
+          From a post on X to a tier
         </h2>
-        <p className="mt-3 text-muted">Read straight from the scoring code. You get every verdict back with the reason, and a tip for the next post.</p>
+        <p className="max-w-lg text-muted lg:justify-self-end">Every rule below is read from the scoring code. Your verdict comes back with the reason for each step and a tip for the next post.</p>
       </div>
-      <div className="grid gap-4 md:grid-cols-6">
-        <BentoCell title="Four gates, all must pass" className="md:col-span-3">
-          <p className="mt-1 text-sm text-muted">A post that fails one gets no score.</p>
-          <ul className="mt-5 grid gap-2.5 sm:grid-cols-2">
-            {GATES.map(([g, d]) => (
-              <li key={g} className="rounded-[var(--radius-control)] bg-sunken/70 p-3">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <svg aria-hidden viewBox="0 0 16 16" className="size-4 text-teal" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3.5 8.5l3 3 6-7" />
-                  </svg>
-                  {g}
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{d}</p>
-              </li>
-            ))}
-          </ul>
-        </BentoCell>
-        <BentoCell title="Quality, out of 5" className="md:col-span-3" delay={60}>
-          <p className="mt-1 text-sm text-muted">Three scores, weighted into one.</p>
-          <ul className="mt-5 space-y-4">
-            {quality.map(([k, v]) => (
-              <li key={k}>
-                <div className="mb-1.5 flex justify-between text-sm">
-                  <span>{k}</span>
-                  <span className="num text-muted">{weight(v)}</span>
-                </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-sunken">
-                  <div className="h-full rounded-full bg-cobalt" style={{ width: `${v * 100}%` }} />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </BentoCell>
-        <BentoCell title="Three judges, median score" className="md:col-span-2" delay={120}>
-          <div className="mt-5 flex items-center gap-2" aria-hidden>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <span key={i} className={cx("grid size-9 place-items-center rounded-full text-xs font-semibold", i < 3 ? "bg-cobalt text-cobalt-ink" : "border border-dashed border-line-strong text-faint")}>
-                {i < 3 ? "AI" : "+"}
-              </span>
-            ))}
-          </div>
-          <p className="mt-4 text-sm text-muted">Two more join if the first three disagree by over {SCORING.escalationSpread} points.</p>
-        </BentoCell>
-        <BentoCell title={`Engagement counts ${weight(SCORING.submissionMix.eng)}`} className="md:col-span-2" delay={180}>
-          <svg viewBox="0 0 200 70" className="mt-4 h-16 w-full text-teal" aria-hidden fill="none">
-            <path d="M0 68 C 18 30, 40 18, 80 12 S 160 5, 200 3" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-            <path d="M0 68 H200" stroke="var(--c-line)" />
-          </svg>
-          <p className="mt-3 text-sm text-muted">On a log scale, so a small account with a good post can compete.</p>
-        </BentoCell>
-        <BentoCell title="Mindshare" className="md:col-span-2" delay={240}>
-          <div className="mt-5 flex h-9 overflow-hidden rounded-full text-xs font-semibold">
-            <span className="grid place-items-center bg-cobalt text-cobalt-ink" style={{ width: `${(1 - msw) * 100}%` }}>
-              {weight(1 - msw)}
-            </span>
-            <span className="grid place-items-center bg-teal text-white dark:text-canvas" style={{ width: `${msw * 100}%` }}>
-              {weight(msw)}
-            </span>
-          </div>
-          <p className="mt-4 text-sm text-muted">
-            Your share of the epoch&apos;s points, then replies and quotes you get on X from ranked creators.
-          </p>
-        </BentoCell>
-        <BentoCell title="Your tier is your rank" className="md:col-span-6" delay={300}>
-          <p className="mt-1 text-sm text-muted">Total points set your place in the ranking. Partners open testnet access, allowlists and grants by tier.</p>
-          <ol className="mt-6 grid grid-cols-5 items-end gap-2 sm:gap-3">
-            {ladder.map((t, i) => (
-              <li key={t.id} className="min-w-0">
-                <div className={cx("rounded-t-[12px] rounded-b-[6px]", tierTone(t.id))} style={{ height: `${36 + i * 22}px` }} />
-                <div className="mt-2 truncate text-sm font-semibold">{t.name}</div>
-                <div className="truncate text-xs text-muted">{t.topPct === 100 ? "Everyone ranked" : `Top ${t.topPct}%`}</div>
-              </li>
-            ))}
-          </ol>
-        </BentoCell>
-      </div>
+      <ol className="grid border-b border-line sm:grid-cols-2 lg:grid-cols-5">
+        {steps.map((st, i) => (
+          <li key={st.k} className={cx("relative py-6 text-sm leading-relaxed lg:px-5", i > 0 && "border-t border-line lg:border-l lg:border-t-0", i === 0 && "lg:pl-0", i % 2 === 1 && "sm:border-l sm:pl-5 lg:pl-5", i === 2 && "sm:border-l-0 sm:pl-0 lg:border-l lg:pl-5", i === 1 && "sm:border-t-0")}>
+            <div className="label">{st.k}</div>
+            <div className="num mt-2 text-[32px] font-semibold leading-none tracking-[-0.045em]">{st.fig}</div>
+            <div className="mt-5">{st.body}</div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
 
+/** The fee schedule, set like one: what happens, then the amount, aligned on the right. */
 function Costs() {
-  const rows: Array<[string, ReactNode, ReactNode]> = [
-    ["Your first post", "Free", "Every new account gets one free submission."],
-    ["Each post after that", `${rlo(deposit)} deposit`, `${rlo(refund)} comes back if the post passes all four gates. If it fails, half is burned and half goes to the appeal pool.`],
-    ["On a day you check in with $RLO", `${rlo(boostedDeposit)} deposit`, `Checking in stakes ${rlo(RLO_CONFIG.checkinStake)}. You get the stake back after 7 days in a row.`],
-    ["Duplicates and posts over the limit", "Nothing", `Caught before any judge runs. The limit is ${SCORING.quotas.dailyMax} posts a day, ${SCORING.quotas.weeklyMax} a week.`],
-    ["Appealing a score", `${rlo(RLO_CONFIG.disputeBond)} bond`, "Five judges look again. If they agree with you, the bond comes back with a bonus of up to 50%."],
+  const rows: Array<[string, string, string, boolean?]> = [
+    ["Your first post", "Free", "Every new account gets one free submission.", true],
+    ["Each post after that", rlo(deposit), `Deposit. ${rlo(refund)} comes back if the post passes all four gates; if it fails, half is burned and half goes to the appeal pool.`],
+    ["On a day you check in", rlo(boostedDeposit), `Deposit with the check-in discount. Checking in stakes ${rlo(RLO_CONFIG.checkinStake)}, returned after 7 days in a row.`],
+    ["Duplicates, posts over the limit", "Nothing", `Caught before any judge runs. The limit is ${SCORING.quotas.dailyMax} posts a day, ${SCORING.quotas.weeklyMax} a week.`],
+    ["Appealing a score", rlo(RLO_CONFIG.disputeBond), "Bond. Five judges look again; if they agree with you, it comes back with a bonus of up to 50%."],
   ];
   return (
-    <ul className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)]">
-      {rows.map(([k, cost, d], i) => (
-        <li key={k} className={cx("grid gap-x-6 gap-y-1 px-5 py-4 sm:grid-cols-[minmax(0,14rem)_8.5rem_minmax(0,1fr)] sm:items-baseline", i > 0 && "border-t border-line")}>
-          <span className="font-semibold">{k}</span>
-          <span>
-            <span className={cx("inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-semibold tabular-nums", i === 0 ? "bg-teal-soft text-teal" : "bg-sunken")}>{cost}</span>
-          </span>
-          <span className="text-sm text-muted">{d}</span>
-        </li>
-      ))}
-    </ul>
+    <section aria-labelledby="costs" className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+      <div>
+        <h2 id="costs" className="text-3xl sm:text-[40px] sm:leading-[1.05]">
+          What it costs
+        </h2>
+        <p className="mt-4 max-w-sm leading-relaxed text-muted">The deposit keeps spam out. A post that passes gets most of it back, and nothing is charged until the automatic checks pass.</p>
+      </div>
+      <table className="w-full border-t border-ink text-sm">
+        <tbody>
+          {rows.map(([k, cost, d, free]) => (
+            <tr key={k} className="border-b border-line align-baseline">
+              <td className="py-4 pr-4">
+                <div className="font-medium">{k}</div>
+                <div className="mt-1 max-w-md text-[13px] leading-relaxed text-muted">{d}</div>
+              </td>
+              <td className={cx("num whitespace-nowrap py-4 text-right text-base font-semibold", free && "text-teal")}>{cost}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
@@ -239,34 +242,22 @@ function Landing({ campaigns }: { campaigns: C[] | null }) {
   const epoch = useApi<EpochNow>("/v1/epochs/current").data;
   const ranking = useApi<Ranking>("/v1/ranking?limit=5").data;
   return (
-    <div className="space-y-24 sm:space-y-28">
+    <div className="space-y-24 sm:space-y-32">
       <Opening epoch={epoch} ranking={ranking} onConnect={() => setOpen(true)} />
 
-      <section id="after-intro" className="relative scroll-mt-24">
-        <div className="relative">
-          <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-panel)] border border-line bg-line shadow-[var(--shadow-panel)] sm:grid-cols-4 [&>*]:bg-surface">
-            <Stat label="Posts this epoch" value={epoch ? epoch.totalSubmissions : null} />
-            <Stat label="Creators this epoch" value={epoch ? epoch.activeCreators : null} />
-            <Stat label="Ranked creators" value={ranking ? ranking.ranked : null} />
-            <Stat label="Open campaigns" value={campaigns ? campaigns.length : null} />
-          </div>
-          <LivePreview ranking={ranking} epoch={epoch} />
-        </div>
+      <section id="after-intro" aria-label="This epoch" className="scroll-mt-24">
+        <EpochBoard ranking={ranking} epoch={epoch} campaigns={campaigns} />
       </section>
 
       <HowScoring />
 
-      <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.4fr)]">
-        <div>
-          <h2 className="text-3xl">What it costs</h2>
-          <p className="mt-3 text-sm leading-relaxed text-muted">The deposit is there to keep spam out. A post that passes gets most of it back, and nothing is charged until the automatic checks have passed.</p>
-        </div>
-        <Costs />
-      </section>
+      <Costs />
 
-      <section>
+      <section aria-labelledby="open-campaigns">
         <div className="mb-6 flex items-end justify-between gap-4">
-          <h2 className="text-3xl">Open campaigns</h2>
+          <h2 id="open-campaigns" className="text-3xl sm:text-[40px] sm:leading-[1.05]">
+            Open campaigns
+          </h2>
           <TextLink href="/campaigns">All campaigns</TextLink>
         </div>
         <CampaignGrid items={campaigns?.slice(0, 6)} loading={!campaigns} />
@@ -294,16 +285,16 @@ function GettingStarted({ me }: { me: Me }) {
       <ol className="mt-4 grid gap-3 sm:grid-cols-3">
         {steps.map((s, i) => (
           <li key={s.t} className="flex items-center gap-3 text-sm">
-            <span className={cx("num grid size-6 shrink-0 place-items-center rounded-full text-xs", s.done ? "bg-teal text-white dark:text-canvas" : s === next ? "ring-2 ring-inset ring-cobalt text-cobalt" : "text-muted ring-1 ring-inset ring-line-strong")}>
+            <span className={cx("num grid size-6 shrink-0 place-items-center rounded-[6px] text-xs", s.done ? "bg-teal text-white dark:text-canvas" : s === next ? "ring-2 ring-inset ring-ink text-ink" : "text-muted ring-1 ring-inset ring-line-strong")}>
               {s.done ? <span aria-label="done">✓</span> : i + 1}
             </span>
             <span className={cx(s.done && "text-muted line-through decoration-line-strong")}>{s.t}</span>
             {s === next && s.cta && (s.href ? (
-              <Link href={s.href} className="ml-auto whitespace-nowrap font-semibold text-cobalt hover:underline sm:ml-0">
+              <Link href={s.href} className="ml-auto whitespace-nowrap font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink sm:ml-0">
                 {s.cta} →
               </Link>
             ) : (
-              <button onClick={() => setXOpen(true)} className="ml-auto whitespace-nowrap font-semibold text-cobalt hover:underline sm:ml-0">
+              <button onClick={() => setXOpen(true)} className="ml-auto whitespace-nowrap font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink sm:ml-0">
                 {s.cta} →
               </button>
             ))}
@@ -332,8 +323,8 @@ export default function Home() {
         <div className="flex items-center gap-4">
           <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={52} />
           <div>
-            <p className="text-sm text-muted">{today}</p>
-            <h1 className="mt-0.5 text-3xl sm:text-4xl">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>
+            <p className="label">{today}</p>
+            <h1 className="mt-0.5 text-3xl sm:text-[44px]">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>
           </div>
         </div>
         <ButtonLink href="/submit" size="lg" arrow>
@@ -345,9 +336,8 @@ export default function Home() {
 
       <div className="fx-rise grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" style={{ "--d": "80ms" } as CSSProperties}>
         <div className="space-y-6">
-          <Card className="relative overflow-hidden">
-            <div aria-hidden className="fx-dots pointer-events-none absolute inset-0 opacity-60" />
-            <div className="relative">
+          <Card>
+            <div>
             <div className="grid grid-cols-3 gap-4">
               <Metric
                 label="Rank"

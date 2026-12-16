@@ -328,7 +328,8 @@ export class PassportScene {
     this.card.scale.setScalar(s * lerp(1, portrait ? 0.72 : 0.72, turn) * lerp(1, 0.85, aside));
     if (portrait) {
       this.card.position.x = 0;
-      this.card.position.y = lerp(0.55, -1.05, turn) + aside * 1.1 + final * 0.8;
+      // Portrait: the card stays centred behind the copy (dimmed by the page) and drops below it only while taken apart.
+      this.card.position.y = lerp(0.05, -1.05, turn);
     } else {
       this.card.position.x = lerp(1.05, 0.2, turn) + aside * 1.15 + final * 1.2 * (1 - aside);
       this.card.position.y = 0.24 * turn;

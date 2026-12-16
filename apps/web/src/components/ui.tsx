@@ -8,16 +8,16 @@ export { cx };
 
 type Variant = "primary" | "secondary" | "ghost" | "teal" | "danger";
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-cobalt text-cobalt-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.22),0_8px_20px_-10px_var(--c-cobalt)] hover:brightness-110 active:brightness-95",
-  teal: "bg-teal text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] hover:brightness-110 dark:text-canvas",
-  secondary: "bg-surface text-ink ring-1 ring-inset ring-line-strong hover:bg-sunken",
+  primary: "bg-action text-action-ink hover:opacity-85 active:opacity-100",
+  teal: "bg-teal text-white hover:opacity-90 dark:text-canvas",
+  secondary: "bg-surface text-ink ring-1 ring-inset ring-line-strong hover:ring-ink/40",
   ghost: "text-ink hover:bg-sunken",
   danger: "text-red ring-1 ring-inset ring-red/30 hover:bg-red-soft",
 };
-const SIZE = { sm: "h-8 px-3.5 text-[13px]", md: "h-10 px-5 text-sm", lg: "h-12 px-6 text-[15px]" } as const;
-const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold transition-[filter,background-color,box-shadow,color]";
+const SIZE = { sm: "h-8 px-3 text-[13px]", md: "h-10 px-4 text-sm", lg: "h-12 px-5 text-[15px]" } as const;
+const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] font-medium transition-[opacity,background-color,box-shadow,color] duration-[120ms]";
 
-/** The arrow on a button that leads somewhere; it moves on hover (DESIGN.md, pill buttons). */
+/** The arrow on a button that leads somewhere; it moves on hover. */
 export const Arrow = () => (
   <svg aria-hidden viewBox="0 0 16 16" className="fx-arrow size-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 8h10M9 4l4 4-4 4" />
@@ -46,7 +46,7 @@ export function ButtonLink({ href, variant = "primary", size = "md", arrow, clas
 /** Inline text link with an arrow, for secondary navigation inside content. */
 export function TextLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
   return (
-    <Link href={href} className={cx("inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-semibold text-cobalt underline-offset-4 hover:underline", className)}>
+    <Link href={href} className={cx("inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink", className)}>
       {children} <Arrow />
     </Link>
   );
@@ -57,7 +57,7 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export function Card({ children, className, as: As = "section" }: { children: ReactNode; className?: string; as?: "section" | "div" | "article" }) {
-  return <As className={cx("rounded-[var(--radius-panel)] border border-line bg-surface p-5 shadow-[var(--shadow-panel)] sm:p-6", className)}>{children}</As>;
+  return <As className={cx("rounded-[var(--radius-panel)] border border-line bg-surface p-5 sm:p-6", className)}>{children}</As>;
 }
 
 /** Panel heading: a title, an optional one-line explanation, and an optional action on the right. */
@@ -65,7 +65,7 @@ export function PanelHead({ title, children, action, id }: { title: string; chil
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
-        <h2 id={id} className="scroll-mt-24 text-lg">
+        <h2 id={id} className="scroll-mt-24 text-[17px]">
           {title}
         </h2>
         {children && <p className="mt-0.5 text-sm text-muted">{children}</p>}
@@ -84,7 +84,7 @@ const TONE: Record<Tone, string> = {
   cobalt: "bg-cobalt-soft text-cobalt",
 };
 export function Badge({ tone = "muted", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
-  return <span className={cx("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold", TONE[tone], className)}>{children}</span>;
+  return <span className={cx("inline-flex items-center whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-xs font-medium", TONE[tone], className)}>{children}</span>;
 }
 
 /** One of at most 3 headline numbers per screen (blueprint §1). */
@@ -92,9 +92,9 @@ export function Badge({ tone = "muted", children, className }: { tone?: Tone; ch
 export function Metric({ label, value, unit, hint, text }: { label: string; value: ReactNode; unit?: string; hint?: ReactNode; text?: boolean }) {
   return (
     <div className="min-w-0">
-      <div className="text-sm text-muted">{label}</div>
-      <div className="mt-1 truncate">
-        <span className={cx("text-2xl sm:text-[2rem]", text ? "font-display font-bold tracking-tight" : "num font-medium tracking-tight")}>{value}</span>
+      <div className="label">{label}</div>
+      <div className="mt-1.5 truncate">
+        <span className={cx("text-[28px] font-semibold tracking-[-0.04em] sm:text-[34px]", !text && "num")}>{value}</span>
         {unit && <span className="ml-1.5 text-sm text-muted">{unit}</span>}
       </div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
@@ -115,22 +115,22 @@ export function Notice({ tone = "muted", title, children, className }: { tone?: 
 export function ProgressBar({ value, tone = "cobalt", label }: { value: number; tone?: "cobalt" | "teal" | "amber" | "red"; label?: string }) {
   const color = { cobalt: "bg-cobalt", teal: "bg-teal", amber: "bg-amber", red: "bg-red" }[tone];
   return (
-    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)} className="h-2 w-full overflow-hidden rounded-full bg-sunken">
-      <div className={cx("h-full rounded-full transition-[width] duration-700 ease-out", color)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)} className="h-1.5 w-full overflow-hidden rounded-[2px] bg-sunken">
+      <div className={cx("h-full rounded-[2px] transition-[width] duration-[600ms] ease-[cubic-bezier(0.2,0,0,1)]", color)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
 }
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<{ id: T; label: string }>; value: T; onChange: (t: T) => void }) {
   return (
-    <div role="tablist" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-sunken p-1 [scrollbar-width:none]">
+    <div role="tablist" className="flex max-w-full gap-5 overflow-x-auto border-b border-line [scrollbar-width:none]">
       {tabs.map((t) => (
         <button
           key={t.id}
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={cx("h-9 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors", value === t.id ? "bg-surface text-ink shadow-[var(--shadow-panel)]" : "text-muted hover:text-ink")}
+          className={cx("-mb-px h-10 shrink-0 border-b-2 text-sm font-medium transition-colors", value === t.id ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink")}
         >
           {t.label}
         </button>
@@ -142,14 +142,14 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<
 /** Segmented filter: one choice out of a few, shown together. */
 export function Segmented<T extends string>({ options, value, onChange, label }: { options: ReadonlyArray<{ id: T; label: string }>; value: T; onChange: (t: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-sunken p-1 [scrollbar-width:none]">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none]">
       {options.map((o) => (
         <button
           key={o.id}
           role="radio"
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
-          className={cx("h-8 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-colors", value === o.id ? "bg-surface text-ink shadow-[var(--shadow-panel)]" : "text-muted hover:text-ink")}
+          className={cx("h-8 shrink-0 whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[13px] font-medium ring-1 ring-inset transition-colors duration-[120ms]", value === o.id ? "bg-action text-action-ink ring-action" : "text-muted ring-line hover:text-ink hover:ring-line-strong")}
         >
           {o.label}
         </button>
@@ -169,15 +169,15 @@ export function Empty({ title, children, action }: { title: string; children?: R
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("animate-pulse rounded-[var(--radius-panel)] bg-sunken", className)} />;
+  return <div className={cx("animate-pulse rounded-[var(--radius-control)] bg-sunken", className)} />;
 }
 
-export const fieldCls = "w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-cobalt focus:ring-4 focus:ring-cobalt/15";
+export const fieldCls = "w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-ink focus:ring-2 focus:ring-ink/10";
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <label className="block">
-      <span className="text-sm font-semibold">{label}</span>
+      <span className="text-sm font-medium">{label}</span>
       <div className="mt-1.5">{children}</div>
       {hint && <span className="mt-1.5 block text-xs text-muted">{hint}</span>}
     </label>
@@ -187,11 +187,12 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0a0d12]/55 backdrop-blur-[2px] sm:items-center sm:p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="fx-rise max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[var(--radius-panel)] border border-line bg-surface p-6 shadow-2xl sm:rounded-[var(--radius-panel)]" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#05070a]/60 sm:items-center sm:p-4">
+      <button aria-hidden tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
+      <div role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[var(--radius-panel)] border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.5)] sm:rounded-[var(--radius-panel)]">
         <div className="mb-3 flex items-start justify-between gap-4">
           <h2 className="text-xl">{title}</h2>
-          <button onClick={onClose} className="-mr-2 -mt-1 rounded-full px-3 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
+          <button onClick={onClose} className="-mr-2 -mt-1 rounded-[var(--radius-control)] px-2.5 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
             Close
           </button>
         </div>

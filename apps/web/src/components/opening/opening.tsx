@@ -94,7 +94,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
         // On a phone the Passport sits behind the copy: dim it, except while it is taken apart in chapter 2.
         const clamp = (x: number) => Math.min(1, Math.max(0, x));
         const apart = clamp((proxy.p - 0.55) / 0.35) * (1 - clamp((proxy.p - 1.1) / 0.3));
-        canvas.style.opacity = String(0.32 + 0.68 * apart);
+        canvas.style.opacity = String(0.22 + 0.78 * apart);
       } else canvas.style.opacity = "";
       const lbl = labelsRef.current;
       if (lbl) {
@@ -238,7 +238,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
         <div ref={labelsRef} aria-hidden className="pointer-events-none absolute inset-0 z-10 hidden opacity-0 md:block">
           {LABEL_ORDER.map((k, i) => (
             <div key={k} className="absolute left-0 top-0 will-change-transform">
-              <span className="num grid size-7 -translate-x-1/2 place-items-center rounded-full border border-white/25 bg-[#0a0d12]/80 text-xs font-semibold backdrop-blur">{i + 1}</span>
+              <span className="num grid size-7 -translate-x-1/2 place-items-center rounded-[6px] border border-white/30 bg-[#0a0d12] text-xs font-semibold">{i + 1}</span>
             </div>
           ))}
         </div>
@@ -246,18 +246,18 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
 
       <Chapter index={0} active={active} stacked={stacked}>
         <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-          <Link href="/ranking" className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/5 py-1 pl-1 pr-3 text-[13px] text-[#9ba5b0] backdrop-blur hover:border-white/30">
-            <span className="rounded-full bg-[#7b92ff] px-2 py-0.5 text-xs font-semibold text-[#0a0d12]">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
+          <Link href="/ranking" className="inline-flex w-fit items-center gap-2 rounded-[6px] border border-white/15 bg-[#0a0d12] py-1 pl-1 pr-2.5 text-[13px] text-[#9ba5b0] transition-colors hover:border-white/35">
+            <span className="rounded-[4px] bg-[#4fd1c5] px-1.5 py-0.5 text-xs font-semibold text-[#0a0d12]">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
             {epoch ? `Open, ${timeLeft(epoch.endsAt)}` : "Loading"}
             <Arrow />
           </Link>
-          <h1 className="mt-6 text-[2.6rem] leading-[1.02] tracking-[-0.045em] sm:text-6xl lg:text-7xl">Get your posts about Rialo scored, with the reasons.</h1>
+          <h1 className="mt-6 text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px]">Get your posts about Rialo scored, with the reasons.</h1>
           <p className="mt-5 max-w-lg text-lg leading-relaxed text-[#9ba5b0]">Paste a link to your post on X. Three AI judges score it and tell you why. Your points set your rank, your rank sets your tier.</p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-full bg-[#edf0f3] px-6 text-[15px] font-semibold text-[#0a0d12] transition-[filter] hover:brightness-90">
+            <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-[6px] bg-[#eef0f2] px-5 text-[15px] font-medium text-[#0a0d12] transition-opacity hover:opacity-85">
               Connect wallet <Arrow />
             </button>
-            <Link href="/campaigns" className="inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/10">
+            <Link href="/campaigns" className="inline-flex h-12 items-center rounded-[6px] px-5 text-[15px] font-medium ring-1 ring-inset ring-white/25 transition-colors hover:ring-white/50">
               See open campaigns
             </Link>
           </div>
@@ -286,6 +286,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
       <Chapter index={2} active={active} stacked={stacked} deep>
         <div data-ch3 className="flex h-full flex-col justify-center py-16">
           <h2 className="max-w-2xl text-4xl tracking-[-0.04em] md:text-6xl">What your tier opens</h2>
+          {ranking && <p className="mt-3 text-sm text-[#9ba5b0] md:hidden"><span className="num text-[#eef0f2]">{num(ranking.ranked)}</span> {ranking.ranked === 1 ? "creator" : "creators"} ranked so far</p>}
           <ul className="mt-8 max-w-2xl">
             {[...TIERS]
               .filter((t) => t.id > 0)
@@ -299,7 +300,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
                 </li>
               ))}
           </ul>
-          <div className="mt-8 flex items-baseline gap-4 md:absolute md:bottom-24 md:right-8 md:mt-0 md:block md:text-right">
+          <div className="mt-8 hidden md:absolute md:bottom-24 md:right-8 md:mt-0 md:block md:text-right">
             <span className="block text-5xl font-semibold tracking-[-0.04em] md:text-[96px] md:leading-none">{ranking ? <NumberTicker value={ranking.ranked} /> : <span className="num">0</span>}</span>
             <span className="text-sm text-[#9ba5b0] md:mt-3 md:block">{ranking?.ranked === 1 ? "creator ranked so far" : "creators ranked so far"}</span>
           </div>
@@ -314,10 +315,10 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
               One signature, no fee. Then connect X by posting a one-time code, with no X login. Your first post is free.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-full bg-[#7b92ff] px-6 text-[15px] font-semibold text-[#0a0d12] shadow-[0_10px_30px_-10px_#7b92ff] transition-[filter] hover:brightness-110">
+              <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-[6px] bg-[#eef0f2] px-5 text-[15px] font-medium text-[#0a0d12] transition-opacity hover:opacity-85">
                 Connect an EVM wallet <Arrow />
               </button>
-              <button onClick={skip} className="inline-flex h-12 items-center rounded-full px-6 text-[15px] font-semibold ring-1 ring-inset ring-white/25 hover:bg-white/10">
+              <button onClick={skip} className="inline-flex h-12 items-center rounded-[6px] px-5 text-[15px] font-medium ring-1 ring-inset ring-white/25 transition-colors hover:ring-white/50">
                 How scoring works
               </button>
             </div>
@@ -339,10 +340,10 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
         <>
           <div className="absolute inset-x-0 top-0 z-40">
             <div className="h-[2px] w-full bg-white/10">
-              <div className="h-full bg-[#46cdc2]" style={{ width: `${progress * 100}%` }} />
+              <div className="h-full bg-[#4fd1c5]" style={{ width: `${progress * 100}%` }} />
             </div>
             <div className="mx-auto flex max-w-6xl justify-end px-4 pt-4 sm:px-6">
-              <button onClick={skip} className="h-9 rounded-full px-4 text-sm ring-1 ring-inset ring-white/25 transition-colors hover:bg-white hover:text-[#0a0d12]">
+              <button onClick={skip} className="h-9 rounded-[6px] px-3.5 text-sm ring-1 ring-inset ring-white/25 transition-colors hover:bg-white hover:text-[#0a0d12]">
                 Skip intro
               </button>
             </div>

@@ -79,25 +79,23 @@ function PassportCard() {
   ];
 
   return (
-    <Card className="fx-beam overflow-hidden p-0 sm:p-0">
-      {/* The Passport itself: a soulbound token, drawn as a solid ink card in both themes, with a beam of light round it. */}
-      <div className="relative overflow-hidden bg-[#0a0d12] p-6 text-[#edf0f3] dark:bg-[#0d1219]">
-        <div aria-hidden className="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(70_205_194/0.28),transparent)]" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-10 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(123_146_255/0.25),transparent)]" />
+    <Card className="overflow-hidden p-0 sm:p-0">
+      {/* The Passport itself: a soulbound token, drawn as a solid ink card in both themes, teal along its top edge. */}
+      <div className="relative overflow-hidden border-t-2 border-[#4fd1c5] bg-[#0a0d12] p-6 text-[#edf0f3] dark:bg-[#0d1219]">
         <div className="relative flex items-center justify-between gap-4 text-xs text-[#9ba5b0]">
           <span className="flex items-center gap-2.5">
-            <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={30} className="ring-white/10" />
+            <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={30} />
             Reputation Passport
           </span>
-          <span className="num">{shortAddr(me.address)}</span>
+          <span className="code">{shortAddr(me.address)}</span>
         </div>
         <div className="relative mt-6 flex items-end justify-between gap-4">
           <div className="min-w-0">
             <div className="text-xs text-[#9ba5b0]">{me.ranking.rank > 0 ? `Rank #${num(me.ranking.rank)} of ${num(me.ranking.ranked)}` : "Not ranked yet"}</div>
-            <div className="truncate font-display text-[2rem] font-bold leading-tight">{me.tierName}</div>
+            <div className="truncate text-[2rem] font-semibold leading-tight tracking-[-0.04em]">{me.tierName}</div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="text-[2rem] leading-tight">
+            <div className="text-[2rem] font-semibold leading-tight tracking-[-0.04em]">
               <NumberTicker value={me.ranking.totalPoints} format={(n) => num(n, 1)} />
             </div>
             <div className="text-xs text-[#9ba5b0]">total points</div>
@@ -106,7 +104,7 @@ function PassportCard() {
         <ol className="relative mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
             <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
-              <div className={cx("h-1 rounded-full", t.id > 0 && t.id <= me.tier ? "bg-[#46cdc2]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
+              <div className={cx("h-1 rounded-[1px]", t.id > 0 && t.id <= me.tier ? "bg-[#4fd1c5]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
               <div className={cx("mt-1.5 truncate text-[10px]", t.id === me.tier ? "text-[#edf0f3]" : "text-[#6f7883]")}>{t.name}</div>
             </li>
           ))}
@@ -456,7 +454,7 @@ function HistoryItem({ s }: { s: MySubmission }) {
             <div className="rounded-[var(--radius-control)] bg-sunken/60 p-5">
               <ScoreExplainer ex={detail.explainer} evaluations={detail.modelEvaluations} />
               <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-[13px] text-muted">
-                <a href={detail.canonicalUrl} target="_blank" rel="noreferrer" className="font-semibold text-cobalt hover:underline">
+                <a href={detail.canonicalUrl} target="_blank" rel="noreferrer" className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                   Open the post ↗
                 </a>
                 {detail.deposit.usedFreeVoucher ? (
@@ -579,6 +577,31 @@ function RloPanel() {
 
 /* ------------------------------------------------------------ page */
 
+/** The Passport before a wallet is connected: the real card, with nothing on it yet. */
+function BlankPassport() {
+  return (
+    <div aria-hidden className="relative aspect-[1.6/2.2] w-full max-w-[22rem] justify-self-center overflow-hidden rounded-[14px] border-t-2 border-[#4fd1c5] bg-[#0a0d12] p-7 text-[#edf0f3] shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] lg:justify-self-end">
+      <div className="text-[13px] font-semibold tracking-[0.08em]">REPUTATION PASSPORT</div>
+      <div className="mt-1 text-xs text-[#99a1aa]">Soulbound. Cannot be transferred.</div>
+      <div className="mt-12 text-[120px] font-semibold leading-none tracking-[-0.08em] text-white/90">R</div>
+      <div className="absolute inset-x-7 bottom-16">
+        <ol className="grid grid-cols-5 gap-1.5">
+          {TIERS.filter((t) => t.id > 0).map((t) => (
+            <li key={t.id}>
+              <div className="h-1 rounded-[1px] bg-white/15" />
+              <div className="mt-1.5 truncate text-[10px] text-[#687079]">{t.name}</div>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="absolute inset-x-7 bottom-6 flex justify-between text-[11px] text-[#687079]">
+        <span>RIALFI ON RIALO</span>
+        <span>Not minted</span>
+      </div>
+    </div>
+  );
+}
+
 export default function Passport() {
   const w = useWallet();
   const subs = useApi<MySubmission[]>(w.address ? "/v1/submissions" : null);
@@ -587,19 +610,39 @@ export default function Passport() {
   if (!w.ready) return null;
   if (!w.address)
     return (
-      <div className="fx-rise mx-auto max-w-md py-16 text-center">
-        <h1 className="text-4xl">Your Passport</h1>
-        <p className="mt-3 text-muted">Connect a wallet to see your tier, the access it opens and the reasons behind every score.</p>
-        <Button className="mt-7" size="lg" arrow onClick={() => setOpen(true)}>
-          Connect wallet
-        </Button>
-        <ConnectModal open={open} onClose={() => setOpen(false)} />
+      <div className="fx-rise grid items-center gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:py-12">
+        <div className="max-w-xl">
+          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Your Passport</h1>
+          <p className="mt-4 leading-relaxed text-muted">
+            A soulbound token that carries your tier, your total points and the reason behind every score. It updates when an epoch closes, every {SCORING.epochDays} days, and cannot be transferred.
+          </p>
+          <Button className="mt-8" size="lg" arrow onClick={() => setOpen(true)}>
+            Connect wallet
+          </Button>
+          <dl className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-line pt-6">
+            {(
+              [
+                ["Content", SCORING.rep.social],
+                ["On-chain", SCORING.rep.chain],
+                ["Trust", SCORING.rep.trust],
+              ] as const
+            ).map(([k, v]) => (
+              <div key={k}>
+                <dt className="label">{k}</dt>
+                <dd className="num mt-1.5 text-2xl font-semibold tracking-[-0.04em]">{weight(v)}</dd>
+                <dd className="text-xs text-muted">of reputation</dd>
+              </div>
+            ))}
+          </dl>
+          <ConnectModal open={open} onClose={() => setOpen(false)} />
+        </div>
+        <BlankPassport />
       </div>
     );
   if (!w.me) return <Skeleton className="h-96" />;
   return (
     <div className="space-y-8">
-      <h1 className="fx-rise text-4xl sm:text-5xl">Passport</h1>
+      <h1 className="fx-rise text-4xl sm:text-[52px] sm:leading-[1.02]">Passport</h1>
       <div className="fx-rise grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]" style={{ "--d": "80ms" } as CSSProperties}>
         <div className="min-w-0 space-y-6">
           <PassportCard />

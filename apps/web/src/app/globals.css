@@ -1,59 +1,60 @@
 @import "tailwindcss";
-@import "@fontsource-variable/plus-jakarta-sans";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Palette from the blueprint (§1): warm alabaster canvas, deep slate dark mode, Rialo cobalt for actions,
-   teal for success. Amber and red are reserved for warning and failure. See apps/web/DESIGN.md. */
+/* Revision 4, "Scoreboard" (DESIGN.md): neutral ground, ink for every action, teal only for the Passport
+   and a passed check. Cobalt, violet and amber are data colours (tiers, bars), never buttons. */
 :root {
-  --c-canvas: #fafaf7;
+  --c-canvas: #f4f5f6;
   --c-surface: #ffffff;
-  --c-sunken: #f2f1ec;
-  --c-ink: #15181c;
-  --c-muted: #5f6670;
-  --c-faint: #8a9099;
-  --c-line: #e4e0d6;
-  --c-line-strong: #cfcabd;
-  --c-cobalt: #2445e6;
+  --c-sunken: #eaecee;
+  --c-ink: #0b0d10;
+  --c-muted: #565d66;
+  --c-faint: #868d96;
+  --c-line: #dfe2e6;
+  --c-line-strong: #c6cbd1;
+  --c-action: #0b0d10;
+  --c-action-ink: #ffffff;
+  --c-cobalt: #3a52d9;
   --c-cobalt-ink: #ffffff;
-  --c-cobalt-soft: #eaeefd;
-  --c-teal: #0a7f7a;
-  --c-teal-soft: #e0f2f0;
-  --c-amber: #9a6100;
-  --c-amber-soft: #fbf1dc;
-  --c-red: #b8352b;
-  --c-red-soft: #fbe7e4;
-  --c-violet: #6d3fd8;
-  --c-violet-soft: #efe9fc;
-  --c-shadow: 0 1px 2px rgb(20 24 28 / 0.04), 0 4px 16px -8px rgb(20 24 28 / 0.08);
-  --c-dot: rgb(20 24 28 / 0.11);
+  --c-cobalt-soft: #e7eafb;
+  --c-teal: #087a71;
+  --c-teal-soft: #ddf1ee;
+  --c-amber: #8f5a00;
+  --c-amber-soft: #f8edd6;
+  --c-red: #b3261e;
+  --c-red-soft: #fbe5e2;
+  --c-violet: #6a3fcf;
+  --c-violet-soft: #eee8fb;
+  --c-dot: rgb(11 13 16 / 0.1);
   color-scheme: light;
 }
 
 .dark {
-  --c-canvas: #0a0d12;
-  --c-surface: #10151c;
-  --c-sunken: #171d26;
-  --c-ink: #edf0f3;
-  --c-muted: #9ba5b0;
-  --c-faint: #6f7883;
-  --c-line: #212935;
-  --c-line-strong: #323c4a;
-  --c-cobalt: #7b92ff;
-  --c-cobalt-ink: #0f1419;
-  --c-cobalt-soft: #1c2546;
-  --c-teal: #46cdc2;
-  --c-teal-soft: #11302e;
-  --c-amber: #eeb352;
-  --c-amber-soft: #2f2610;
-  --c-red: #ff8074;
-  --c-red-soft: #371b19;
-  --c-violet: #b69cff;
-  --c-violet-soft: #251c40;
-  --c-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -12px rgb(0 0 0 / 0.5);
-  --c-dot: rgb(237 240 243 / 0.09);
+  --c-canvas: #090b0e;
+  --c-surface: #101318;
+  --c-sunken: #171b21;
+  --c-ink: #eef0f2;
+  --c-muted: #99a1aa;
+  --c-faint: #687079;
+  --c-line: #1e232a;
+  --c-line-strong: #2d343d;
+  --c-action: #eef0f2;
+  --c-action-ink: #090b0e;
+  --c-cobalt: #8396ff;
+  --c-cobalt-ink: #090b0e;
+  --c-cobalt-soft: #1a2142;
+  --c-teal: #4fd1c5;
+  --c-teal-soft: #0f2c2a;
+  --c-amber: #efb553;
+  --c-amber-soft: #2c230f;
+  --c-red: #ff7d70;
+  --c-red-soft: #351a18;
+  --c-violet: #b49dff;
+  --c-violet-soft: #231b3d;
+  --c-dot: rgb(238 240 242 / 0.08);
   color-scheme: dark;
 }
 
@@ -66,6 +67,8 @@
   --color-faint: var(--c-faint);
   --color-line: var(--c-line);
   --color-line-strong: var(--c-line-strong);
+  --color-action: var(--c-action);
+  --color-action-ink: var(--c-action-ink);
   --color-cobalt: var(--c-cobalt);
   --color-cobalt-ink: var(--c-cobalt-ink);
   --color-cobalt-soft: var(--c-cobalt-soft);
@@ -77,12 +80,13 @@
   --color-red-soft: var(--c-red-soft);
   --color-violet: var(--c-violet);
   --color-violet-soft: var(--c-violet-soft);
-  --font-display: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
-  --radius-panel: 18px;
-  --radius-control: 10px;
-  --shadow-panel: var(--c-shadow);
+  --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --radius-panel: 10px;
+  --radius-control: 6px;
+  --shadow-panel: 0 0 #0000;
+  --ease-out-quint: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html {
@@ -91,7 +95,6 @@ html {
 }
 body {
   font-family: var(--font-sans);
-  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
 }
 h1,
@@ -99,29 +102,41 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: -0.028em;
+  font-weight: 600;
+  letter-spacing: -0.035em;
   text-wrap: balance;
 }
 p {
   text-wrap: pretty;
 }
 ::selection {
-  background: var(--c-cobalt-soft);
+  background: var(--c-teal-soft);
 }
 :focus-visible {
-  outline: 2px solid var(--c-cobalt);
+  outline: 2px solid var(--c-ink);
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
-/* Figures, scores, amounts and addresses only (DESIGN.md). */
+/* Every figure that can change: one family, tabular, so columns stay aligned. */
 .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+/* Codes only: addresses, verification codes, hashes. */
+.code {
+  font-family: var(--font-mono);
   letter-spacing: -0.01em;
 }
+/* Small uppercase label above a figure on the board. */
+.label {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-faint);
+}
 
-/* ---------------------------------------------------------------- effects (DESIGN.md, revision 2) */
+/* ---------------------------------------------------------------- effects (DESIGN.md, revision 4) */
 
 /* Dot grid, faded out by a radial mask (magicui Dot Pattern). */
 .fx-dots {
@@ -131,94 +146,25 @@ p {
 }
 
 
-/* Border beam: a light travelling around a panel's edge (magicui Border Beam). */
-@property --beam {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-.fx-beam {
-  position: relative;
-  isolation: isolate;
-}
-.fx-beam::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--beam), transparent 0deg 300deg, var(--c-teal) 330deg, var(--c-cobalt) 350deg, transparent 360deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  animation: beam 6s linear infinite;
-  pointer-events: none;
-  z-index: 2;
-}
-@keyframes beam {
-  to { --beam: 360deg; }
-}
-
-/* Spotlight: a light that follows the pointer on cards you act on (magicui Magic Card). */
-.fx-spot {
-  position: relative;
-  isolation: isolate;
-}
-.fx-spot::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--c-cobalt) 9%, transparent), transparent 65%);
-}
-.fx-spot::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--c-cobalt) 60%, transparent), transparent 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-.fx-spot:hover::before,
-.fx-spot:hover::after,
-.fx-spot:focus-within::after {
-  opacity: 1;
-}
-
 /* One fade-up entrance per section, once. --d staggers siblings. */
 .fx-rise {
-  animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: rise 0.24s cubic-bezier(0.2, 0, 0, 1) both;
   animation-delay: var(--d, 0ms);
 }
 @keyframes rise {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 
-/* Arrow that moves on hover inside a pill button. */
+/* Arrow that moves on hover inside a button that leads somewhere. */
 .fx-arrow {
-  transition: transform 0.2s;
+  transition: transform 0.12s cubic-bezier(0.2, 0, 0, 1);
 }
 :where(a, button):hover > .fx-arrow {
   transform: translateX(3px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fx-beam::after {
-    animation: none !important;
-  }
   *,
   *::before,
   *::after {

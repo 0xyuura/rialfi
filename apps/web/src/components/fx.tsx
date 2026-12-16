@@ -1,24 +1,15 @@
 "use client";
 
-/* Effects adapted from the design references (DESIGN.md, revision 2), rebuilt here without dependencies:
-   Spotlight (magicui Magic Card / reactbits Spotlight Card), NumberTicker (magicui Number Ticker / reactbits
-   Count Up), Avatar (generated from the wallet address) and TierChip (one colour per tier). */
+/* Board pieces (DESIGN.md, revision 4): NumberTicker for real figures, Avatar generated from the wallet
+   address, and TierChip, which shows the tier as a name and a five-step ladder. */
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "./ui";
 
-/** Sets the pointer position as CSS variables so `.fx-spot` can draw its light there. */
-export function spotlight(e: PointerEvent<HTMLElement>) {
-  const el = e.currentTarget;
-  const r = el.getBoundingClientRect();
-  el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-  el.style.setProperty("--my", `${e.clientY - r.top}px`);
-}
-
-/** A panel with a light that follows the pointer. Use it on things you open or act on. */
+/** A panel you open or act on: the border darkens under the pointer, nothing else moves. */
 export function SpotlightCard({ children, className, as: As = "div", style }: { children: ReactNode; className?: string; as?: "div" | "article" | "section" | "li"; style?: CSSProperties }) {
   return (
-    <As onPointerMove={spotlight} style={style} className={cx("fx-spot rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)]", className)}>
+    <As style={style} className={cx("rounded-[var(--radius-panel)] border border-line bg-surface transition-colors duration-[120ms] hover:border-line-strong", className)}>
       {children}
     </As>
   );
@@ -81,7 +72,7 @@ export function avatarColor(seed: string) {
   return `oklch(0.62 0.15 ${hash(seed.toLowerCase()) % 360})`;
 }
 
-/** A round avatar generated from the wallet address, with the creator's initial on it. */
+/** A square avatar generated from the wallet address, with the creator's initial on it. */
 export function Avatar({ seed, label, size = 36, className }: { seed: string; label: string; size?: number; className?: string }) {
   const h = hash(seed.toLowerCase());
   const a = h % 360;
@@ -90,8 +81,8 @@ export function Avatar({ seed, label, size = 36, className }: { seed: string; la
   return (
     <span
       aria-hidden
-      className={cx("grid shrink-0 place-items-center rounded-full font-display font-bold text-white ring-2 ring-surface", className)}
-      style={{ width: size, height: size, fontSize: size * 0.42, background: `linear-gradient(135deg, oklch(0.62 0.15 ${a}), oklch(0.5 0.16 ${b}))` }}
+      className={cx("grid shrink-0 place-items-center font-semibold text-white", className)}
+      style={{ width: size, height: size, borderRadius: Math.max(4, size * 0.22), fontSize: size * 0.44, background: `linear-gradient(160deg, oklch(0.6 0.14 ${a}), oklch(0.48 0.14 ${b}))` }}
     >
       {initial}
     </span>
@@ -109,8 +100,24 @@ const TIER_TONE: Record<number, string> = {
 };
 export const tierTone = (tier: number) => TIER_TONE[tier] ?? TIER_TONE[0]!;
 
+/** The tier as the board shows it: a five-step ladder filled to the tier, then its name. */
 export function TierChip({ tier, name, className }: { tier: number; name: string; className?: string }) {
-  return <span className={cx("inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", tierTone(tier), className)}>{name}</span>;
+  return (
+    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] py-0.5 pl-1.5 pr-2 text-xs font-medium", tierTone(tier), className)}>
+      <TierLadder tier={tier} />
+      {name}
+    </span>
+  );
+}
+
+export function TierLadder({ tier, className }: { tier: number; className?: string }) {
+  return (
+    <span aria-hidden className={cx("inline-flex h-2.5 items-end gap-[1.5px]", className)}>
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} className={cx("w-[2.5px] rounded-[1px] bg-current", i > tier && "opacity-25")} style={{ height: `${30 + i * 14}%` }} />
+      ))}
+    </span>
+  );
 }
 
 /** Section entrance: fades up once on load. `delay` staggers siblings. */

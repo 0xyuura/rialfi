@@ -6,6 +6,7 @@ import { useApi } from "@/lib/use-api";
 import type { CampaignCard as C } from "@/lib/api";
 import { CampaignGrid } from "@/components/campaign-card";
 import { Empty, Notice, Segmented } from "@/components/ui";
+import { num } from "@/lib/format";
 
 const FILTERS = [
   { id: "all", label: "All", fn: (_: C) => true },
@@ -19,11 +20,31 @@ export default function Campaigns() {
   const { data, error, loading } = useApi<C[]>("/v1/campaigns");
   const [f, setF] = useState<FilterId>("all");
   const list = (data ?? []).filter(FILTERS.find((x) => x.id === f)!.fn);
+  const all = data ?? [];
+  const sum = (k: "validSubmissions" | "participants") => all.reduce((n, c) => n + c[k], 0);
   return (
     <div className="space-y-8">
-      <header className="fx-rise max-w-2xl">
-        <h1 className="text-4xl sm:text-5xl">Campaigns</h1>
-        <p className="mt-3 text-lg leading-relaxed text-muted">Each campaign is a Rialo topic a partner wants explained well. Write the post on your own X account, then paste its link in Submit. Scored posts raise your rank and tier, and some campaigns count toward a partner&apos;s access list.</p>
+      <header className="fx-rise grid gap-8 border-b border-line pb-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div className="max-w-2xl">
+          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Campaigns</h1>
+          <p className="mt-4 leading-relaxed text-muted">
+            Each campaign is a Rialo topic a partner wants explained well. Write the post on your own X account, then paste its link in Submit. Scored posts raise your rank and tier, and some count toward a partner&apos;s access list.
+          </p>
+        </div>
+        <dl className="grid grid-cols-3 gap-8">
+          {(
+            [
+              ["Open", data ? all.length : null],
+              ["Valid posts", data ? sum("validSubmissions") : null],
+              ["Creators", data ? sum("participants") : null],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k}>
+              <dt className="label">{k}</dt>
+              <dd className="num mt-1.5 text-4xl font-semibold tracking-[-0.04em]">{v === null ? <span className="text-faint">0</span> : num(v)}</dd>
+            </div>
+          ))}
+        </dl>
       </header>
       <Segmented label="Filter campaigns" options={FILTERS} value={f} onChange={setF} />
       {error && <Notice tone="red">{error}</Notice>}

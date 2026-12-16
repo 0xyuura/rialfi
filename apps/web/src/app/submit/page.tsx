@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
-import { SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
+import { SCORING, SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
 import { api, ApiErr, type CampaignCard, type SubmissionDetail } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
@@ -50,7 +50,7 @@ function Stepper({ step }: { step: 1 | 2 | 3 }) {
         const state = s < step ? "done" : s === step ? "current" : "todo";
         return (
           <li key={n} aria-current={state === "current" ? "step" : undefined} className={cx("flex items-center gap-2", state === "todo" ? "text-faint" : state === "done" ? "text-muted" : "font-semibold text-ink")}>
-            <span className={cx("num grid size-5 place-items-center rounded-full text-[11px]", state === "done" ? "bg-teal text-white dark:text-canvas" : state === "current" ? "bg-cobalt text-cobalt-ink" : "ring-1 ring-inset ring-line-strong")}>{state === "done" ? "✓" : s}</span>
+            <span className={cx("num grid size-5 place-items-center rounded-[4px] text-[11px]", state === "done" ? "bg-teal text-white dark:text-canvas" : state === "current" ? "bg-action text-action-ink" : "ring-1 ring-inset ring-line-strong")}>{state === "done" ? "✓" : s}</span>
             {n}
           </li>
         );
@@ -119,13 +119,34 @@ function SubmitWizard() {
   if (!w.ready) return null;
   if (!w.address)
     return (
-      <div className="mx-auto max-w-md py-10">
-        <h1 className="text-2xl">Connect a wallet to submit</h1>
-        <p className="mt-2 text-muted">Your wallet is your RialFi account. Your first submission is free.</p>
-        <Button className="mt-6" onClick={() => setConnectOpen(true)}>
-          Connect wallet
-        </Button>
-        <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
+      <div className="fx-rise grid gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-12">
+        <div className="max-w-xl">
+          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Submit a post</h1>
+          <p className="mt-4 leading-relaxed text-muted">Paste the link to a post you wrote on X about Rialo. Your wallet is your RialFi account, and your first submission is free.</p>
+          <Button className="mt-8" size="lg" arrow onClick={() => setConnectOpen(true)}>
+            Connect wallet
+          </Button>
+          <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
+        </div>
+        <ol className="border-t border-ink text-sm">
+          {(
+            [
+              ["Paste the link", "From your own X account, linked with a posted code.", "X only"],
+              ["Automatic checks", `Duplicates and the limit of ${SCORING.quotas.dailyMax} posts a day are caught here, before anything is charged.`, "Free"],
+              ["Four gates", "About Rialo, accurate, rules kept, original. A post must pass all four.", "4 of 4"],
+              ["Three judges", `The median of three scores. Two more join past ${SCORING.escalationSpread} points apart.`, "Median"],
+              ["Your verdict", "Points, the reason for each gate and a tip for the next post.", "Reasons"],
+            ] as const
+          ).map(([k, d, f]) => (
+            <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 border-b border-line py-4">
+              <div>
+                <div className="font-medium">{k}</div>
+                <div className="mt-1 text-[13px] leading-relaxed text-muted">{d}</div>
+              </div>
+              <div className="num text-right font-semibold">{f}</div>
+            </li>
+          ))}
+        </ol>
       </div>
     );
 
@@ -206,7 +227,7 @@ function SubmitWizard() {
           )}
           {pending && (
             <p className="mt-4 flex items-center gap-3 text-sm text-muted">
-              <Spinner className="text-cobalt" />
+              <Spinner className="text-ink" />
               {status === "escalated" ? "The first three judges disagreed, so two more are scoring it." : "Three AI judges are scoring it separately. This usually takes under 20 seconds."}
             </p>
           )}

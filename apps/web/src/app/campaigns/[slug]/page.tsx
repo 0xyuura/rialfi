@@ -144,7 +144,7 @@ export default function CampaignDetail() {
                     <li>Copy the link to the post.</li>
                     <li>
                       Paste it in{" "}
-                      <Link href={`/submit?campaign=${c.slug}`} className="font-semibold text-cobalt hover:underline">
+                      <Link href={`/submit?campaign=${c.slug}`} className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                         Submit
                       </Link>
                       . Automatic checks run before anything is charged.
@@ -222,11 +222,11 @@ export default function CampaignDetail() {
                   </thead>
                   <tbody className="divide-y divide-line">
                     {board.data.map((r) => (
-                      <tr key={r.address} className={r.address === w.address ? "bg-cobalt-soft/60" : undefined}>
+                      <tr key={r.address} className={r.address === w.address ? "bg-teal-soft/50" : undefined}>
                         <td className="num px-5 py-3 text-muted">{r.rank}</td>
                         <td className="px-5 py-3">
                           <span className="font-semibold">{r.displayName ?? <span className="num font-normal">{shortAddr(r.address)}</span>}</span>
-                          {r.address === w.address && <span className="ml-2 text-xs text-cobalt">you</span>}
+                          {r.address === w.address && <span className="ml-2 text-xs text-muted">you</span>}
                           <span className="ml-2 text-xs text-muted">{tierName(r.tier)}</span>
                         </td>
                         <td className="num px-5 py-3 text-right">{num(r.points, 1)}</td>

@@ -11,10 +11,10 @@ import { Button, Card, Notice, PanelHead, cx } from "./ui";
 type Day = CheckinStatus["calendar7d"][number];
 const DAY: Record<Day["status"], { cls: string; label: string }> = {
   checked: { cls: "bg-teal text-white dark:text-canvas", label: "checked in" },
-  boosted: { cls: "bg-cobalt text-cobalt-ink", label: "checked in with $RLO" },
+  boosted: { cls: "bg-ink text-canvas", label: "checked in with $RLO" },
   rest: { cls: "bg-amber-soft text-amber ring-1 ring-inset ring-amber/30", label: "rest day used" },
   missed: { cls: "text-faint ring-1 ring-inset ring-line", label: "missed" },
-  today: { cls: "text-cobalt ring-2 ring-inset ring-cobalt", label: "today" },
+  today: { cls: "text-ink ring-2 ring-inset ring-ink", label: "today" },
   upcoming: { cls: "text-faint", label: "upcoming" },
 };
 
@@ -80,7 +80,7 @@ export function CheckInCard({ status, onDone }: { status: CheckinStatus; onDone:
           return (
             <li key={d.day} className="flex flex-col items-center gap-1.5">
               <span className="text-[11px] text-muted">{date(d.day).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}</span>
-              <span className={cx("num grid size-9 place-items-center rounded-full text-[13px]", s.cls)} title={`${d.day}: ${s.label}`}>
+              <span className={cx("num grid size-9 place-items-center rounded-[6px] text-[13px]", s.cls)} title={`${d.day}: ${s.label}`}>
                 <span className="sr-only">{s.label}, </span>
                 {date(d.day).getUTCDate()}
               </span>

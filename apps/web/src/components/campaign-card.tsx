@@ -1,105 +1,86 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import Link from "next/link";
 import { TIERS } from "@rialfi/core/client";
 import type { CampaignCard as C } from "@/lib/api";
-import { DIFFICULTY, dateShort } from "@/lib/format";
-import { Arrow, Badge, Skeleton } from "./ui";
-import { spotlight, TierChip } from "./fx";
+import { DIFFICULTY, dateShort, num } from "@/lib/format";
+import { Arrow, Badge, Skeleton, cx } from "./ui";
+import { TierChip } from "./fx";
 
 const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
 
-/** Campaigns are compared on the same few fields, so they are rows in one list, not cards. */
-export function CampaignList({ items, loading }: { items: C[] | null | undefined; loading?: boolean }) {
-  if (loading || !items) return <Skeleton className="h-64" />;
+/** Whole days until a campaign closes, from its real end date. */
+export function daysLeft(iso: string) {
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
+}
+
+const COLS = "md:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6.5rem_1.5rem]";
+
+/**
+ * Campaigns are compared on the same figures, so they sit on one board: what the partner wants on the left,
+ * then valid posts, creators and days left, read from the API.
+ */
+export function CampaignGrid({ items, loading, compact = false }: { items: C[] | null | undefined; loading?: boolean; compact?: boolean }) {
+  if (loading || !items)
+    return (
+      <div className="space-y-px overflow-hidden rounded-[var(--radius-panel)] border border-line">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-24 rounded-none" />
+        ))}
+      </div>
+    );
   return (
     <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
-      <div className="hidden grid-cols-[minmax(0,1fr)_7.5rem_11rem_5.5rem] gap-6 border-b border-line bg-sunken/60 px-5 py-2 text-xs text-muted md:grid">
-        <span>Campaign</span>
-        <span>Level</span>
-        <span>Counts toward</span>
-        <span className="text-right">Ends</span>
+      <div className={cx("hidden gap-6 border-b border-line px-5 py-2.5 md:grid", COLS)}>
+        <span className="label">Campaign</span>
+        <span className="label text-right">Valid posts</span>
+        <span className="label text-right">Creators</span>
+        <span className="label text-right">Closes in</span>
+        <span />
       </div>
       <ul className="divide-y divide-line">
         {items.map((c) => (
-          <CampaignRow key={c.slug} c={c} />
+          <CampaignRow key={c.slug} c={c} compact={compact} />
         ))}
       </ul>
     </div>
   );
 }
 
-function CampaignRow({ c }: { c: C }) {
+function CampaignRow({ c, compact }: { c: C; compact: boolean }) {
   const diff = DIFFICULTY[c.difficulty] ?? DIFFICULTY.beginner!;
+  const days = daysLeft(c.endsAt);
   return (
     <li>
-      <Link href={`/campaigns/${c.slug}`} className="group grid gap-x-6 gap-y-2 px-5 py-4 transition-colors hover:bg-sunken/50 md:grid-cols-[minmax(0,1fr)_7.5rem_11rem_5.5rem] md:items-center">
+      <Link href={`/campaigns/${c.slug}`} className={cx("group grid gap-x-6 gap-y-3 px-5 py-5 transition-colors duration-[120ms] hover:bg-sunken/60 md:items-center", COLS)}>
         <div className="min-w-0">
-          <div className="font-semibold group-hover:text-cobalt">{c.title}</div>
-          <p className="mt-0.5 line-clamp-1 text-sm text-muted">{c.teaser}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm md:contents">
-          <span className="md:block">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone={diff.tone}>{diff.label}</Badge>
-            {c.minTier > 0 && <span className="ml-1.5 text-xs text-muted md:mt-1 md:ml-0 md:block">{tierName(c.minTier)} and up</span>}
-          </span>
-          <span className="text-muted md:text-ink">{c.benefitLabel}</span>
-          <span className="text-muted md:text-right">
-            <span className="md:hidden">Ends </span>
-            {dateShort(c.endsAt)}
-          </span>
+            {c.minTier > 0 && <TierChip tier={c.minTier} name={`${tierName(c.minTier)} and up`} />}
+            <span className="text-xs text-muted">Counts toward {c.benefitLabel}</span>
+          </div>
+          <h3 className="mt-2 text-[17px] leading-snug tracking-[-0.02em]">{c.title}</h3>
+          {!compact && <p className="mt-1 line-clamp-2 max-w-2xl text-sm leading-relaxed text-muted">{c.teaser}</p>}
         </div>
+        <dl className="grid grid-cols-3 gap-4 md:contents">
+          <Fig label="Valid posts" value={num(c.validSubmissions)} />
+          <Fig label="Creators" value={num(c.participants)} />
+          <Fig label="Closes in" value={days === 0 ? "Today" : `${days}d`} hint={dateShort(c.endsAt)} />
+        </dl>
+        <span className="hidden justify-self-end text-muted transition-colors group-hover:text-ink md:block">
+          <Arrow />
+        </span>
       </Link>
     </li>
   );
 }
 
-/** Campaigns as cards you open, with a light that follows the pointer (magicui Magic Card). */
-export function CampaignGrid({ items, loading }: { items: C[] | null | undefined; loading?: boolean }) {
-  if (loading || !items)
-    return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-56" />
-        ))}
-      </div>
-    );
+function Fig({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {items.map((c, i) => (
-        <li key={c.slug} className="fx-rise" style={{ "--d": `${Math.min(i, 8) * 50}ms` } as CSSProperties}>
-          <CampaignTile c={c} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function CampaignTile({ c }: { c: C }) {
-  const diff = DIFFICULTY[c.difficulty] ?? DIFFICULTY.beginner!;
-  return (
-    <Link
-      href={`/campaigns/${c.slug}`}
-      onPointerMove={spotlight}
-      className="fx-spot group flex h-full flex-col rounded-[var(--radius-panel)] border border-line bg-surface p-5 shadow-[var(--shadow-panel)] transition-transform hover:-translate-y-0.5"
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge tone={diff.tone}>{diff.label}</Badge>
-        {c.minTier > 0 && <TierChip tier={c.minTier} name={`${tierName(c.minTier)} and up`} />}
-      </div>
-      <h3 className="mt-4 text-lg leading-snug group-hover:text-cobalt">{c.title}</h3>
-      <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted">{c.teaser}</p>
-      <div className="flex-1" />
-      <dl className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-t border-line pt-4 text-[13px]">
-        <dt className="text-muted">Counts toward</dt>
-        <dt className="text-right text-muted">Ends</dt>
-        <dd className="truncate font-semibold">{c.benefitLabel}</dd>
-        <dd className="text-right font-semibold">{dateShort(c.endsAt)}</dd>
-      </dl>
-      <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-cobalt">
-        See how it is scored <Arrow />
-      </span>
-    </Link>
+    <div className="md:text-right">
+      <dt className="label md:sr-only">{label}</dt>
+      <dd className="num mt-1 text-xl font-semibold tracking-[-0.03em] md:mt-0">{value}</dd>
+      {hint && <dd className="text-xs text-faint">{hint}</dd>}
+    </div>
   );
 }

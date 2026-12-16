@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { SMART_ENGAGEMENT, SCORING } from "@rialfi/core/client";
 import type { Ranking as R, RankEntry } from "@/lib/api";
@@ -9,7 +9,7 @@ import { useWallet } from "@/lib/wallet";
 import { num, pct, shortAddr } from "@/lib/format";
 import { TierProgress } from "@/components/tier";
 import { Button, Card, Empty, Notice, PanelHead, Skeleton, cx } from "@/components/ui";
-import { Avatar, NumberTicker, TierChip, spotlight } from "@/components/fx";
+import { Avatar, NumberTicker, TierChip } from "@/components/fx";
 
 const PAGE = 50;
 
@@ -29,23 +29,23 @@ function Standing() {
   const r = w.me.ranking;
   return (
     <Card>
-      <PanelHead title="Your standing" action={<Link href="/submit" className="text-sm font-semibold text-cobalt hover:underline">Submit a post</Link>}>
+      <PanelHead title="Your standing" action={<Link href="/submit" className="text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">Submit a post</Link>}>
         Tiers follow the all-time points ranking and update after every scored post.
       </PanelHead>
       <dl className="mt-5 grid grid-cols-3 gap-4">
         <div>
-          <dt className="text-xs text-muted">Rank</dt>
-          <dd className="num mt-1 text-2xl">{r.rank > 0 ? `#${num(r.rank)}` : "None"}</dd>
+          <dt className="label">Rank</dt>
+          <dd className="num mt-1.5 text-3xl font-semibold tracking-[-0.04em]">{r.rank > 0 ? `#${num(r.rank)}` : "None"}</dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Tier</dt>
-          <dd className="mt-1.5">
-            <TierChip tier={w.me.tier} name={w.me.tierName} className="px-3 py-1 text-base" />
+          <dt className="label">Tier</dt>
+          <dd className="mt-2.5">
+            <TierChip tier={w.me.tier} name={w.me.tierName} className="text-sm" />
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted">Total points</dt>
-          <dd className="mt-1 text-2xl">
+          <dt className="label">Total points</dt>
+          <dd className="mt-1.5 text-3xl font-semibold tracking-[-0.04em]">
             <NumberTicker value={r.totalPoints} format={(n) => num(n, 1)} />
           </dd>
         </div>
@@ -100,38 +100,39 @@ function HowMindshare() {
   );
 }
 
-/** The top three, second and third either side of first (mobbin leaderboards). */
+/** The top three as the first row of the board. Empty places stay on the board, marked open. */
 function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
-  const order = entries.length === 3 ? [entries[1]!, entries[0]!, entries[2]!] : entries;
-  const lift: Record<number, string> = { 1: "sm:-translate-y-4", 2: "", 3: "sm:translate-y-2" };
+  const slots = [0, 1, 2].map((i) => entries[i] ?? null);
   return (
-    <ol aria-label="Top three" className={cx("grid gap-4", entries.length === 1 ? "sm:max-w-sm" : entries.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
-      {order.map((e, i) => {
-        const first = e.rank === 1;
-        const mine = !!me && e.address.toLowerCase() === me.toLowerCase();
+    <ol aria-label="Top three" className="grid overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface sm:grid-cols-3">
+      {slots.map((e, i) => {
+        const mine = !!e && !!me && e.address.toLowerCase() === me.toLowerCase();
         return (
-          <li
-            key={e.address}
-            onPointerMove={spotlight}
-            className={cx(
-              "fx-rise fx-spot relative flex flex-col items-center rounded-[var(--radius-panel)] border bg-surface px-5 pb-6 pt-7 text-center shadow-[var(--shadow-panel)]",
-              first ? "fx-beam border-cobalt/30" : "border-line",
-              entries.length === 3 && lift[e.rank],
-              entries.length === 3 && !first && "max-sm:order-last",
+          <li key={e?.address ?? `open-${i}`} className={cx("relative flex min-h-44 flex-col px-5 pb-5 pt-4", i > 0 && "border-t border-line sm:border-l sm:border-t-0", i === 0 && "before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-ink")}>
+            <div className="flex items-start justify-between">
+              <span className={cx("num text-[56px] font-semibold leading-none tracking-[-0.06em]", e ? "text-ink" : "text-line-strong")}>{i + 1}</span>
+              {e && <TierChip tier={e.tier} name={e.tierName} />}
+            </div>
+            {e ? (
+              <>
+                <div className="mt-auto flex items-center gap-2.5 pt-6">
+                  <Avatar seed={e.address} label={who(e)} size={30} />
+                  <span className="min-w-0 truncate font-medium">
+                    {who(e)}
+                    {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-3">
+                  <span className="text-2xl font-semibold tracking-[-0.04em]">
+                    <NumberTicker value={e.totalPoints} format={(n) => num(n, 1)} />
+                    <span className="ml-1 text-sm font-normal text-muted">pts</span>
+                  </span>
+                  <span className="num text-sm text-muted">{pct(e.mindshareBps)}</span>
+                </div>
+              </>
+            ) : (
+              <p className="mt-auto pt-6 text-sm text-muted">Open. The next creator with a scored post takes this place.</p>
             )}
-            style={{ "--d": `${i * 70}ms` } as CSSProperties}
-          >
-            <span className={cx("num absolute left-4 top-4 grid size-7 place-items-center rounded-full text-xs font-semibold", first ? "bg-cobalt text-cobalt-ink" : "bg-sunken text-muted")}>{e.rank}</span>
-            <Avatar seed={e.address} label={who(e)} size={first ? 72 : 60} />
-            <div className="mt-3 max-w-full truncate font-display text-lg font-bold">{who(e)}</div>
-            <div className="mt-1 flex items-center gap-1.5">
-              <TierChip tier={e.tier} name={e.tierName} />
-              {mine && <span className="text-xs text-muted">you</span>}
-            </div>
-            <div className="mt-4 text-3xl tracking-tight">
-              <NumberTicker value={e.totalPoints} format={(n) => num(n, 1)} />
-            </div>
-            <div className="text-xs text-muted">points, {pct(e.mindshareBps)} mindshare</div>
           </li>
         );
       })}
@@ -145,9 +146,25 @@ export default function Ranking() {
   const { data, error, loading } = useApi<R>(`/v1/ranking?limit=${PAGE * pages}`);
   return (
     <div className="space-y-8">
-      <header className="fx-rise max-w-2xl">
-        <h1 className="text-4xl sm:text-5xl">Ranking</h1>
-        <p className="mt-3 text-lg leading-relaxed text-muted">Every creator with a scored X post, ordered by all-time points. Your place here sets your tier, and your tier sets the campaigns and access you can reach.</p>
+      <header className="fx-rise grid gap-8 border-b border-line pb-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div className="max-w-2xl">
+          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Ranking</h1>
+          <p className="mt-4 leading-relaxed text-muted">Every creator with a scored X post, ordered by all-time points. Your place sets your tier, and your tier sets the campaigns and access you can reach.</p>
+        </div>
+        <dl className="grid grid-cols-3 gap-8">
+          {(
+            [
+              ["Ranked", data ? num(data.ranked) : null],
+              ["Epoch", data ? String(data.epochId) : null],
+              ["Rank 1 points", data?.entries[0] ? num(data.entries[0].totalPoints, 1) : data ? "0" : null],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k}>
+              <dt className="label">{k}</dt>
+              <dd className="num mt-1.5 text-4xl font-semibold tracking-[-0.04em]">{v ?? <span className="text-faint">0</span>}</dd>
+            </div>
+          ))}
+        </dl>
       </header>
       {error && <Notice tone="red">{error}</Notice>}
       {data && data.entries.length > 0 && <Podium entries={data.entries.slice(0, 3)} me={w.address} />}
@@ -164,26 +181,26 @@ export default function Ranking() {
               <table className="w-full text-sm">
                 <caption className="sr-only">Creators by all-time points, epoch {data.epochId}</caption>
                 <thead>
-                  <tr className="border-b border-line text-left text-xs text-muted">
-                    <th scope="col" className="py-3 pl-5 pr-2 font-medium">#</th>
-                    <th scope="col" className="px-2 py-3 font-medium">Creator</th>
-                    <th scope="col" className="px-2 py-3 font-medium">Tier</th>
-                    <th scope="col" className="px-2 py-3 text-right font-medium">Points</th>
-                    <th scope="col" className="hidden px-2 py-3 text-right font-medium sm:table-cell">Mindshare</th>
-                    <th scope="col" className="hidden py-3 pl-2 pr-5 text-right font-medium md:table-cell">Smart eng.</th>
+                  <tr className="border-b border-line text-left">
+                    <th scope="col" className="label py-3 pl-5 pr-2 font-medium">#</th>
+                    <th scope="col" className="label px-2 py-3 font-medium">Creator</th>
+                    <th scope="col" className="label px-2 py-3 font-medium">Tier</th>
+                    <th scope="col" className="label px-2 py-3 text-right font-medium">Points</th>
+                    <th scope="col" className="label hidden px-2 py-3 text-right font-medium sm:table-cell">Mindshare</th>
+                    <th scope="col" className="label hidden whitespace-nowrap py-3 pl-2 pr-5 text-right font-medium md:table-cell">Smart eng.</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
                   {data.entries.map((e) => {
                     const mine = !!w.address && e.address.toLowerCase() === w.address.toLowerCase();
                     return (
-                      <tr key={e.address} className={cx("transition-colors hover:bg-sunken/50", mine && "bg-cobalt-soft/50")} aria-current={mine ? "true" : undefined}>
+                      <tr key={e.address} className={cx("transition-colors hover:bg-sunken/50", mine && "bg-teal-soft/50")} aria-current={mine ? "true" : undefined}>
                         <td className="num py-3 pl-5 pr-2 text-muted">{e.rank}</td>
                         <td className="w-full max-w-0 px-2 py-2.5">
                           <div className="flex items-center gap-3">
-                            <Avatar seed={e.address} label={who(e)} size={32} />
+                            <Avatar seed={e.address} label={who(e)} size={28} />
                             <div className="min-w-0">
-                              <div className="truncate font-semibold">
+                              <div className="truncate font-medium">
                                 {who(e)}
                                 {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
                               </div>
@@ -194,7 +211,7 @@ export default function Ranking() {
                         <td className="px-2 py-2.5">
                           <TierChip tier={e.tier} name={e.tierName} />
                         </td>
-                        <td className="num px-2 py-2.5 text-right">{num(e.totalPoints, 1)}</td>
+                        <td className="num px-2 py-2.5 text-right font-semibold">{num(e.totalPoints, 1)}</td>
                         <td className="num hidden px-2 py-2.5 text-right sm:table-cell">{pct(e.mindshareBps)}</td>
                         <td className="num hidden py-2.5 pl-2 pr-5 text-right md:table-cell">{num(e.smartEngagement, 2)}</td>
                       </tr>

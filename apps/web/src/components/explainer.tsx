@@ -70,7 +70,7 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
       )}
 
       {ex.tips.length > 0 && (
-        <section className="border-l-2 border-cobalt pl-4">
+        <section className="border-l-2 border-ink pl-4">
           <h4 className="text-sm">For your next post</h4>
           <ul className="mt-1.5 space-y-1 text-sm text-ink/85">
             {ex.tips.map((t) => (
@@ -84,7 +84,7 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
           <span>{ex.panel.escalated ? `Scored by ${ex.panel.models} AI judges after the first three disagreed` : `Scored by ${ex.panel.models} AI judges, median taken`}</span>
           {evaluations && evaluations.length > 0 && (
-            <button className="font-semibold text-cobalt underline-offset-4 hover:underline" onClick={() => setShowModels((s) => !s)} aria-expanded={showModels}>
+            <button className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink" onClick={() => setShowModels((s) => !s)} aria-expanded={showModels}>
               {showModels ? "Hide each judge's scores" : "Show each judge's scores"}
             </button>
           )}
