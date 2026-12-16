@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { RLO_CONFIG, SCORING } from "@rialfi/core/client";
+import { RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import type { CampaignCard as C, Me } from "@/lib/api";
-import { num, rlo, weight } from "@/lib/format";
+import { num, pct, rlo, weight } from "@/lib/format";
 import { CampaignList } from "@/components/campaign-card";
 import { CheckInCard } from "@/components/checkin";
+import { TierProgress } from "@/components/tier";
 import { ConnectModal } from "@/components/shell";
-import { Button, ButtonLink, Card, Metric, PanelHead, ProgressBar, Skeleton, TextLink, cx } from "@/components/ui";
+import { Button, ButtonLink, Card, Metric, PanelHead, Skeleton, TextLink, cx } from "@/components/ui";
 
 const BPS = 10_000n;
 const deposit = RLO_CONFIG.baseSubmitFee;
@@ -37,6 +38,13 @@ function Scoresheet() {
       </>,
     ],
     ["Judges", `3 AI models, median score. 2 more join if they disagree by over ${SCORING.escalationSpread} points`],
+    ["Tier", `Your rank by total points. The top ${TIERS[5].topPct}% are ${TIERS[5].name}, the top ${TIERS[4].topPct}% ${TIERS[4].name}`],
+    [
+      "Mindshare",
+      <>
+        {weight(1 - SMART_ENGAGEMENT.mindshareWeight)} your share of this epoch&apos;s points, {weight(SMART_ENGAGEMENT.mindshareWeight)} replies and quotes you get on X from ranked creators
+      </>,
+    ],
     ["You get back", "Every verdict with the reason, and a tip for the next post"],
   ];
   return (
@@ -97,10 +105,10 @@ function Landing({ campaigns }: { campaigns: C[] | null }) {
         <div>
           <h1 className="max-w-xl text-[2.5rem] leading-[1.08] sm:text-5xl">Get your posts about Rialo scored, with the reasons.</h1>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">
-            Paste a link to something you wrote. Three AI judges score it and tell you why. Posts that pass build a reputation score, and Rialo partners use that score to open testnet access, allowlists and grants.
+            Paste a link to your post on X. Three AI judges score it and tell you why. Passing posts earn points, your total points set your rank and tier, and Rialo partners open testnet access, allowlists and grants by tier.
           </p>
           <ol className="mt-8 max-w-xl space-y-2.5 text-[15px]">
-            {["Connect a wallet. It takes one signature and no fee.", "Link one account: X, Bluesky or Farcaster.", "Check in, then submit your first post. That one is free."].map((s, i) => (
+            {["Connect a wallet. It takes one signature and no fee.", "Link your X account with one public post.", "Check in, then submit your first post. That one is free."].map((s, i) => (
               <li key={s} className="flex gap-3">
                 <span className="num w-4 shrink-0 text-muted">{i + 1}</span>
                 {s}
@@ -199,26 +207,26 @@ export default function Home() {
         <div className="space-y-6">
           <Card>
             <div className="grid grid-cols-3 gap-4">
-              <Metric label="Reputation" value={num(me.repScore)} hint="out of 1,000" />
-              <Metric label="Tier" value={me.tierName} text hint={me.tier > 0 ? `Tier ${me.tier} of 5` : me.onboarding.identityLinked ? "Rises when the epoch closes" : "Link an account to start"} />
+              <Metric
+                label="Rank"
+                value={me.ranking.rank > 0 ? `#${num(me.ranking.rank)}` : "None"}
+                text={me.ranking.rank === 0}
+                hint={me.ranking.rank > 0 ? `of ${num(me.ranking.ranked)} by total points` : "No scored post yet"}
+              />
+              <Metric label="Tier" value={me.tierName} text hint={me.tier > 0 ? `${num(me.ranking.totalPoints, 1)} points in total` : me.onboarding.identityLinked ? "Set by your rank" : "Link X to start"} />
               <Metric label="Streak" value={me.checkin.currentStreak} unit={me.checkin.currentStreak === 1 ? "day" : "days"} hint={me.checkin.checkedInToday ? "Checked in today" : "Not checked in yet"} />
             </div>
-            {me.progress.nextName && (
-              <div className="mt-6 border-t border-line pt-5">
-                <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
-                  <span>
-                    Next tier: <b>{me.progress.nextName}</b>
-                  </span>
-                  <span className="text-muted">
-                    <span className="font-semibold tabular-nums text-ink">{num(me.progress.remaining)}</span> points to go
-                  </span>
-                </div>
-                <ProgressBar value={me.progress.pct} label="Progress to next tier" />
-                <p className="mt-3 text-[13px] text-muted">
-                  This epoch so far: <span className="font-semibold tabular-nums text-ink">{num(me.currentEpoch.provisionalPoints, 1)}</span> points from {me.currentEpoch.scoredPosts} passing {me.currentEpoch.scoredPosts === 1 ? "post" : "posts"}. Your reputation updates when the {SCORING.epochDays}-day epoch closes.
-                </p>
+            <div className="mt-6 border-t border-line pt-5">
+              <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
+                <span>{me.ranking.next.nextName ? <>Next tier: <b>{me.ranking.next.nextName}</b></> : <b>Top tier</b>}</span>
+                <TextLink href="/ranking">Ranking</TextLink>
               </div>
-            )}
+              <TierProgress ranking={me.ranking} />
+              <p className="mt-3 text-[13px] text-muted">
+                This epoch so far: <span className="font-semibold tabular-nums text-ink">{num(me.currentEpoch.provisionalPoints, 1)}</span> points from {me.currentEpoch.scoredPosts} passing{" "}
+                {me.currentEpoch.scoredPosts === 1 ? "post" : "posts"}, <span className="font-semibold tabular-nums text-ink">{pct(me.currentEpoch.mindshareBps)}</span> mindshare.
+              </p>
+            </div>
           </Card>
           <CheckInCard status={me.checkin} onDone={() => void w.refreshMe()} />
         </div>

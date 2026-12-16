@@ -7,11 +7,12 @@ import { useWallet } from "@/lib/wallet";
 import { shortAddr } from "@/lib/format";
 import { Button, Modal, Notice, cx } from "./ui";
 
-/** Exactly 4 navigation items (blueprint §1). */
+/** Five navigation items: the blueprint's four plus Ranking, which tiers now follow. */
 const NAV = [
   { href: "/", label: "Home", icon: "M4 10.5 12 4l8 6.5V20H14.5v-5.5h-5V20H4z" },
   { href: "/campaigns", label: "Campaigns", icon: "M4 5.5h16M4 12h16M4 18.5h10" },
   { href: "/submit", label: "Submit", icon: "M12 5v14M5 12h14" },
+  { href: "/ranking", label: "Ranking", icon: "M5 20v-6M12 20V5M19 20v-10" },
   { href: "/passport", label: "Passport", icon: "M6.5 3.5h11v17h-11zM9.5 16.5h5M12 8a2.25 2.25 0 1 0 0 4.5A2.25 2.25 0 0 0 12 8z" },
 ] as const;
 
@@ -220,7 +221,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">{children}</main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-4">
+        <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV.map((n) => (
             <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cx("flex flex-col items-center gap-1 pb-2.5 pt-2 text-[11px] font-semibold", active(n.href) ? "text-cobalt" : "text-muted")}>
               <Icon d={n.icon} />

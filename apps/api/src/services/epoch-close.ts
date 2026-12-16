@@ -7,6 +7,7 @@ import { aggregateEpoch, decayRetention, scalePoints, type EpochCreatorInput, ty
 import { ApiError, type Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
 import { epochBounds, ensureEpoch } from "./epochs";
+import { refreshTiers, smartEngagementByCreator } from "./tiers";
 
 const CHALLENGE_MS = 48 * 3_600_000;
 
@@ -30,6 +31,7 @@ export async function loadEpochInputs(q: Queryable, epochId: number, now: Date):
     referrals: number;
     best_streak: number | null;
     current_streak: number | null;
+    total_points: number;
   }>(
     q,
     `SELECT c.id, c.rialo_address,
@@ -39,7 +41,8 @@ export async function loadEpochInputs(q: Queryable, epochId: number, now: Date):
        a.wallet_age_days, a.ecosystem_tx_count, a.staked_rlo::text, a.governance_votes, a.retention_balance::text, a.updated_at AS chain_updated,
        EXISTS (SELECT 1 FROM submissions s WHERE s.creator_id=c.id AND s.slop_flags && ARRAY['PROMPT_INJECTION','MULTI_PROJECT_FARMING']) AS dirty,
        (SELECT COUNT(*)::int FROM creators r WHERE r.referrer_id=c.id AND r.current_tier >= 1) AS referrals,
-       st.best_streak, st.current_streak
+       st.best_streak, st.current_streak,
+       (SELECT COALESCE(SUM(final_points),0)::float8 FROM submissions s WHERE s.creator_id=c.id AND s.epoch_id <= $1 AND s.status IN ${COUNTED}) AS total_points
      FROM creators c
      LEFT JOIN creator_chain_activity a ON a.creator_id=c.id
      LEFT JOIN creator_streaks st ON st.creator_id=c.id
@@ -50,6 +53,7 @@ export async function loadEpochInputs(q: Queryable, epochId: number, now: Date):
      ORDER BY c.rialo_address`,
     [epochId],
   );
+  const smart = await smartEngagementByCreator(q, epochId);
   return rows.map((r) => {
     const daysSince = r.chain_updated ? Math.max(0, (now.getTime() - r.chain_updated.getTime()) / 86_400_000) : 0;
     return {
@@ -57,6 +61,8 @@ export async function loadEpochInputs(q: Queryable, epochId: number, now: Date):
       address: r.rialo_address,
       verified: r.verified_count > 0,
       submissionPoints: r.points ?? [],
+      totalPoints: r.total_points,
+      smartEngagement: smart.get(r.id) ?? 0,
       prevRepSocial: r.prev_social ?? 0,
       chain: {
         walletAgeDays: r.wallet_age_days ?? 0,
@@ -93,12 +99,14 @@ export async function computeAndStoreEpoch(ctx: Ctx, epochId: number, opts: { am
     for (const r of result.creators) {
       const creatorId = byAddr.get(r.address)!;
       await c.query(
-        `INSERT INTO epoch_scores(epoch_id, creator_id, valid_submissions, raw_epoch_points, curved_score, mindshare_bps, rep_social, rep_onchain, rep_trust, rep_total, tier, rank_in_epoch, merkle_leaf_hash, merkle_proof)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [epochId, creatorId, r.validSubmissions, r.rawEpochPoints.toFixed(6), r.curvedScore.toFixed(6), r.mindshareBps, r.repSocial, r.repOnchain, r.repTrust, r.repTotal, r.tier, r.rank, r.leafHash, JSON.stringify(r.proof)],
+        `INSERT INTO epoch_scores(epoch_id, creator_id, valid_submissions, raw_epoch_points, curved_score, mindshare_bps, rep_social, rep_onchain, rep_trust, rep_total, tier, rank_in_epoch, merkle_leaf_hash, merkle_proof, smart_engagement, total_points)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+        [epochId, creatorId, r.validSubmissions, r.rawEpochPoints.toFixed(6), r.curvedScore.toFixed(6), r.mindshareBps, r.repSocial, r.repOnchain, r.repTrust, r.repTotal, r.tier, r.rank, r.leafHash, JSON.stringify(r.proof), r.smartEngagement.toFixed(3), r.totalPoints.toFixed(6)],
       );
-      await c.query("UPDATE creators SET current_rep_score=$2, current_tier=$3, updated_at=NOW() WHERE id=$1", [creatorId, r.repTotal, r.tier]);
+      await c.query("UPDATE creators SET current_rep_score=$2, updated_at=NOW() WHERE id=$1", [creatorId, r.repTotal]);
     }
+    // The live tier is the all-time points ranking (it includes posts scored after this epoch).
+    await refreshTiers(c);
     const manifest = {
       epochId,
       pRef95: result.pRef95,
@@ -121,9 +129,9 @@ export async function computeAndStoreEpoch(ctx: Ctx, epochId: number, opts: { am
 
 export async function closeEpoch(ctx: Ctx, epochId: number, opts: { force?: boolean } = {}) {
   const { endsAt } = epochBounds(ctx, epochId);
-  if (!opts.force && ctx.now() < endsAt) throw new ApiError(409, "EPOCH_OPEN", `epoch ${epochId} baru berakhir ${endsAt.toISOString()}`);
+  if (!opts.force && ctx.now() < endsAt) throw new ApiError(409, "EPOCH_OPEN", `epoch ${epochId} ends at ${endsAt.toISOString()}`);
   const pending = await one<{ n: number }>(ctx.db, "SELECT COUNT(*)::int AS n FROM submissions WHERE epoch_id=$1 AND status IN ('evaluating','escalated')", [epochId]);
-  if (pending!.n > 0 && !opts.force) throw new ApiError(409, "EVALUATIONS_PENDING", `${pending!.n} submission masih dinilai`);
+  if (pending!.n > 0 && !opts.force) throw new ApiError(409, "EVALUATIONS_PENDING", `${pending!.n} submission(s) are still being scored`);
 
   const { result, cid } = await computeAndStoreEpoch(ctx, epochId);
   let txHash: Hex | null = null;

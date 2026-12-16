@@ -35,7 +35,13 @@ export interface DemoContent {
   impressions?: number;
   repliesSample?: string[];
   isThread?: boolean;
+  /** Demo only: link of the X post this one quotes. */
+  quotes?: string;
+  /** Demo only: link of the X post this one replies to. */
+  replyTo?: string;
 }
+
+export const X_ONLY_MESSAGE = "RialFi takes posts from X only. Paste a link like https://x.com/<handle>/status/<id>.";
 
 export interface SubmitInput {
   url: string;
@@ -54,9 +60,9 @@ interface Check {
 const MAX_POST_AGE_DAYS = 14;
 const ACTIVE_STATUSES = "('pending_fetch','evaluating','escalated','scored','gate_failed','disputed','finalized')";
 
-async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, handle: string | null, demo?: DemoContent): Promise<CanonicalPost> {
+export async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, handle: string | null, demo?: DemoContent): Promise<CanonicalPost> {
   const found = detectPlatform(ctx.adapters, url);
-  if (!found) throw new ApiError(400, "INVALID_URL", "Link not recognised. Paste a link to a post on X, Bluesky, Farcaster or Threads.");
+  if (!found) throw new ApiError(400, "INVALID_URL", X_ONLY_MESSAGE);
   if (demo) {
     if (!ctx.cfg.demoMode) throw new ApiError(403, "DEMO_DISABLED", "demo mode is off on this server");
     const media = demo.mediaDescriptions ?? [];
@@ -77,6 +83,8 @@ async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, ha
       isThread: Boolean(demo.isThread),
       engagement: { likes: demo.likes ?? 0, reposts: demo.reposts ?? 0, replies: demo.replies ?? 0, impressions: demo.impressions ?? 0 },
       repliesSample: demo.repliesSample ?? [],
+      quotedPostId: demo.quotes ? (detectPlatform(ctx.adapters, demo.quotes)?.parsed.externalPostId ?? undefined) : undefined,
+      replyToPostId: demo.replyTo ? (detectPlatform(ctx.adapters, demo.replyTo)?.parsed.externalPostId ?? undefined) : undefined,
       mentionsRialo: RIALO_MENTION.test(demo.text) || /\/rialo\b/i.test(demo.text),
     });
   }
@@ -91,7 +99,7 @@ async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, ha
 /** Shared pre-flight used by both the free preview and the real submit (blueprint §2.2 — before any $RLO tx). */
 async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   const found = detectPlatform(ctx.adapters, input.url);
-  if (!found) throw new ApiError(400, "INVALID_URL", "Link not recognised. Paste a link to a post on X, Bluesky, Farcaster or Threads.");
+  if (!found) throw new ApiError(400, "INVALID_URL", X_ONLY_MESSAGE);
   const platform = found.adapter.platform as SocialPlatform;
   const identity = await one<{ id: string; platform_user_id: string; handle: string }>(
     ctx.db,
@@ -262,8 +270,9 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
       c,
       `INSERT INTO submissions(epoch_id, campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at,
           media_urls, has_original_media, embedding, max_similarity, likes_count, reposts_count, replies_count, impressions_count, status,
-          submission_hash, used_free_voucher, deposit_atto, deposit_tx_hash, deposit_status, is_thread, replies_sample, media_descriptions, snapshot_source, submitted_at)
-       VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13::vector,$14,$15,$16,$17,$18,'evaluating',$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id`,
+          submission_hash, used_free_voucher, deposit_atto, deposit_tx_hash, deposit_status, is_thread, replies_sample, media_descriptions, snapshot_source, submitted_at,
+          quoted_post_id, reply_to_post_id)
+       VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13::vector,$14,$15,$16,$17,$18,'evaluating',$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id`,
       [
         ...baseCols,
         r.identity!.id,
@@ -285,6 +294,8 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
         JSON.stringify(r.post.mediaDescriptions),
         input.demoContent ? "demo" : "live",
         ctx.now(),
+        r.post.quotedPostId ?? null,
+        r.post.replyToPostId ?? null,
       ],
     );
     if (deposit > 0n) {

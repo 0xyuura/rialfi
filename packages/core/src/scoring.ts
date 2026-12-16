@@ -89,15 +89,12 @@ export function epochPoints(points: readonly number[]): number {
 
 export const MINDSHARE_SCALE = 1_000_000; // 1e6 = 100%
 
-/**
- * §3.4 — mindshare in "bps of 1e6". Largest-remainder rounding guarantees the sum is exactly
- * 1_000_000 whenever at least one creator has points (AC-05).
- */
-export function mindshareBps(points: readonly number[], alpha: number = SCORING.alpha): number[] {
-  const s = points.map((p) => Math.pow(Math.max(p, 0), alpha));
-  const total = s.reduce((a, b) => a + b, 0);
-  if (total <= 0) return points.map(() => 0);
-  const exact = s.map((x) => (x / total) * MINDSHARE_SCALE);
+/** Splits MINDSHARE_SCALE across non-negative weights; largest-remainder rounding keeps the sum exact (AC-05). */
+export function allocateBps(weights: readonly number[]): number[] {
+  const w = weights.map((x) => Math.max(0, x));
+  const total = w.reduce((a, b) => a + b, 0);
+  if (total <= 0) return w.map(() => 0);
+  const exact = w.map((x) => (x / total) * MINDSHARE_SCALE);
   const floors = exact.map(Math.floor);
   let remainder = MINDSHARE_SCALE - floors.reduce((a, b) => a + b, 0);
   const order = exact
@@ -109,6 +106,78 @@ export function mindshareBps(points: readonly number[], alpha: number = SCORING.
     remainder -= 1;
   }
   return floors;
+}
+
+/**
+ * §3.4 — points-only mindshare in "bps of 1e6": each creator's share of Σ P^α.
+ * The sum is exactly 1_000_000 whenever at least one creator has points (AC-05).
+ */
+export function mindshareBps(points: readonly number[], alpha: number = SCORING.alpha): number[] {
+  return allocateBps(points.map((p) => Math.pow(Math.max(p, 0), alpha)));
+}
+
+/* ---------------- Smart engagement (X) ---------------- */
+
+/**
+ * Smart engagement: public X replies and quotes that verified RialFi creators ("smart accounts")
+ * make on another creator's scored post. Likes and reposts are not attributable without the X API,
+ * so only replies and quotes count. The engager's tier sets the weight: an Apex quote counts 8× a Spark quote.
+ */
+export const SMART_ENGAGEMENT = {
+  tierWeight: [0, 1, 2, 3, 5, 8] as readonly number[],
+  kindWeight: { quote: 1, reply: 0.6 },
+  /** The same engager counts for at most this many interactions with one creator per epoch, each worth half the previous. */
+  perPairCap: 3,
+  perPairDecay: 0.5,
+  /** Interactions one engager can log per UTC day. */
+  dailyCapPerEngager: 10,
+  /** A reply or quote must say something: at least this many characters once links and mentions are removed. */
+  minChars: 40,
+  /** Share of mindshare that comes from smart engagement; the rest comes from points. */
+  mindshareWeight: 0.3,
+} as const;
+
+export type SmartEngagementKind = keyof typeof SMART_ENGAGEMENT.kindWeight;
+
+export function smartEngagementWeight(engagerTier: number, kind: SmartEngagementKind): number {
+  return (SMART_ENGAGEMENT.tierWeight[engagerTier] ?? 0) * SMART_ENGAGEMENT.kindWeight[kind];
+}
+
+/** One creator's smart engagement score for an epoch, from the interactions they received. */
+export function smartEngagementScore(items: ReadonlyArray<{ engager: string; weight: number }>): number {
+  const byEngager = new Map<string, number[]>();
+  for (const it of items) {
+    if (!(it.weight > 0)) continue;
+    const list = byEngager.get(it.engager) ?? [];
+    list.push(it.weight);
+    byEngager.set(it.engager, list);
+  }
+  let total = 0;
+  for (const ws of byEngager.values()) {
+    ws.sort((a, b) => b - a)
+      .slice(0, SMART_ENGAGEMENT.perPairCap)
+      .forEach((w, k) => (total += w * Math.pow(SMART_ENGAGEMENT.perPairDecay, k)));
+  }
+  return Math.round(total * 1000) / 1000;
+}
+
+/** Text that counts toward the minimum length: links, @mentions and extra spaces removed. */
+export function substantiveLength(text: string): number {
+  return text.replace(/https?:\/\/\S+/g, "").replace(/@\w+/g, "").replace(/\s+/g, " ").trim().length;
+}
+
+/**
+ * Mindshare with smart engagement: (1 − w)·(P^α share) + w·(smart engagement share), in bps of 1e6.
+ * When nobody has smart engagement it equals the points-only mindshare; when nobody has points it is all engagement.
+ */
+export function blendedMindshareBps(points: readonly number[], smart: readonly number[], alpha: number = SCORING.alpha, weight: number = SMART_ENGAGEMENT.mindshareWeight): number[] {
+  const p = points.map((x) => Math.pow(Math.max(x, 0), alpha));
+  const e = points.map((_, i) => Math.max(0, smart[i] ?? 0));
+  const pt = p.reduce((a, b) => a + b, 0);
+  const et = e.reduce((a, b) => a + b, 0);
+  if (pt <= 0 && et <= 0) return points.map(() => 0);
+  const w = et <= 0 ? 0 : pt <= 0 ? 1 : clamp(weight, 0, 1);
+  return allocateBps(p.map((x, i) => (pt > 0 ? (1 - w) * (x / pt) : 0) + (et > 0 ? w * (e[i]! / et) : 0)));
 }
 
 /** Linear-interpolated percentile (p in [0,100]) of the given values. */
@@ -188,38 +257,55 @@ export function reputationTotal(social: number, chain: number, trust: number): n
   return clamp(Math.round(w.social * social + w.chain * chain + w.trust * trust), 0, 1000);
 }
 
+/**
+ * Rank tiers: every ranked creator (verified, total points > 0) is ordered by all-time points.
+ * A tier holds the top `topPct`% of that ranking, so the most points always means the highest tier
+ * and #1 is always Apex. Creators with no scored post yet are tier 0 (Unranked).
+ */
 export const TIERS = [
-  { id: 0, name: "Unverified", minScore: Infinity, minPercentile: Infinity, perks: "Browse and link accounts" },
-  { id: 1, name: "Spark", minScore: 100, minPercentile: 10, perks: "Mint the Passport, join public campaigns" },
-  { id: 2, name: "Signal", minScore: 300, minPercentile: 40, perks: "Early testnet access and community role" },
-  { id: 3, name: "Conduit", minScore: 500, minPercentile: 70, perks: "Partner allowlists, 1× community vote" },
-  { id: 4, name: "Architect", minScore: 700, minPercentile: 90, perks: "Allocation priority, SDK betas, 2× vote" },
-  { id: 5, name: "Apex", minScore: 850, minPercentile: 98, perks: "Ecosystem council, fast-track grants, 3× vote" },
+  { id: 0, name: "Unranked", topPct: 0, perks: "Link X and get one post scored to enter the ranking" },
+  { id: 1, name: "Spark", topPct: 100, perks: "Mint the Passport, join public campaigns" },
+  { id: 2, name: "Signal", topPct: 60, perks: "Early testnet access and community role" },
+  { id: 3, name: "Conduit", topPct: 30, perks: "Partner allowlists, free engagement refresh, 1× community vote" },
+  { id: 4, name: "Architect", topPct: 10, perks: "Allocation priority, SDK betas, 2× vote" },
+  { id: 5, name: "Apex", topPct: 2, perks: "Ecosystem council, fast-track grants, 3× vote" },
 ] as const;
 
-/**
- * Tier mapping (§3.5 table): R ≥ threshold OR percentile rank (share of creators below you, 0–100)
- * in the corresponding top-X%. Unverified creators are always tier 0.
- */
-export function tierFor(score: number, opts: { verified: boolean; percentileRank?: number }): number {
-  if (!opts.verified) return 0;
-  let tier = 0;
-  for (const t of TIERS) {
-    if (t.id === 0) continue;
-    if (score >= t.minScore || (opts.percentileRank !== undefined && opts.percentileRank >= t.minPercentile)) tier = t.id;
-  }
-  return tier;
+export const TOP_TIER = TIERS.length - 1;
+
+/** Lowest rank (1-based) that still belongs to `tier` when `ranked` creators are ranked. */
+export function tierCutoffRank(tier: number, ranked: number): number {
+  const t = TIERS[tier];
+  if (!t || tier === 0 || ranked < 1) return 0;
+  return Math.max(1, Math.ceil((ranked * t.topPct) / 100));
+}
+
+/** Tier for a competition rank (ties share the better rank) among `ranked` creators. */
+export function rankTier(rank: number, ranked: number): number {
+  if (!(rank >= 1) || rank > ranked) return 0;
+  for (let t = TOP_TIER; t >= 1; t--) if (rank <= tierCutoffRank(t, ranked)) return t;
+  return 1;
+}
+
+/** Competition ranks (1, 2, 2, 4 …) for points sorted in any order; zero or negative points stay unranked (0). */
+export function competitionRanks(points: readonly number[]): number[] {
+  const sorted = points.filter((p) => p > 0).sort((a, b) => b - a);
+  return points.map((p) => (p > 0 ? sorted.indexOf(p) + 1 : 0));
 }
 
 export function tierName(id: number): string {
-  return TIERS[id]?.name ?? "Unverified";
+  return TIERS[id]?.name ?? "Unranked";
 }
 
-/** Next tier score target, for the beginner "progress to next tier" bar. */
-export function nextTierProgress(score: number, tier: number): { next: number | null; nextName: string | null; remaining: number; pct: number } {
-  const next = TIERS[tier + 1];
-  if (!next) return { next: null, nextName: null, remaining: 0, pct: 100 };
-  const floor = tier === 0 ? 0 : TIERS[tier]!.minScore;
-  const pct = clamp(((score - floor) / (next.minScore - floor)) * 100, 0, 100);
-  return { next: next.minScore, nextName: next.name, remaining: Math.max(0, next.minScore - score), pct };
+/**
+ * What it takes to reach the next tier: the rank to reach and how many points the creator
+ * holding that rank has now (equal points share a rank, so matching them is enough).
+ */
+export function nextTierTarget(args: { tier: number; points: number; ranked: number; pointsAtRank: (rank: number) => number | null }) {
+  if (args.tier >= TOP_TIER) return { nextTier: null, nextName: null, targetRank: null, pointsNeeded: 0 };
+  if (args.tier === 0) return { nextTier: 1, nextName: tierName(1), targetRank: null, pointsNeeded: 0 };
+  const targetRank = tierCutoffRank(args.tier + 1, args.ranked);
+  const holder = args.pointsAtRank(targetRank);
+  const pointsNeeded = holder === null ? 0 : Math.max(0, Math.round((holder - args.points) * 10) / 10);
+  return { nextTier: args.tier + 1, nextName: tierName(args.tier + 1), targetRank, pointsNeeded };
 }

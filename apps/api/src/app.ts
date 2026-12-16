@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
-import { RLO_CONFIG, TIERS, type Hex } from "@rialfi/core";
+import { ENABLED_PLATFORMS, RLO_CONFIG, SMART_ENGAGEMENT, TIERS, type Hex } from "@rialfi/core";
 import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context";
 import { ChainError, createChain } from "./chain";
 import { createDb } from "./db";
@@ -16,6 +16,8 @@ import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, lis
 import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, updateMe } from "./services/creators";
 import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
+import { leaderboard } from "./services/tiers";
+import { logEngagement, myEngagements } from "./services/engagements";
 
 export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
   return {
@@ -56,7 +58,7 @@ export function createApp(ctx: Ctx) {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.status as 400);
     if (err instanceof ChainError) return c.json({ error: { code: err.code, message: err.message, details: null } }, 502);
     console.error(err);
-    return c.json({ error: { code: "INTERNAL", message: "terjadi kesalahan di server", details: null } }, 500);
+    return c.json({ error: { code: "INTERNAL", message: "something went wrong on the server", details: null } }, 500);
   });
   app.notFound((c) => c.json({ error: { code: "NOT_FOUND", message: "no such endpoint", details: null } }, 404));
 
@@ -75,7 +77,9 @@ export function createApp(ctx: Ctx) {
       faucet: ctx.cfg.faucetEnabled,
       chain: ctx.chain.deployment ? { ...ctx.chain.deployment, rpcUrl: ctx.cfg.rpcUrl } : null,
       rlo: Object.fromEntries(Object.entries(RLO_CONFIG).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
-      tiers: TIERS.map((t) => ({ id: t.id, name: t.name, minScore: Number.isFinite(t.minScore) ? t.minScore : null, perks: t.perks })),
+      platforms: ENABLED_PLATFORMS,
+      tiers: TIERS.map((t) => ({ id: t.id, name: t.name, topPct: t.id === 0 ? null : t.topPct, perks: t.perks })),
+      smartEngagement: SMART_ENGAGEMENT,
     }),
   );
 
@@ -125,6 +129,18 @@ export function createApp(ctx: Ctx) {
   app.get("/v1/epochs/:id/leaderboard", async (c) => c.json(await epochLeaderboard(ctx, intParam(c.req.param("id"), "epoch"))));
   app.get("/v1/epochs/:id/proof/:address", async (c) => c.json(await epochProof(ctx, intParam(c.req.param("id"), "epoch"), c.req.param("address")!)));
 
+  /* points ranking (tiers) and smart engagement */
+  app.get("/v1/ranking", async (c) => {
+    const s = c.req.header("authorization") ? await auth(c).catch(() => null) : null;
+    const num = (v: string | undefined) => (v === undefined ? undefined : Number(v) || 0);
+    return c.json(await leaderboard(ctx, { limit: num(c.req.query("limit")), offset: num(c.req.query("offset")), me: s?.creatorId ?? null }));
+  });
+  app.post("/v1/engagements", async (c) => {
+    const s = await auth(c);
+    return c.json(await logEngagement(ctx, s, await body(c)), 201);
+  });
+  app.get("/v1/engagements/me", async (c) => c.json(await myEngagements(ctx, await auth(c))));
+
   /* campaigns */
   app.get("/v1/campaigns", async (c) => c.json(await listCampaigns(ctx, { status: c.req.query("status"), difficulty: c.req.query("difficulty") })));
   app.get("/v1/campaigns/:slug", async (c) => c.json(await getCampaign(ctx, c.req.param("slug")!)));
@@ -139,7 +155,7 @@ export function createApp(ctx: Ctx) {
   app.get("/v1/gates/mine", async (c) => c.json(await myGateClaims(ctx, await auth(c))));
   app.get("/v1/gates/:id/check", async (c) => {
     const address = c.req.query("address");
-    if (!address) throw new ApiError(400, "ADDRESS_REQUIRED", "parameter address wajib");
+    if (!address) throw new ApiError(400, "ADDRESS_REQUIRED", "the address parameter is required");
     return c.json(await checkGate(ctx, c.req.param("id")!, address));
   });
   app.post("/v1/gates/:id/claim", async (c) => {

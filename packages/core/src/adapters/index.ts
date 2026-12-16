@@ -1,4 +1,4 @@
-import type { SocialPlatform } from "../types";
+import { ENABLED_PLATFORMS, type SocialPlatform } from "../types";
 import type { Fetcher, SocialIngestionAdapter } from "./base";
 import { XManualAdapter } from "./x-manual";
 import { BlueskyAdapter } from "./bluesky";
@@ -27,9 +27,10 @@ export function createAdapters(o: AdapterRegistryOptions = {}): Record<SocialPla
   };
 }
 
-/** Detect which adapter owns a pasted URL. */
-export function detectPlatform(adapters: Record<SocialPlatform, SocialIngestionAdapter>, url: string) {
-  for (const a of Object.values(adapters)) {
+/** Detect which adapter owns a pasted URL, among the platforms that are switched on (X only today). */
+export function detectPlatform(adapters: Record<SocialPlatform, SocialIngestionAdapter>, url: string, enabled: readonly SocialPlatform[] = ENABLED_PLATFORMS) {
+  for (const p of enabled) {
+    const a = adapters[p];
     const parsed = a.parseUrl(url);
     if (parsed) return { adapter: a, parsed };
   }

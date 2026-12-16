@@ -55,7 +55,7 @@ function chainFrom(cfg: RuntimeConfig | null): Chain | null {
   if (!cfg?.chain?.rpcUrl) return null;
   return defineChain({
     id: cfg.chain.chainId,
-    name: cfg.chain.chainId === 31337 ? "Rialo Devnet (lokal)" : `Rialo ${cfg.chain.chainId}`,
+    name: cfg.chain.chainId === 31337 ? "Rialo Devnet (local)" : `Rialo ${cfg.chain.chainId}`,
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [cfg.chain.rpcUrl] } },
   });

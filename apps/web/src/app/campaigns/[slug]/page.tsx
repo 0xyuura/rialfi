@@ -109,7 +109,7 @@ export default function CampaignDetail() {
           </div>
           {locked ? (
             <Notice tone="amber" title={`Opens at ${tierName(c.minTier)}`} className="md:max-w-xs">
-              Build reputation in a beginner campaign first.
+              Tiers follow the points ranking. Score posts in a beginner campaign to climb it.
             </Notice>
           ) : (
             <ButtonLink href={`/submit?campaign=${c.slug}`} size="lg" className="shrink-0">
@@ -140,7 +140,7 @@ export default function CampaignDetail() {
                 <Card>
                   <PanelHead title="How to take part" />
                   <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
-                    <li>Write the post on X, Bluesky or Farcaster and mention @RialoHQ.</li>
+                    <li>Write the post on X and mention @RialoHQ.</li>
                     <li>Copy the link to the post.</li>
                     <li>
                       Paste it in{" "}
@@ -155,7 +155,7 @@ export default function CampaignDetail() {
                   <Card>
                     <PanelHead title={c.gate.name}>Partner access this campaign counts toward.</PanelHead>
                     <p className="mt-3 text-sm">
-                      Needs {tierName(c.gate.min_tier)} tier and a reputation score of <span className="tabular-nums">{c.gate.min_rep_score}</span>.
+                      Needs {tierName(c.gate.min_tier)} tier or higher{c.gate.min_rep_score > 0 && <> and a reputation score of <span className="tabular-nums">{c.gate.min_rep_score}</span></>}.
                       {c.gate.max_claims !== null && (
                         <>
                           {" "}

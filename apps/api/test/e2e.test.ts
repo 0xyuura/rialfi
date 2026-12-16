@@ -226,6 +226,90 @@ describe("day 2 — boosted check-in discount, slop slash, AC-04 escalation", ()
   });
 });
 
+describe("X only, points-ranking tiers, smart engagement", () => {
+  const aliceS1 = "https://x.com/alice/status/190000000001001";
+  const QUOTE = "Good breakdown. The part about SVM tooling is the real unlock: teams keep their toolchain and only the runtime changes underneath.";
+
+  it("takes X links only, for posts and for account linking", async () => {
+    const pf = await call(h.app, "POST", "/v1/submissions/preflight", { token: carol.token, body: { url: "https://bsky.app/profile/carol.bsky.social/post/3kxyzabc2def", demoContent: demo(CAROL_POST) } });
+    expect(pf.status).toBe(400);
+    expect(pf.json.error.message).toMatch(/X only/);
+    const ch = await call(h.app, "POST", "/v1/identities/challenge", { token: carol.token, body: { platform: "bluesky" } });
+    expect(ch.json.error.code).toBe("INVALID_PLATFORM");
+    const cfg = await call(h.app, "GET", "/v1/config");
+    expect(cfg.json.platforms).toEqual(["x_manual"]);
+  });
+
+  it("ranks creators by all-time points; the top is Apex and only scored creators are ranked", async () => {
+    const r = await call(h.app, "GET", "/v1/ranking", { token: bob.token });
+    expect(r.status).toBe(200);
+    expect(r.json.ranked).toBe(2); // alice and carol have scored posts; bob's only post was a duplicate
+    const pts = r.json.entries.map((e: { totalPoints: number }) => e.totalPoints);
+    expect(pts).toEqual([...pts].sort((a: number, b: number) => b - a));
+    expect(r.json.entries[0]).toMatchObject({ rank: 1, tier: 5, tierName: "Apex" });
+    expect(r.json.entries[1]).toMatchObject({ rank: 2, tier: 2, tierName: "Signal" }); // 2 ranked: top 60% is rank ≤ 2
+    expect(r.json.me).toMatchObject({ rank: 0, tier: 0 });
+    expect(r.json.tiers.find((t: { id: number }) => t.id === 5).topPct).toBe(2);
+    const me = await call(h.app, "GET", "/v1/creators/me", { token: r.json.entries[0].address === alice.account.address ? alice.token : carol.token });
+    expect(me.json.tier).toBe(5);
+    expect(me.json.ranking).toMatchObject({ rank: 1, ranked: 2 });
+    expect(me.json.ranking.next.nextTier).toBeNull();
+  });
+
+  it("an unranked creator is not a smart account yet", async () => {
+    const r = await call(h.app, "POST", "/v1/engagements", { token: bob.token, body: { url: "https://x.com/bob/status/190000000002101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
+    expect(r.json.error.code).toBe("UNRANKED");
+  });
+
+  it("a ranked creator's quote counts once, weighted by their tier", async () => {
+    const r = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
+    expect(r.status).toBe(201);
+    expect(r.json).toMatchObject({ kind: "quote", engagerTier: 2, weight: 2 }); // Signal weight 2 × quote 1
+    const again = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
+    expect(again.json.error.code).toBe("ALREADY_COUNTED");
+  });
+
+  it("refuses plain posts, one-liners, self-quotes and posts from someone else", async () => {
+    const plain = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003102", demoContent: { text: QUOTE } } });
+    expect(plain.json.error.code).toBe("NOT_REPLY_OR_QUOTE");
+    const short = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003103", demoContent: { text: "gm @RialoHQ 🔥 https://x.com", replyTo: aliceS1 } } });
+    expect(short.json.error.code).toBe("TOO_SHORT");
+    const self = await call(h.app, "POST", "/v1/engagements", { token: alice.token, body: { url: "https://x.com/alice/status/190000000001101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
+    expect(self.json.error.code).toBe("SELF_ENGAGEMENT");
+    const notMine = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/alice/status/190000000001102", demoContent: { text: QUOTE, replyTo: aliceS1 } } });
+    expect(notMine.json.error.code).toBe("NOT_YOUR_POST");
+  });
+
+  it("smart engagement feeds live mindshare; both sides can see it", async () => {
+    const r = await call(h.app, "GET", "/v1/ranking");
+    const a = r.json.entries.find((e: { address: string }) => e.address === alice.account.address);
+    expect(a.smartEngagement).toBe(2);
+    expect(r.json.entries.reduce((x: number, e: { mindshareBps: number }) => x + e.mindshareBps, 0)).toBe(MINDSHARE_SCALE);
+    const mine = await call(h.app, "GET", "/v1/engagements/me", { token: alice.token });
+    expect(mine.json.received).toHaveLength(1);
+    expect(mine.json.score).toBe(2);
+    const theirs = await call(h.app, "GET", "/v1/engagements/me", { token: carol.token });
+    expect(theirs.json.given).toHaveLength(1);
+    expect(theirs.json.loggedToday).toBe(1);
+  });
+
+  it("a scored submission that quotes another creator counts too, with diminishing returns per pair", async () => {
+    const text = `Quoting this because @RialoHQ Web Calls plus TEE attestation is the cleanest answer I have seen to the oracle problem.
+I sketched the flow: contract -> HTTPS request inside the TEE -> attested response -> payout logic. No keeper, no separate oracle operator.`;
+    const s = await call(h.app, "POST", "/v1/submissions", {
+      token: carol.token,
+      body: { url: "https://x.com/carol/status/190000000003201", demoContent: demo(text, { quotes: "https://x.com/alice/status/190000000001002", mediaDescriptions: ["flow diagram of the attested request"] }) },
+    });
+    expect(s.status).toBe(202);
+    await runWorkerOnce(h.ctx);
+    const row = await h.db.query("SELECT source, kind FROM smart_engagements WHERE engager_post_id='190000000003201'");
+    expect(row.rows[0]).toMatchObject({ source: "submission", kind: "quote" });
+    const mine = await call(h.app, "GET", "/v1/engagements/me", { token: alice.token });
+    expect(mine.json.received).toHaveLength(2);
+    expect(mine.json.score).toBe(3); // 2 + 2 × 0.5 (same engager, second interaction)
+  });
+});
+
 describe("refresh engagement after 72h", () => {
   it("is refused before 72h and allowed once afterwards (positive delta only)", async () => {
     const early = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: {} });
@@ -234,7 +318,8 @@ describe("refresh engagement after 72h", () => {
     const r = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: { demoEngagement: { likes: 400, reposts: 60, replies: 40, impressions: 30000 } } });
     expect(r.status).toBe(200);
     expect(r.json.newPoints).toBeGreaterThan(r.json.prevPoints);
-    expect(r.json.feeAtto).toBe(ONE_RLO.toString());
+    // alice tops the points ranking (Apex), and refresh is free from Conduit up.
+    expect(r.json.feeAtto).toBe("0");
     const again = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: {} });
     expect(again.json.error.code).toBe("ALREADY_REFRESHED");
   });
@@ -256,12 +341,12 @@ describe("AC-05 epoch close, Merkle proofs, AC-08 disputes, finalize", () => {
     expect(lb.json.provisional).toBe(false);
     const total = lb.json.entries.reduce((a: number, e: { mindshare_bps: number }) => a + e.mindshare_bps, 0);
     expect(total).toBe(MINDSHARE_SCALE);
-    // Ranking is by reputation (not raw points): alice holds the largest mindshare (2 passing posts),
-    // but her prompt-injection flag costs her the clean-history trust bonus.
-    const top = [...lb.json.entries].sort((a: { mindshare_bps: number }, b: { mindshare_bps: number }) => b.mindshare_bps - a.mindshare_bps)[0];
-    expect(top.address).toBe(alice.account.address);
-    const reps = lb.json.entries.map((e: { rep_total: number }) => e.rep_total);
-    expect(reps).toEqual([...reps].sort((x: number, y: number) => y - x));
+    // Epoch rank follows mindshare (points + smart engagement): alice has 2 passing posts and was quoted.
+    expect(lb.json.entries[0].address).toBe(alice.account.address);
+    const ms = lb.json.entries.map((e: { mindshare_bps: number }) => e.mindshare_bps);
+    expect(ms).toEqual([...ms].sort((x: number, y: number) => y - x));
+    // The leaf tier is the points-ranking tier: alice is #1, so Apex.
+    expect(lb.json.entries[0].tier).toBe(5);
 
     const p = await call(h.app, "GET", `/v1/epochs/1/proof/${alice.account.address}`);
     const leaf: LeafData = { ...p.json.leaf, epochPointsScaled: BigInt(p.json.leaf.epochPointsScaled) };
@@ -312,7 +397,7 @@ describe("AC-07 access gates", () => {
   it("explains missing requirements and refuses ineligible claims", async () => {
     const chk = await call(h.app, "GET", `/v1/gates/2/check?address=${bob.account.address}`);
     expect(chk.json.eligible).toBe(false);
-    expect(chk.json.missingRequirements.map((m: { key: string }) => m.key)).toEqual(expect.arrayContaining(["tier", "rep"]));
+    expect(chk.json.missingRequirements.map((m: { key: string }) => m.key)).toEqual(["tier"]); // tiers come from the points ranking; no separate reputation floor
     const claim = await call(h.app, "POST", "/v1/gates/2/claim", { token: bob.token, body: {} });
     expect(claim.status).toBe(403);
   });

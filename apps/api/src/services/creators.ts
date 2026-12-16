@@ -1,11 +1,12 @@
 import { getAddress, isAddress } from "viem";
-import { ONE_RLO, TIERS, nextTierProgress, tierName, type Hex } from "@rialfi/core";
+import { ONE_RLO, TIERS, tierName, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import type { Session } from "./auth";
 import { checkinStatus } from "./checkin";
 import { listIdentities } from "./identities";
 import { epochIdAt } from "./epochs";
+import { liveMindshare, standing } from "./tiers";
 
 async function creatorByAddress(ctx: Ctx, raw: string) {
   if (!isAddress(raw)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
@@ -27,14 +28,19 @@ async function latestScore(ctx: Ctx, creatorId: string) {
 async function profile(ctx: Ctx, c: Record<string, unknown>) {
   const id = c.id as string;
   const score = await latestScore(ctx, id);
-  const tier = c.current_tier as number;
   const rep = c.current_rep_score as number;
   const epochId = epochIdAt(ctx, ctx.now());
-  const live = await one<{ pts: number; n: number }>(
-    ctx.db,
-    "SELECT COALESCE(SUM(final_points),0)::float AS pts, COUNT(*)::int AS n FROM submissions WHERE creator_id=$1 AND epoch_id=$2 AND status IN ('scored','disputed','finalized')",
-    [id, epochId],
-  );
+  const [live, rank, mindshare] = await Promise.all([
+    one<{ pts: number; n: number }>(
+      ctx.db,
+      "SELECT COALESCE(SUM(final_points),0)::float AS pts, COUNT(*)::int AS n FROM submissions WHERE creator_id=$1 AND epoch_id=$2 AND status IN ('scored','disputed','finalized')",
+      [id, epochId],
+    ),
+    standing(ctx, id),
+    liveMindshare(ctx.db, epochId),
+  ]);
+  const tier = rank.tier;
+  const ms = mindshare.get(id);
   return {
     address: c.rialo_address,
     displayName: c.display_name,
@@ -42,12 +48,18 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     tier,
     tierName: tierName(tier),
     perks: TIERS.find((t) => t.id === tier)?.perks ?? null,
-    progress: nextTierProgress(rep, tier),
+    ranking: { rank: rank.rank, ranked: rank.ranked, totalPoints: rank.totalPoints, next: rank.next },
     pillars: score ? { social: score.rep_social, onchain: score.rep_onchain, trust: score.rep_trust } : { social: 0, onchain: 0, trust: 0 },
     latestEpoch: score
       ? { epochId: score.epoch_id, mindshareBps: score.mindshare_bps, rank: score.rank_in_epoch, points: score.points, finalized: score.is_finalized }
       : null,
-    currentEpoch: { epochId, provisionalPoints: live?.pts ?? 0, scoredPosts: live?.n ?? 0 },
+    currentEpoch: {
+      epochId,
+      provisionalPoints: live?.pts ?? 0,
+      scoredPosts: live?.n ?? 0,
+      smartEngagement: ms?.smartEngagement ?? 0,
+      mindshareBps: ms?.mindshareBps ?? 0,
+    },
     identities: await listIdentities(ctx, id),
     memberSince: c.created_at,
   };
@@ -62,7 +74,7 @@ export async function me(ctx: Ctx, s: Session) {
 export async function updateMe(ctx: Ctx, s: Session, body: { displayName?: string; referrer?: string }) {
   if (body.displayName !== undefined) {
     const name = body.displayName.trim();
-    if (name.length > 64) throw new ApiError(400, "INVALID_NAME", "nama maksimal 64 karakter");
+    if (name.length > 64) throw new ApiError(400, "INVALID_NAME", "display name can be at most 64 characters");
     await ctx.db.query("UPDATE creators SET display_name=$2, updated_at=NOW() WHERE id=$1", [s.creatorId, name || null]);
   }
   if (body.referrer) {

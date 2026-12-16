@@ -23,7 +23,7 @@ export default function Campaigns() {
     <div className="space-y-8">
       <header className="max-w-2xl">
         <h1 className="text-3xl sm:text-[2.25rem]">Campaigns</h1>
-        <p className="mt-2 text-muted">Each campaign is a Rialo topic a partner wants explained well. Write the post on your own account, then paste its link in Submit. Good posts build your reputation, and some campaigns count toward a partner&apos;s access list.</p>
+        <p className="mt-2 text-muted">Each campaign is a Rialo topic a partner wants explained well. Write the post on your own X account, then paste its link in Submit. Scored posts raise your rank and tier, and some campaigns count toward a partner&apos;s access list.</p>
       </header>
       <Segmented label="Filter campaigns" options={FILTERS} value={f} onChange={setF} />
       {error && <Notice tone="red">{error}</Notice>}

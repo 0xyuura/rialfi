@@ -7,13 +7,15 @@ import { keccak256, stringToHex } from "viem";
 import { DEFAULT_KB, loadConfig } from "../config";
 import { createDb, type Db } from "../db";
 import { migrate } from "./migrate";
+import { refreshTiers } from "../services/tiers";
 
 const PARTNER = "0x5A11ce0000000000000000000000000000000001";
 
 export const SEED_GATES = [
-  { gateId: 1, name: "Rialo testnet early access", minTier: 1, minRep: 100, minMindshare: 0, maxClaims: null as number | null },
-  { gateId: 2, name: "Ecosystem partner allowlist", minTier: 3, minRep: 500, minMindshare: 0, maxClaims: 100 },
-  { gateId: 3, name: "Builder grant fast track", minTier: 4, minRep: 700, minMindshare: 5000, maxClaims: 20 },
+  // Tiers come from the points ranking, so gates ask for a tier (and the builder gate for mindshare), not a reputation score.
+  { gateId: 1, name: "Rialo testnet early access", minTier: 1, minRep: 0, minMindshare: 0, maxClaims: null as number | null },
+  { gateId: 2, name: "Ecosystem partner allowlist", minTier: 3, minRep: 0, minMindshare: 0, maxClaims: 100 },
+  { gateId: 3, name: "Builder grant fast track", minTier: 4, minRep: 0, minMindshare: 5000, maxClaims: 20 },
 ];
 
 const REX_KB = `${DEFAULT_KB}
@@ -125,6 +127,8 @@ export async function seed(db: Db, cfg = loadConfig()) {
       ],
     );
   }
+  // Tiers used to come from reputation; re-rank everyone by points.
+  await refreshTiers(db);
   return { campaigns: SEED_CAMPAIGNS.length, gates: SEED_GATES.length };
 }
 

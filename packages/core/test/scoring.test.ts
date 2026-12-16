@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import {
   epochPoints,
   gateMultiplier,
+  blendedMindshareBps,
+  competitionRanks,
   mindshareBps,
-  nextTierProgress,
+  nextTierTarget,
+  rankTier,
+  smartEngagementScore,
+  smartEngagementWeight,
+  substantiveLength,
   qEng,
   qQual,
   reputationTotal,
   retentionDelta,
   socialScore,
   submissionPoints,
-  tierFor,
   trustScore,
   decayRetention,
 } from "../src/scoring";
@@ -95,18 +100,55 @@ describe("§3.5 reputation", () => {
     expect(trustScore({ verifiedChannels: 5, cleanHistory: true, qualifiedReferrals: 100 })).toBe(1000);
     expect(trustScore({ verifiedChannels: 1, cleanHistory: false, qualifiedReferrals: 1 })).toBe(250);
   });
-  it("composite + tiers", () => {
+  it("reputation composite", () => {
     expect(reputationTotal(1000, 1000, 1000)).toBe(1000);
     expect(reputationTotal(500, 400, 600)).toBe(Math.round(225 + 160 + 90));
-    expect(tierFor(900, { verified: false })).toBe(0);
-    expect(tierFor(99, { verified: true })).toBe(0);
-    expect(tierFor(100, { verified: true })).toBe(1);
-    expect(tierFor(500, { verified: true })).toBe(3);
-    expect(tierFor(850, { verified: true })).toBe(5);
-    expect(tierFor(120, { verified: true, percentileRank: 92 })).toBe(4);
   });
-  it("next-tier progress", () => {
-    expect(nextTierProgress(400, 2)).toMatchObject({ next: 500, nextName: "Conduit", remaining: 100, pct: 50 });
-    expect(nextTierProgress(900, 5).next).toBeNull();
+  it("rank tiers: top 2% Apex, 10% Architect, 30% Conduit, 60% Signal, rest Spark", () => {
+    // 100 ranked creators
+    expect(rankTier(1, 100)).toBe(5);
+    expect(rankTier(2, 100)).toBe(5);
+    expect(rankTier(3, 100)).toBe(4);
+    expect(rankTier(10, 100)).toBe(4);
+    expect(rankTier(11, 100)).toBe(3);
+    expect(rankTier(30, 100)).toBe(3);
+    expect(rankTier(60, 100)).toBe(2);
+    expect(rankTier(61, 100)).toBe(1);
+    expect(rankTier(100, 100)).toBe(1);
+    // #1 is always Apex, even alone; no rank is Unranked
+    expect(rankTier(1, 1)).toBe(5);
+    expect(rankTier(2, 3)).toBe(2);
+    expect(rankTier(0, 10)).toBe(0);
+    expect(rankTier(11, 10)).toBe(0);
+  });
+  it("competition ranks share ties and skip zero points", () => {
+    expect(competitionRanks([50, 80, 80, 0, 10])).toEqual([3, 1, 1, 0, 4]);
+  });
+  it("next-tier target names the rank and the points to match", () => {
+    const pts = [900, 700, 500, 300, 100];
+    const at = (r: number) => pts[r - 1] ?? null;
+    expect(nextTierTarget({ tier: 2, points: 300, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Conduit", targetRank: 2, pointsNeeded: 400 });
+    expect(nextTierTarget({ tier: 5, points: 900, ranked: 5, pointsAtRank: at }).nextTier).toBeNull();
+    expect(nextTierTarget({ tier: 0, points: 0, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Spark", pointsNeeded: 0 });
+  });
+  it("smart engagement: tier-weighted, quotes over replies, capped per engager", () => {
+    expect(smartEngagementWeight(5, "quote")).toBe(8);
+    expect(smartEngagementWeight(1, "reply")).toBeCloseTo(0.6);
+    expect(smartEngagementWeight(0, "quote")).toBe(0);
+    // one engager quoting 5 times: 8 + 4 + 2, the rest ignored
+    const spam = Array.from({ length: 5 }, () => ({ engager: "a", weight: 8 }));
+    expect(smartEngagementScore(spam)).toBe(14);
+    // two different engagers count in full
+    expect(smartEngagementScore([{ engager: "a", weight: 8 }, { engager: "b", weight: 8 }])).toBe(16);
+    expect(substantiveLength("@RialoHQ   nice https://x.com/a/status/1 ")).toBe(4);
+  });
+  it("blended mindshare: 70% points share + 30% smart engagement share, exact 1e6", () => {
+    const pts = [100, 100, 0];
+    expect(blendedMindshareBps(pts, [0, 0, 0])).toEqual(mindshareBps(pts));
+    const b = blendedMindshareBps(pts, [10, 0, 10]);
+    expect(b.reduce((a, x) => a + x, 0)).toBe(1_000_000);
+    expect(b[0]).toBe(500_000); // 0.7·0.5 + 0.3·0.5
+    expect(b[2]).toBe(150_000); // engagement only: 0.3·0.5
+    expect(blendedMindshareBps([0, 0], [3, 1])).toEqual([750_000, 250_000]);
   });
 });

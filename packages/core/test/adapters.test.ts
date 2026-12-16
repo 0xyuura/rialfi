@@ -22,7 +22,12 @@ describe("URL detection", () => {
     ["https://bsky.app/profile/alice.bsky.social/post/3kxyzabc2def", "bluesky"],
     ["https://farcaster.xyz/alice/0x" + "a".repeat(40), "farcaster"],
     ["https://www.threads.net/@alice/post/C1a2B3c4D5e", "threads"],
-  ])("%s → %s", (url, platform) => expect(detectPlatform(a, url)?.adapter.platform).toBe(platform));
+  ])("%s → %s", (url, platform) => expect(detectPlatform(a, url, ["x_manual", "bluesky", "farcaster", "threads"])?.adapter.platform).toBe(platform));
+  it("accepts X only by default", () => {
+    expect(detectPlatform(a, "https://x.com/alice/status/1234567890123")?.adapter.platform).toBe("x_manual");
+    expect(detectPlatform(a, "https://bsky.app/profile/alice.bsky.social/post/3kxyzabc2def")).toBeNull();
+    expect(detectPlatform(a, "https://farcaster.xyz/alice/0x" + "a".repeat(40))).toBeNull();
+  });
   it("rejects unrelated or malformed links", () => {
     expect(detectPlatform(a, "https://evil.com/alice/status/123456789")).toBeNull();
     expect(detectPlatform(a, "javascript:alert(1)")).toBeNull();
@@ -47,6 +52,12 @@ describe("XManualAdapter (no X API)", () => {
     expect(p).toMatchObject({ platform: "x_manual", authorPlatformUserId: "999", mentionsRialo: true, hasOriginalMedia: true });
     expect(p.engagement.likes).toBe(42);
     expect(p.contentHash).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+  it("reads quote and reply references for smart engagement", async () => {
+    const f = mockFetch({ "cdn.syndication.twimg.com": { ...tweet, quoted_tweet: { id_str: "1867000000000000009" }, in_reply_to_status_id_str: "1867000000000000008" } });
+    const p = await new XManualAdapter(f).fetchPost("https://x.com/alice/status/1868000000000000001");
+    expect(p.quotedPostId).toBe("1867000000000000009");
+    expect(p.replyToPostId).toBe("1867000000000000008");
   });
   it("falls back to oEmbed", async () => {
     const f = mockFetch({

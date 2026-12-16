@@ -33,6 +33,7 @@ interface SyndicationTweet {
   mediaDetails?: Array<{ media_url_https: string; ext_alt_text?: string; type?: string }>;
   in_reply_to_status_id_str?: string;
   self_thread?: { id_str: string };
+  quoted_tweet?: { id_str: string };
 }
 
 interface OEmbed {
@@ -105,6 +106,8 @@ export class XManualAdapter implements SocialIngestionAdapter {
         impressions: 0, // not exposed publicly; refresh-after-72h can add it via TEE snapshot
       },
       repliesSample: [],
+      quotedPostId: t.quoted_tweet?.id_str,
+      replyToPostId: t.in_reply_to_status_id_str,
       mentionsRialo: RIALO_MENTION.test(t.text),
     });
   }
@@ -130,6 +133,8 @@ export class XManualAdapter implements SocialIngestionAdapter {
       isThread: false,
       engagement: { likes: 0, reposts: 0, replies: 0, impressions: 0 },
       repliesSample: [],
+      // oEmbed has no reply/quote metadata; a quote still shows the quoted link in the text.
+      quotedPostId: /(?:x|twitter)\.com\/\w{1,15}\/status\/(\d{5,25})/i.exec(para)?.[1],
       mentionsRialo: RIALO_MENTION.test(text),
     });
   }

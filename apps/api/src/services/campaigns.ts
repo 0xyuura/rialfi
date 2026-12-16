@@ -1,5 +1,5 @@
 import { keccak256, stringToHex, isAddress, getAddress } from "viem";
-import { SOCIAL_PLATFORMS, epochPoints, mindshareBps, type Hex } from "@rialfi/core";
+import { ENABLED_PLATFORMS, epochPoints, isEnabledPlatform, mindshareBps, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import { COUNTED } from "./epoch-close";
@@ -138,11 +138,11 @@ export async function createCampaign(ctx: Ctx, b: CampaignInput) {
     });
   }
   if (!/^[a-z0-9-]{3,80}$/.test(b.slug ?? "")) throw new ApiError(400, "INVALID_SLUG", "slug: 3 to 80 lowercase letters, digits or hyphens");
-  if (!b.title || b.title.length > 140) throw new ApiError(400, "INVALID_TITLE", "judul wajib (≤ 140 karakter)");
+  if (!b.title || b.title.length > 140) throw new ApiError(400, "INVALID_TITLE", "title is required (140 characters at most)");
   if (!b.knowledgeBase || b.knowledgeBase.length < 40) throw new ApiError(400, "KB_REQUIRED", "knowledge base is required: it is the AI judges' source of facts");
   if (!isAddress(b.partnerAddress ?? "", { strict: false })) throw new ApiError(400, "INVALID_ADDRESS", "partner address is not valid");
-  const platforms = b.allowedPlatforms ?? [...SOCIAL_PLATFORMS];
-  if (!platforms.length || platforms.some((p) => !(SOCIAL_PLATFORMS as readonly string[]).includes(p))) throw new ApiError(400, "INVALID_PLATFORM", "unknown platform");
+  const platforms = b.allowedPlatforms ?? [...ENABLED_PLATFORMS];
+  if (!platforms.length || platforms.some((p) => !isEnabledPlatform(p))) throw new ApiError(400, "INVALID_PLATFORM", "campaigns accept X posts only");
   const starts = new Date(b.startsAt);
   const ends = new Date(b.endsAt);
   if (!(ends > starts)) throw new ApiError(400, "INVALID_DATES", "end date must be after start date");

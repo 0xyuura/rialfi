@@ -19,6 +19,8 @@ import {
   type ModelEvaluation,
   type PanelResult,
 } from "@rialfi/core";
+import { recordFromSubmission } from "./engagements";
+import { refreshTiers } from "./tiers";
 import type { Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
 import type { Evaluator } from "../evaluators/index";
@@ -176,6 +178,11 @@ export async function processSubmission(ctx: Ctx, id: string) {
       }
     }
   });
+  if (sc.pass) {
+    // New points move the ranking first, so a quote/reply in this post is weighted by the engager's up-to-date tier.
+    await refreshTiers(ctx.db);
+    await recordFromSubmission(ctx, ctx.db, s as Parameters<typeof recordFromSubmission>[2]);
+  }
   return { id, pass: sc.pass, points: sc.points, escalated: escalationReasons.length > 0, settlement: split };
 }
 

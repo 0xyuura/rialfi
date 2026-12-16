@@ -31,17 +31,11 @@ interface Preflight {
   escrowAddress: Address | null;
 }
 
-const PLATFORMS = [
-  { id: "x_manual", host: /(^|\.)(x|twitter)\.com$/ },
-  { id: "bluesky", host: /(^|\.)bsky\.app$/ },
-  { id: "farcaster", host: /(^|\.)(warpcast\.com|farcaster\.xyz)$/ },
-  { id: "threads", host: /(^|\.)threads\.(net|com)$/ },
-] as const;
-
-function detect(url: string) {
+/** RialFi takes posts from X only. */
+function detect(url: string): "x_manual" | "other" | null {
   try {
     const h = new URL(url.trim()).hostname.toLowerCase();
-    return PLATFORMS.find((p) => p.host.test(h))?.id ?? null;
+    return /(^|\.)(x|twitter)\.com$/.test(h) ? "x_manual" : "other";
   } catch {
     return null;
   }
@@ -80,6 +74,7 @@ function SubmitWizard() {
   const [url, setUrl] = useState("");
   const [campaign, setCampaign] = useState(params.get("campaign") ?? "");
   const [demoText, setDemoText] = useState("");
+  const [demoQuotes, setDemoQuotes] = useState("");
   const [demoMedia, setDemoMedia] = useState("");
   const [pf, setPf] = useState<Preflight | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -87,16 +82,17 @@ function SubmitWizard() {
   const [result, setResult] = useState<{ id: string; status: string } | null>(null);
   const [detail, setDetail] = useState<SubmissionDetail | null>(null);
 
-  const platform = detect(url);
+  const detected = detect(url);
+  const platform = detected === "x_manual" ? detected : null;
   const demo = Boolean(w.config?.demoMode);
   const myHandle = w.me?.identities.find((i) => i.platform === platform)?.handle;
   const body = useMemo(
     () => ({
       url: url.trim(),
       campaignSlug: campaign || undefined,
-      demoContent: demo && demoText.trim() ? { text: demoText.trim(), mediaDescriptions: demoMedia.trim() ? [demoMedia.trim()] : [], likes: 12, reposts: 3, replies: 2, impressions: 900 } : undefined,
+      demoContent: demo && demoText.trim() ? { text: demoText.trim(), mediaDescriptions: demoMedia.trim() ? [demoMedia.trim()] : [], likes: 12, reposts: 3, replies: 2, impressions: 900, quotes: demoQuotes.trim() || undefined } : undefined,
     }),
-    [url, campaign, demo, demoText, demoMedia],
+    [url, campaign, demo, demoText, demoMedia, demoQuotes],
   );
 
   // Poll until the judges are done.
@@ -270,8 +266,10 @@ function SubmitWizard() {
                     </Link>
                   </span>
                 )
+              ) : detected === "other" ? (
+                <span className="text-amber">RialFi takes posts from X only. Paste a link like x.com/yourname/status/…</span>
               ) : (
-                "X, Bluesky or Farcaster. X posts are read from the link you paste: RialFi never uses the X API or asks you to log in to X."
+                "A post on X. It is read from the link you paste: RialFi never uses the X API or asks you to log in to X. Quoting another creator's scored post also counts as smart engagement for them."
               )
             }
           >
@@ -296,6 +294,7 @@ function SubmitWizard() {
               </div>
               <textarea value={demoText} onChange={(e) => setDemoText(e.target.value)} rows={5} placeholder="Post text. Remember to mention @RialoHQ." className={cx(fieldCls, "py-2.5 text-sm")} />
               <input value={demoMedia} onChange={(e) => setDemoMedia(e.target.value)} placeholder="Describe an attached image or diagram (optional)" className={cx(fieldCls, "h-10 text-sm")} />
+              <input value={demoQuotes} onChange={(e) => setDemoQuotes(e.target.value)} placeholder="Link of a scored X post this one quotes (optional)" className={cx(fieldCls, "h-10 text-sm")} />
             </div>
           )}
           {err && <Notice tone="red">{err}</Notice>}

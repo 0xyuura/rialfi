@@ -50,7 +50,64 @@ export interface RuntimeConfig {
   faucet: boolean;
   chain: (Record<string, string | number> & { chainId: number; rpcUrl: string | null }) | null;
   rlo: Record<string, string>;
-  tiers: Array<{ id: number; name: string; minScore: number | null; perks: string }>;
+  platforms: string[];
+  tiers: Array<{ id: number; name: string; topPct: number | null; perks: string }>;
+}
+
+export interface NextTier {
+  nextTier: number | null;
+  nextName: string | null;
+  /** Rank to reach for the next tier (null when the next step is getting a first post scored). */
+  targetRank: number | null;
+  /** Points of the creator holding that rank now; matching them shares the rank. */
+  pointsNeeded: number;
+}
+
+export interface RankEntry {
+  rank: number;
+  address: string;
+  displayName: string | null;
+  xHandle: string | null;
+  tier: number;
+  tierName: string;
+  totalPoints: number;
+  posts: number;
+  epochPoints: number;
+  smartEngagement: number;
+  mindshareBps: number;
+}
+
+export interface Ranking {
+  epochId: number;
+  ranked: number;
+  tiers: Array<{ id: number; name: string; topPct: number | null; perks: string; cutoffRank: number | null }>;
+  smartEngagement: { tierWeight: number[]; kindWeight: { quote: number; reply: number }; mindshareWeight: number };
+  entries: RankEntry[];
+  me: RankEntry | null;
+}
+
+export interface EngagementRow {
+  id: string;
+  kind: "quote" | "reply";
+  weight: number;
+  engager_tier: number;
+  engager_post_url: string;
+  excerpt: string;
+  source: "logged" | "submission";
+  created_at: string;
+  other_address: string;
+  other_name: string | null;
+  other_handle: string | null;
+}
+
+export interface MyEngagements {
+  epochId: number;
+  score: number;
+  mindshareBps: number;
+  loggedToday: number;
+  dailyCap: number;
+  given: EngagementRow[];
+  received: EngagementRow[];
 }
 
 export interface CheckinStatus {
@@ -75,10 +132,10 @@ export interface Me {
   tier: number;
   tierName: string;
   perks: string | null;
-  progress: { next: number | null; nextName: string | null; remaining: number; pct: number };
+  ranking: { rank: number; ranked: number; totalPoints: number; next: NextTier };
   pillars: { social: number; onchain: number; trust: number };
   latestEpoch: { epochId: number; mindshareBps: number; rank: number; points: number; finalized: boolean } | null;
-  currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number };
+  currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
   identities: Array<{ id: string; platform: string; handle: string; verified_at: string }>;
   checkin: CheckinStatus;
   rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string };

@@ -1,15 +1,17 @@
 /**
- * Epoch aggregation job (spec §3.3–3.5, AC-05): top-K points → mindshare → 3-pillar reputation → tier → Merkle leaves.
+ * Epoch aggregation job (spec §3.3–3.5, AC-05): top-K points + smart engagement → mindshare → 3-pillar reputation,
+ * all-time points ranking → tier → Merkle leaves.
  */
 import type { Hex } from "./types";
 import {
+  blendedMindshareBps,
   chainScore,
+  competitionRanks,
   epochPoints,
-  mindshareBps,
   percentile,
+  rankTier,
   reputationTotal,
   socialScore,
-  tierFor,
   trustScore,
   type ChainActivity,
   type TrustInputs,
@@ -20,6 +22,10 @@ export interface EpochCreatorInput {
   address: Hex;
   verified: boolean;
   submissionPoints: number[]; // final_points of valid (scored) submissions this epoch
+  /** All-time points (every valid submission so far): the ranking that sets the tier. */
+  totalPoints: number;
+  /** Smart engagement score received this epoch (see smartEngagementScore). */
+  smartEngagement?: number;
   prevRepSocial: number;
   chain: ChainActivity;
   trust: TrustInputs;
@@ -36,6 +42,8 @@ export interface EpochCreatorResult {
   repOnchain: number;
   repTrust: number;
   repTotal: number;
+  smartEngagement: number;
+  totalPoints: number;
   tier: number;
   rank: number;
   leaf: LeafData;
@@ -54,7 +62,11 @@ export function aggregateEpoch(epochId: number, inputs: readonly EpochCreatorInp
   const pts = inputs.map((c) => epochPoints(c.submissionPoints));
   const active = pts.filter((p) => p > 0);
   const pRef95 = percentile(active, 95);
-  const ms = mindshareBps(pts, alpha);
+  const ms = blendedMindshareBps(pts, inputs.map((c) => c.smartEngagement ?? 0), alpha);
+  // Tier = position in the all-time points ranking among verified creators.
+  const rankable = inputs.map((c) => (c.verified ? c.totalPoints : 0));
+  const ranks = competitionRanks(rankable);
+  const ranked = rankable.filter((p) => p > 0).length;
 
   const partial = inputs.map((c, i) => {
     const P = pts[i]!;
@@ -62,17 +74,14 @@ export function aggregateEpoch(epochId: number, inputs: readonly EpochCreatorInp
     const repOnchain = Math.round(chainScore(c.chain));
     const repTrust = Math.round(trustScore(c.trust));
     const repTotal = reputationTotal(repSocial, repOnchain, repTrust);
-    return { c, P, repSocial, repOnchain, repTrust, repTotal, ms: ms[i]! };
+    return { c, P, repSocial, repOnchain, repTrust, repTotal, ms: ms[i]!, tier: rankTier(ranks[i]!, ranked) };
   });
 
-  // percentile rank among verified creators (share strictly below)
-  const verifiedScores = partial.filter((p) => p.c.verified).map((p) => p.repTotal);
-  const order = [...partial].sort((a, b) => b.repTotal - a.repTotal || b.ms - a.ms || a.c.address.localeCompare(b.c.address));
+  // Epoch rank: mindshare first (points and smart engagement this epoch), then reputation.
+  const order = [...partial].sort((a, b) => b.ms - a.ms || b.repTotal - a.repTotal || a.c.address.localeCompare(b.c.address));
 
   const creators: EpochCreatorResult[] = order.map((p, idx) => {
-    const below = verifiedScores.filter((s) => s < p.repTotal).length;
-    const pr = verifiedScores.length > 1 ? (below / verifiedScores.length) * 100 : undefined;
-    const tier = tierFor(p.repTotal, { verified: p.c.verified, percentileRank: pr });
+    const tier = p.tier;
     const leaf: LeafData = {
       epochId,
       creator: p.c.address,
@@ -94,6 +103,8 @@ export function aggregateEpoch(epochId: number, inputs: readonly EpochCreatorInp
       repOnchain: p.repOnchain,
       repTrust: p.repTrust,
       repTotal: p.repTotal,
+      smartEngagement: p.c.smartEngagement ?? 0,
+      totalPoints: p.c.totalPoints,
       tier,
       rank: idx + 1,
       leaf,

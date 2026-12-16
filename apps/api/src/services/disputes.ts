@@ -8,6 +8,7 @@ import { ApiError, type Ctx } from "../context";
 import { many, one, tx } from "../db";
 import type { Session } from "./auth";
 import { computeAndStoreEpoch } from "./epoch-close";
+import { refreshTiers } from "./tiers";
 import { runPanel, scoreFromPanel } from "./worker";
 
 export const REASON_CODES = { MISSCORED_AI: 1, PLAGIARISM: 2, BOT_ENGAGEMENT: 3, FACTUAL_ERROR: 4 } as const;
@@ -143,6 +144,7 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
       }
     });
 
+    if (upheld) await refreshTiers(ctx.db);
     // Amend the epoch root if it was already proposed and the scores changed.
     let amendedRoot: Hex | null = null;
     let amendedCid = "";

@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import type { Address, Hex } from "viem";
-import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, TIERS } from "@rialfi/core/client";
-import { api, type SubmissionDetail } from "@/lib/api";
+import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
+import { api, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
-import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
+import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
 import { ScoreExplainer } from "@/components/explainer";
 import { ConnectModal } from "@/components/shell";
+import { nextTierSentence } from "@/components/tier";
 import { Badge, Button, Card, Empty, Modal, Notice, PanelHead, ProgressBar, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
 
 interface MySubmission {
@@ -85,30 +86,26 @@ function PassportCard() {
         </div>
         <div className="mt-6 flex items-end justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-[#9ba5b0]">Tier {me.tier}</div>
+            <div className="text-xs text-[#9ba5b0]">{me.ranking.rank > 0 ? `Rank #${num(me.ranking.rank)} of ${num(me.ranking.ranked)}` : "Not ranked yet"}</div>
             <div className="truncate font-display text-[2rem] font-bold leading-tight">{me.tierName}</div>
           </div>
           <div className="shrink-0 text-right">
-            <div className="num text-[2rem] leading-tight">{num(me.repScore)}</div>
-            <div className="text-xs text-[#9ba5b0]">of 1,000</div>
+            <div className="num text-[2rem] leading-tight">{num(me.ranking.totalPoints, 1)}</div>
+            <div className="text-xs text-[#9ba5b0]">total points</div>
           </div>
         </div>
         <ol className="mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
-            <li key={t.id} title={`${t.name}${Number.isFinite(t.minScore) ? `: ${t.minScore}+` : ""}`}>
-              <div className={cx("h-1 rounded-full", t.id <= me.tier && me.tier > 0 ? "bg-[#46cdc2]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
+            <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
+              <div className={cx("h-1 rounded-full", t.id > 0 && t.id <= me.tier ? "bg-[#46cdc2]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
               <div className={cx("mt-1.5 truncate text-[10px]", t.id === me.tier ? "text-[#edf0f3]" : "text-[#6f7883]")}>{t.name}</div>
             </li>
           ))}
         </ol>
-        {me.progress.nextName && (
-          <p className="mt-4 text-xs text-[#9ba5b0]">
-            <span className="font-semibold tabular-nums text-[#edf0f3]">{num(me.progress.remaining)}</span> points to {me.progress.nextName}
-          </p>
-        )}
+        <p className="mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
       </div>
       <div className="space-y-4 p-6">
-        <div className="text-sm font-semibold">How the score is made</div>
+        <div className="text-sm font-semibold">Reputation score <span className="num ml-1 font-normal text-muted">{num(me.repScore)} of 1,000</span></div>
         {pillars.map(([label, value, wgt, hint]) => (
           <div key={label}>
             <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
@@ -139,7 +136,7 @@ function PassportCard() {
 
 function LinkAccount({ onLinked }: { onLinked: () => void }) {
   const w = useWallet();
-  const [platform, setPlatform] = useState<"x_manual" | "bluesky" | "farcaster">("x_manual");
+  const platform = "x_manual";
   const [ch, setCh] = useState<{ challengeCode: string; howTo: string; expiresAt: string } | null>(null);
   const [handle, setHandle] = useState("");
   const [proofUrl, setProofUrl] = useState("");
@@ -178,23 +175,6 @@ function LinkAccount({ onLinked }: { onLinked: () => void }) {
 
   return (
     <div className="space-y-4">
-      <div role="radiogroup" aria-label="Platform" className="flex flex-wrap gap-1.5">
-        {(["x_manual", "bluesky", "farcaster"] as const).map((p) => (
-          <button
-            key={p}
-            role="radio"
-            aria-checked={platform === p}
-            onClick={() => {
-              setPlatform(p);
-              setCh(null);
-            }}
-            className={cx("h-8 rounded-[var(--radius-control)] border px-3 text-[13px] font-semibold", platform === p ? "border-cobalt text-cobalt" : "border-line text-muted hover:text-ink")}
-          >
-            {PLATFORM_NAME[p]}
-          </button>
-        ))}
-        <span className="flex h-8 items-center px-2 text-[13px] text-faint">Threads later</span>
-      </div>
       {!ch ? (
         <Button onClick={start} loading={busy} size="sm">
           Get a verification code
@@ -206,8 +186,8 @@ function LinkAccount({ onLinked }: { onLinked: () => void }) {
             <div className="num mt-1 select-all text-xl tracking-wide">{ch.challengeCode}</div>
             <p className="mt-2 text-sm text-muted">{ch.howTo}</p>
           </div>
-          <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={platform === "bluesky" ? "yourname.bsky.social" : platform === "farcaster" ? "Farcaster username" : "X username, without @"} className={cx(fieldCls, "h-10 text-sm")} />
-          {platform === "x_manual" && <input value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} placeholder="Link to the X post with the code" className={cx(fieldCls, "h-10 text-sm")} />}
+          <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="X username, without @" className={cx(fieldCls, "h-10 text-sm")} />
+          <input value={proofUrl} onChange={(e) => setProofUrl(e.target.value)} placeholder="Link to the X post with the code" className={cx(fieldCls, "h-10 text-sm")} />
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => verify(false)} loading={busy} disabled={!handle.trim()} size="sm">
               Verify
@@ -231,7 +211,7 @@ function Accounts() {
   return (
     <Card>
       <PanelHead title="Linked accounts" id="accounts">
-        Posts are only scored from accounts you have proved are yours.
+        RialFi scores posts from X only, and only from an account you have proved is yours.
       </PanelHead>
       {ids.length > 0 && (
         <ul className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
@@ -246,9 +226,135 @@ function Accounts() {
         </ul>
       )}
       <div className="mt-5">
-        <div className="mb-3 text-sm font-semibold">{ids.length ? "Link another account" : "Link an account"}</div>
+        <div className="mb-3 text-sm font-semibold">{ids.length ? "Link another X account" : "Link your X account"}</div>
         <LinkAccount onLinked={() => void w.refreshMe()} />
       </div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------ smart engagement */
+
+function EngagementList({ rows, dir }: { rows: EngagementRow[]; dir: "given" | "received" }) {
+  if (!rows.length) return <p className="py-3 text-[13px] text-muted">{dir === "given" ? "Nothing logged this epoch." : "No ranked creator has replied to or quoted you this epoch."}</p>;
+  return (
+    <ul className="divide-y divide-line">
+      {rows.slice(0, 6).map((r) => (
+        <li key={r.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+          <div className="min-w-0">
+            <div className="truncate">
+              <span className="text-muted">{r.kind === "quote" ? (dir === "given" ? "You quoted" : "Quoted by") : dir === "given" ? "You replied to" : "Reply from"}</span>{" "}
+              <b>{r.other_handle ? `@${r.other_handle}` : (r.other_name ?? shortAddr(r.other_address))}</b>
+            </div>
+            <a href={r.engager_post_url} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[13px] text-muted hover:text-ink">
+              {clip(r.excerpt, 90)}
+            </a>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="num">+{num(r.weight, 2)}</div>
+            <div className="text-[11px] text-faint">{tierName(r.engager_tier)}</div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SmartEngagement() {
+  const w = useWallet();
+  const data = useApi<MyEngagements>("/v1/engagements/me");
+  const [url, setUrl] = useState("");
+  const [demoText, setDemoText] = useState("");
+  const [demoTarget, setDemoTarget] = useState("");
+  const [demoKind, setDemoKind] = useState<"quotes" | "replyTo">("quotes");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "teal" | "red"; text: string } | null>(null);
+  const linked = w.me!.identities.some((i) => i.platform === "x_manual");
+  const demo = !!w.config?.demoMode;
+  const d = data.data;
+
+  const send = async () => {
+    setMsg(null);
+    setBusy(true);
+    try {
+      const demoContent = demo && demoText.trim() ? { text: demoText.trim(), [demoKind]: demoTarget.trim() || undefined } : undefined;
+      const r = await api<{ kind: string; weight: number; engagerTierName: string }>("/v1/engagements", { body: { url: url.trim(), demoContent } });
+      setMsg({ tone: "teal", text: `Counted: a ${r.kind} worth ${num(r.weight, 2)} to the creator you engaged with.` });
+      setUrl("");
+      setDemoText("");
+      setDemoTarget("");
+      await data.reload();
+    } catch (e) {
+      setMsg({ tone: "red", text: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <PanelHead title="Smart engagement" id="engagement">
+        When a ranked creator replies to or quotes your scored post on X, it counts toward your mindshare. Higher tiers weigh more.
+      </PanelHead>
+      <dl className="mt-5 grid grid-cols-3 gap-4 border-y border-line py-4">
+        <div>
+          <dt className="text-xs text-muted">Received this epoch</dt>
+          <dd className="num mt-1 text-xl">{d ? num(d.score, 2) : "…"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Live mindshare</dt>
+          <dd className="num mt-1 text-xl">{d ? pct(d.mindshareBps) : "…"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Logged today</dt>
+          <dd className="num mt-1 text-xl">{d ? `${d.loggedToday}/${d.dailyCap}` : "…"}</dd>
+        </div>
+      </dl>
+
+      <div className="mt-5 space-y-3">
+        <div className="text-sm font-semibold">Log a reply or quote you made</div>
+        {!linked ? (
+          <p className="text-[13px] text-muted">Link your X account above first.</p>
+        ) : (
+          <>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://x.com/you/status/…" className={cx(fieldCls, "h-10 text-sm")} aria-label="Link to your reply or quote on X" />
+            {demo && (
+              <div className="space-y-2 rounded-[var(--radius-control)] bg-sunken p-3">
+                <div className="text-xs text-muted">Demo mode: describe the post instead of fetching it from X.</div>
+                <textarea value={demoText} onChange={(e) => setDemoText(e.target.value)} rows={2} placeholder="What your reply or quote says" className={cx(fieldCls, "py-2 text-sm")} />
+                <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-2">
+                  <select value={demoKind} onChange={(e) => setDemoKind(e.target.value as "quotes" | "replyTo")} className={cx(fieldCls, "h-10 text-sm")} aria-label="Kind">
+                    <option value="quotes">Quotes</option>
+                    <option value="replyTo">Replies to</option>
+                  </select>
+                  <input value={demoTarget} onChange={(e) => setDemoTarget(e.target.value)} placeholder="Link of the scored post" className={cx(fieldCls, "h-10 text-sm")} aria-label="Link of the scored post" />
+                </div>
+              </div>
+            )}
+            <Button onClick={send} loading={busy} disabled={!url.trim()} size="sm" variant="secondary">
+              Log it
+            </Button>
+          </>
+        )}
+        {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+        <p className="text-xs text-muted">
+          Quotes count {num(SMART_ENGAGEMENT.kindWeight.quote, 1)}, replies {num(SMART_ENGAGEMENT.kindWeight.reply, 1)}, times the tier weight of whoever engaged. The same pair counts {SMART_ENGAGEMENT.perPairCap} times per epoch, each half the last.
+          Replies under {SMART_ENGAGEMENT.minChars} characters, likes and reposts do not count.
+        </p>
+      </div>
+
+      {d && (
+        <div className="mt-5 grid gap-5 border-t border-line pt-4 sm:grid-cols-2">
+          <div>
+            <div className="text-xs font-semibold text-muted">Received</div>
+            <EngagementList rows={d.received} dir="received" />
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-muted">Given</div>
+            <EngagementList rows={d.given} dir="given" />
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
@@ -284,7 +390,12 @@ function GateRow({ g }: { g: Gate }) {
       <div className="min-w-0">
         <div className="font-semibold">{g.name}</div>
         <div className="mt-0.5 text-[13px] text-muted">
-          {tierName(g.min_tier)} tier, reputation <span className="tabular-nums">{g.min_rep_score}</span>
+          {tierName(g.min_tier)} tier or higher
+          {g.min_rep_score > 0 && (
+            <>
+              , reputation <span className="tabular-nums">{g.min_rep_score}</span>
+            </>
+          )}
           {left !== null && (
             <>
               , <span className="tabular-nums">{left}</span> of <span className="tabular-nums">{g.max_claims}</span> spots left
@@ -555,6 +666,7 @@ export default function Passport() {
         <div className="min-w-0 space-y-6">
           <PassportCard />
           <Accounts />
+          <SmartEngagement />
           <RloPanel />
         </div>
         <div className="min-w-0 space-y-6">
