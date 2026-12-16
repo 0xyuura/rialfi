@@ -108,6 +108,7 @@ pnpm --filter @rialfi/api epoch:close -- --finalize
 | `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override model ids (Claude: `claude-sonnet-5-5` panel, `claude-opus-5-5` escalation) |
 | `FARCASTER_HUB_URL`, `DEFAULT_KB` | adapter hub, default knowledge base |
 | `WORKER_INTERVAL_MS`, `DISABLE_WORKER=1` | worker loop |
+| `WALLETCONNECT_PROJECT_ID` | Reown project id; shows the WalletConnect (QR) option. Public value, add the site domain to its allowlist on Reown |
 | **Dev-only flags** | `DEMO_MODE` (paste post text instead of fetching), `ALLOW_HEURISTIC_PANEL` (offline deterministic judges), `ALLOW_SIMULATED_RLO`, `DEV_FAUCET` |
 
 The web app reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`). The UI shows a banner whenever a dev flag is on.

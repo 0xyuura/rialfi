@@ -47,6 +47,8 @@ export interface Config {
   corsOrigin: string;
   /** Allows `demoContent` snapshots instead of live platform fetches (local demos / offline dev). */
   demoMode: boolean;
+  /** Public WalletConnect (Reown) project id; it ships to browsers, so it is not a secret. */
+  walletConnectProjectId: string | null;
   /** Without a chain, record $RLO deposits as simulated ledger entries (dev only). */
   allowSimulatedRlo: boolean;
   /** Use the deterministic heuristic panel when provider keys are missing (dev only). */
@@ -82,6 +84,7 @@ export function loadConfig(env = process.env): Config {
     adminToken: env.ADMIN_TOKEN ?? "dev-admin",
     corsOrigin: env.CORS_ORIGIN ?? "http://localhost:3000",
     demoMode: bool(env.DEMO_MODE, false),
+    walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null,
     allowSimulatedRlo: bool(env.ALLOW_SIMULATED_RLO, false),
     allowHeuristicPanel: bool(env.ALLOW_HEURISTIC_PANEL, false),
     epochGenesis: new Date(env.EPOCH_GENESIS ?? "2026-12-01T00:00:00Z"),

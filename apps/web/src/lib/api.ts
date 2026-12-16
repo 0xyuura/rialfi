@@ -44,6 +44,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 
 export interface RuntimeConfig {
   demoMode: boolean;
+  walletConnectProjectId: string | null;
   rloMode: "onchain" | "simulated" | "unavailable";
   panelMode: "live" | "heuristic";
   panelModels: Array<{ provider: string; modelId: string }>;

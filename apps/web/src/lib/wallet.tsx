@@ -6,7 +6,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { RloTokenAbi } from "@rialfi/core/client";
 import { api, setToken, setUnauthorizedHandler, type Me, type RuntimeConfig } from "./api";
 
-type Kind = "injected" | "burner";
+type Kind = "injected" | "burner" | "walletconnect";
 interface Session {
   address: Address;
   kind: Kind;
@@ -34,6 +34,25 @@ export interface BrowserWallet {
   provider: EthProvider;
 }
 const LEGACY_RDNS = "window.ethereum";
+
+type WcProvider = EthProvider & { session?: unknown; connect(): Promise<void>; disconnect(): Promise<void> };
+let wcPromise: Promise<WcProvider> | null = null;
+/** WalletConnect is loaded on first use only: the QR modal is large and most visitors never need it. */
+function walletConnectProvider(projectId: string, chainId: number | null): Promise<WcProvider> {
+  wcPromise ??= import("@walletconnect/ethereum-provider").then(async ({ EthereumProvider }) => {
+    const p = await EthereumProvider.init({
+      projectId,
+      showQrModal: true,
+      optionalChains: chainId && chainId !== 1 ? [1, chainId] : [1],
+      metadata: { name: "RialFi", description: "Reputation for Rialo creators on X", url: window.location.origin, icons: [] },
+    });
+    return p as unknown as WcProvider;
+  });
+  wcPromise.catch(() => {
+    wcPromise = null;
+  });
+  return wcPromise;
+}
 
 /** Collects EIP-6963 announcements; falls back to window.ethereum when no wallet announces itself. */
 function useBrowserWallets(): BrowserWallet[] {
@@ -80,6 +99,8 @@ interface WalletCtx {
   hasInjected: boolean;
   browserWallets: BrowserWallet[];
   refreshMe(): Promise<void>;
+  /** WalletConnect (QR / mobile wallets) is offered only when the server has a project id. */
+  walletConnect: boolean;
   /** For "injected", pass the rdns of the wallet chosen from browserWallets. */
   connect(kind: Kind, rdns?: string): Promise<void>;
   disconnect(): void;
@@ -175,13 +196,23 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const walletClient = useCallback(
-    async (kind: Kind, needChain: boolean, rdns?: string) => {
+    async (kind: Kind, needChain: boolean, rdns?: string, connecting = false) => {
       if (kind === "burner") {
         const account = privateKeyToAccount(burnerKey());
         // Pass the LocalAccount object (not its address) so viem signs locally instead of calling eth_sign on the RPC.
         return { client: createWalletClient({ account, chain: chain ?? undefined, transport: http(chain?.rpcUrls.default.http[0] ?? "http://127.0.0.1:8545") }), account, address: account.address };
       }
-      const client = createWalletClient({ chain: chain ?? undefined, transport: custom(providerFor(rdns)) });
+      let provider: EthProvider;
+      if (kind === "walletconnect") {
+        if (!config?.walletConnectProjectId) throw new Error("WalletConnect is not set up on this server.");
+        const wc = await walletConnectProvider(config.walletConnectProjectId, chain?.id ?? null);
+        if (!wc.session) {
+          if (!connecting) throw new Error("The WalletConnect session ended. Connect your wallet again.");
+          await wc.connect();
+        }
+        provider = wc;
+      } else provider = providerFor(rdns);
+      const client = createWalletClient({ chain: chain ?? undefined, transport: custom(provider) });
       const [account] = await client.requestAddresses();
       if (!account) throw new Error("No account selected in the wallet.");
       if (needChain && chain) {
@@ -193,12 +224,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       return { client, account, address: account };
     },
-    [chain, providerFor],
+    [chain, providerFor, config],
   );
 
   const connect = useCallback(
     async (kind: Kind, rdns?: string) => {
-      const { client, account, address } = await walletClient(kind, false, rdns);
+      const { client, account, address } = await walletClient(kind, false, rdns, true);
       const nonce = await api<{ nonce: string; message: string }>("/v1/auth/nonce", { body: { address }, auth: false });
       const signature = await client.signMessage({ account, message: nonce.message });
       const res = await api<{ accessToken: string }>("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature }, auth: false });
@@ -207,7 +238,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     [walletClient, saveSession],
   );
 
-  const disconnect = useCallback(() => saveSession(null), [saveSession]);
+  const disconnect = useCallback(() => {
+    if (session?.kind === "walletconnect" && wcPromise) void wcPromise.then((p) => p.disconnect()).catch(() => undefined);
+    saveSession(null);
+  }, [session, saveSession]);
 
   const signMessage = useCallback(
     async (message: string) => {
@@ -217,6 +251,26 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     },
     [session, walletClient],
   );
+
+  // A WalletConnect session ended from the phone, or switched to another account, signs out here too.
+  useEffect(() => {
+    if (session?.kind !== "walletconnect" || !config?.walletConnectProjectId) return;
+    let p: WcProvider | null = null;
+    const onAccounts = (...args: unknown[]) => {
+      const accts = (args[0] as string[] | undefined) ?? [];
+      if (!accts.length || accts[0]!.toLowerCase() !== session.address.toLowerCase()) saveSession(null);
+    };
+    const onDisconnect = () => saveSession(null);
+    void walletConnectProvider(config.walletConnectProjectId, chain?.id ?? null).then((wc) => {
+      p = wc;
+      wc.on?.("accountsChanged", onAccounts);
+      wc.on?.("disconnect", onDisconnect);
+    }).catch(() => undefined);
+    return () => {
+      p?.removeListener?.("accountsChanged", onAccounts);
+      p?.removeListener?.("disconnect", onDisconnect);
+    };
+  }, [session, config, chain, saveSession]);
 
   // Switching account inside the wallet must not keep acting as the old address: sign out instead.
   useEffect(() => {
@@ -288,7 +342,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     configError,
     address: session?.address ?? null,
     kind: session?.kind ?? null,
-    walletName: session?.kind === "injected" ? (browserWallets.find((b) => b.rdns === session.rdns)?.name ?? "Browser wallet") : null,
+    walletConnect: Boolean(config?.walletConnectProjectId),
+    walletName: session?.kind === "walletconnect" ? "WalletConnect" : session?.kind === "injected" ? (browserWallets.find((b) => b.rdns === session.rdns)?.name ?? "Browser wallet") : null,
     ready,
     me,
     hasInjected,

@@ -71,6 +71,7 @@ export function createApp(ctx: Ctx) {
   app.get("/v1/config", (c) =>
     c.json({
       demoMode: ctx.cfg.demoMode,
+      walletConnectProjectId: ctx.cfg.walletConnectProjectId,
       rloMode: ctx.chain.enabled ? "onchain" : ctx.cfg.allowSimulatedRlo ? "simulated" : "unavailable",
       panelMode: ctx.panel.mode,
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),

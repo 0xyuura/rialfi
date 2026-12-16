@@ -15,6 +15,7 @@
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@rialfi/api": "workspace:*",
     "@rialfi/core": "workspace:*",
+    "@walletconnect/ethereum-provider": "2.26.2",
     "next": "^16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

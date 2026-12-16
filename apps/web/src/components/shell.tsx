@@ -82,7 +82,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   const w = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const go = async (kind: "injected" | "burner", rdns?: string) => {
+  const go = async (kind: "injected" | "burner" | "walletconnect", rdns?: string) => {
     setBusy(rdns ?? kind);
     setErr(null);
     try {
@@ -90,7 +90,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
       onClose();
     } catch (e) {
       const m = (e as Error).message.split("\n")[0] ?? "Could not connect";
-      setErr(/reject|denied|cancel/i.test(m) ? "The request was cancelled in the wallet." : m);
+      setErr(/reject|denied|cancel|reset|closed/i.test(m) ? "The request was cancelled in the wallet." : m);
     } finally {
       setBusy(null);
     }
@@ -118,9 +118,23 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
             </span>
           </button>
         ))}
+        {w.walletConnect && (
+          <button onClick={() => go("walletconnect")} disabled={!!busy} className={option}>
+            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken" aria-hidden>
+              <svg viewBox="0 0 24 24" className="size-5 text-cobalt" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2M18 14h2M14 18h6M14 14v6" /></svg>
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold">
+                WalletConnect
+                {busy === "walletconnect" && connecting}
+              </span>
+              <span className="block text-[13px] text-muted">Scan a QR code with a wallet app on your phone.</span>
+            </span>
+          </button>
+        )}
         {!w.browserWallets.length && (
           <div className="rounded-[var(--radius-control)] bg-sunken p-3.5 text-[13px] text-muted">
-            No EVM wallet extension found. Install MetaMask, Rabby or Coinbase Wallet, or open this page in your wallet app&apos;s browser on mobile.
+            No EVM wallet extension found in this browser. {w.walletConnect ? "Use WalletConnect with a wallet app, or install" : "Install"} MetaMask, Rabby or Coinbase Wallet{w.walletConnect ? "." : ", or open this page in your wallet app's browser on mobile."}
           </div>
         )}
         <button onClick={() => go("burner")} disabled={!!busy} className={option}>
