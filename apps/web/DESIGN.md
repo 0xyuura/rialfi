@@ -31,9 +31,7 @@ the only effects allowed. Each one carries real data or answers a pointer, never
   Amber and red only for warning and failure states. One accent pairing for light effects: cobalt and teal.
 - Plus Jakarta Sans for headings (tight tracking, large display sizes on landing), Inter for body,
   JetBrains Mono only for figures, scores, amounts and addresses.
-- Hero light (reactbits Aurora, magicui hero): one soft cobalt and teal radial light behind the landing
-  hero only, drifting slowly; stopped under reduced motion. A dot grid behind it, faded by a radial mask
-  (magicui Dot Pattern).
+- A dot grid behind the opening, faded by a radial mask (magicui Dot Pattern).
 - Announcement pill above the hero headline (reactbits, magicui), carrying the live epoch and the time
   left, read from `/v1/epochs/current`.
 - Pill-shaped buttons (reactbits, mobbin): primary filled, secondary on a sunken fill, with an arrow
@@ -56,10 +54,28 @@ the only effects allowed. Each one carries real data or answers a pointer, never
   per signed-in screen.
 - Five navigation items: Home, Campaigns, Submit, Ranking, Passport.
 
+## Revision 3 (December 2026): the opening
+
+The owner asked for a landing like RialTycoon's (DAAPS IMORI session), and stronger. The landing for
+visitors now opens with a pinned, scroll-scrubbed section in four chapters around one 3D object, the
+Reputation Passport, the one thing the product mints. Allowed for that opening only:
+
+- Pinned scroll chapters driven by GSAP ScrollTrigger (scrub, snap per chapter), on a deep ink ground in
+  both themes. Under reduced motion the chapters stack with no pin and the Passport holds still.
+- A procedural three.js Passport (no downloaded model) that comes apart into its layers in chapter 2:
+  four gates, three judges, three quality bars, five tier columns. Pointer parallax, a slow sway, gate
+  lights that pulse while it is on screen; rendering stops off screen. A flat card stands in without WebGL.
+- Numbered markers on those layers, matched to a four-column list of the real rules underneath.
+- A preloader whose percentage is real progress (fonts, the 3D code, the first frame).
+- HUD: a progress line, "Skip intro", a chapter counter (`01 / 04`) and dot navigation.
+- One huge background figure that is real: rank #1's all-time points, named in the caption under the
+  headline (the current epoch number before anyone is ranked).
+- The development notice is no longer shown in the header; only an unreachable server is reported there.
+
 ## Not allowed
 
 Gradient text, gradient-filled cards, glass panels anywhere but the header and the mobile dock,
-perpetual animation other than the hero light and the border beam, decorative status dots, numbered
+perpetual animation other than the border beam and the opening's Passport, decorative status dots, numbered
 eyebrows, uppercase letter-spaced eyebrows above every heading, middle-dot runs used as layout,
 invented figures, fake results drawn in divs. Every number shown comes from the API or the scoring code.
 

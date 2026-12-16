@@ -232,27 +232,13 @@ function WalletButton() {
   );
 }
 
-/** Shown only when the server runs with a development flag, so nobody mistakes test scores for real ones. */
-function DevBanner() {
+/** Shown only when the web app cannot reach the API, so a blank page is never left unexplained. */
+function ServerError() {
   const w = useWallet();
-  if (w.configError)
-    return (
-      <div className="bg-red-soft text-red">
-        <div className="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">Cannot reach the RialFi server: {w.configError}</div>
-      </div>
-    );
-  if (!w.config) return null;
-  const parts: string[] = [];
-  if (w.config.panelMode === "heuristic") parts.push("the AI judges are offline test heuristics");
-  if (w.config.rloMode === "simulated") parts.push("$RLO is simulated in a ledger");
-  if (w.config.demoMode) parts.push("post text is typed in by hand");
-  if (!parts.length) return null;
-  const sentence = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  if (!w.configError) return null;
   return (
-    <div className="border-b border-amber/20 bg-amber-soft">
-      <div className="mx-auto max-w-6xl px-4 py-1.5 text-xs text-amber sm:px-6">
-        <b className="font-semibold">Development build:</b> {sentence}. Scores here are not real.
-      </div>
+    <div className="bg-red-soft text-red">
+      <div className="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">Cannot reach the RialFi server: {w.configError}</div>
     </div>
   );
 }
@@ -275,7 +261,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip pb-24 md:pb-0">
-      <DevBanner />
+      <ServerError />
       <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/75 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2 font-display text-[19px] font-bold tracking-tight">

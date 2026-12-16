@@ -13,6 +13,7 @@ import { CheckInCard } from "@/components/checkin";
 import { TierProgress } from "@/components/tier";
 import { ConnectModal } from "@/components/shell";
 import { ConnectXModal } from "@/components/connect-x";
+import { Opening, type EpochNow } from "@/components/opening/opening";
 import { Arrow, Button, ButtonLink, Card, Metric, PanelHead, Skeleton, TextLink, cx } from "@/components/ui";
 
 const BPS = 10_000n;
@@ -23,25 +24,7 @@ const W = SCORING.qualWeights;
 
 /* ------------------------------------------------------------------ visitor */
 
-interface EpochNow {
-  epochId: number;
-  endsAt: string;
-  totalSubmissions: number;
-  activeCreators: number;
-}
-
 const who = (e: RankEntry) => e.displayName ?? (e.xHandle ? `@${e.xHandle}` : shortAddr(e.address));
-
-/** The live epoch, read from the API, in the pill above the headline. */
-function EpochPill({ epoch }: { epoch: EpochNow | null }) {
-  return (
-    <Link href="/ranking" className="group inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 py-1 pl-1 pr-3 text-[13px] shadow-[var(--shadow-panel)] backdrop-blur transition-colors hover:border-line-strong">
-      <span className="rounded-full bg-cobalt px-2 py-0.5 text-xs font-semibold text-cobalt-ink">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
-      <span className="text-muted">{epoch ? <>Open, {timeLeft(epoch.endsAt)}</> : "Loading"}</span>
-      <Arrow />
-    </Link>
-  );
-}
 
 function Stat({ label, value }: { label: string; value: number | null }) {
   return (
@@ -257,39 +240,10 @@ function Landing({ campaigns }: { campaigns: C[] | null }) {
   const ranking = useApi<Ranking>("/v1/ranking?limit=5").data;
   return (
     <div className="space-y-24 sm:space-y-28">
-      <section className="relative">
-        <div aria-hidden className="pointer-events-none absolute -top-24 bottom-0 left-1/2 w-screen -translate-x-1/2 overflow-hidden">
-          <div className="fx-aurora" />
-          <div className="fx-dots absolute inset-0" />
-        </div>
-        <div className="relative mx-auto max-w-3xl pt-6 text-center sm:pt-10">
-          <div className="fx-rise">
-            <EpochPill epoch={epoch} />
-          </div>
-          <h1 className="fx-rise mt-7 text-[2.75rem] leading-[1.02] tracking-[-0.04em] sm:text-6xl lg:text-7xl" style={{ "--d": "60ms" } as CSSProperties}>
-            Get your posts about Rialo scored, with the reasons.
-          </h1>
-          <p className="fx-rise mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted" style={{ "--d": "120ms" } as CSSProperties}>
-            Paste a link to your post on X. Three AI judges score it and tell you why. Passing posts earn points, your points set your rank and tier, and Rialo partners open access by tier.
-          </p>
-          <div className="fx-rise mt-9 flex flex-wrap items-center justify-center gap-3" style={{ "--d": "180ms" } as CSSProperties}>
-            <Button size="lg" arrow onClick={() => setOpen(true)}>
-              Connect wallet
-            </Button>
-            <ButtonLink href="/campaigns" size="lg" variant="secondary">
-              See open campaigns
-            </ButtonLink>
-          </div>
-          <ol className="fx-rise mx-auto mt-8 flex max-w-2xl flex-wrap justify-center gap-x-6 gap-y-2 text-[13px] text-muted" style={{ "--d": "240ms" } as CSSProperties}>
-            {["Connect an EVM wallet, one signature", "Connect X with a posted code", "Your first post is free"].map((s, i) => (
-              <li key={s} className="flex items-center gap-2">
-                <span className="num grid size-5 place-items-center rounded-full bg-sunken text-[11px] text-ink">{i + 1}</span>
-                {s}
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className="fx-rise relative mt-14" style={{ "--d": "320ms" } as CSSProperties}>
+      <Opening epoch={epoch} ranking={ranking} onConnect={() => setOpen(true)} />
+
+      <section id="after-intro" className="relative scroll-mt-24">
+        <div className="relative">
           <div className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-panel)] border border-line bg-line shadow-[var(--shadow-panel)] sm:grid-cols-4 [&>*]:bg-surface">
             <Stat label="Posts this epoch" value={epoch ? epoch.totalSubmissions : null} />
             <Stat label="Creators this epoch" value={epoch ? epoch.activeCreators : null} />
