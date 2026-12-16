@@ -1,11 +1,11 @@
 import { getAddress, isAddress } from "viem";
 import { ONE_RLO, TIERS, nextTierProgress, tierName, type Hex } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one } from "../db.js";
-import type { Session } from "./auth.js";
-import { checkinStatus } from "./checkin.js";
-import { listIdentities } from "./identities.js";
-import { epochIdAt } from "./epochs.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one } from "../db";
+import type { Session } from "./auth";
+import { checkinStatus } from "./checkin";
+import { listIdentities } from "./identities";
+import { epochIdAt } from "./epochs";
 
 async function creatorByAddress(ctx: Ctx, raw: string) {
   if (!isAddress(raw)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");

@@ -3,7 +3,7 @@
  * over their public REST APIs with JSON-schema constrained output.
  */
 import { parseModelOutput } from "@rialfi/core";
-import { EvaluatorError, OUTPUT_JSON_SCHEMA, type EvaluationRequest, type EvaluationResult, type Evaluator } from "./types.js";
+import { EvaluatorError, OUTPUT_JSON_SCHEMA, type EvaluationRequest, type EvaluationResult, type Evaluator } from "./types";
 
 async function postJson(provider: string, url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   let res: Response;

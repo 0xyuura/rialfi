@@ -4,7 +4,7 @@
  * (median, escalation, $RLO settle, epochs) can run offline and in tests. Never use in production.
  */
 import { looksLikePromptInjection, type ModelOutput } from "@rialfi/core";
-import type { EvaluationRequest, EvaluationResult, Evaluator } from "./types.js";
+import type { EvaluationRequest, EvaluationResult, Evaluator } from "./types";
 
 const section = (payload: string, tag: string) => new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(payload)?.[1] ?? "";
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));

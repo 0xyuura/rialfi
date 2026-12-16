@@ -1,9 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { AdapterError, SOCIAL_PLATFORMS, type Hex, type SocialPlatform } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one } from "../db.js";
-import { platformIdHash } from "../chain.js";
-import type { Session } from "./auth.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one } from "../db";
+import { platformIdHash } from "../chain";
+import type { Session } from "./auth";
 
 export function assertPlatform(p: string): SocialPlatform {
   if (!(SOCIAL_PLATFORMS as readonly string[]).includes(p)) throw new ApiError(400, "INVALID_PLATFORM", "unknown platform");

@@ -1,6 +1,6 @@
 import { SCORING } from "@rialfi/core";
-import type { Ctx } from "../context.js";
-import { one, type Queryable } from "../db.js";
+import type { Ctx } from "../context";
+import { one, type Queryable } from "../db";
 
 const EPOCH_MS = SCORING.epochDays * 86_400_000;
 

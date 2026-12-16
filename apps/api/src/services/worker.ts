@@ -19,9 +19,9 @@ import {
   type ModelEvaluation,
   type PanelResult,
 } from "@rialfi/core";
-import type { Ctx } from "../context.js";
-import { many, one, tx, type Queryable } from "../db.js";
-import type { Evaluator } from "../evaluators/index.js";
+import type { Ctx } from "../context";
+import { many, one, tx, type Queryable } from "../db";
+import type { Evaluator } from "../evaluators/index";
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 3 * 60_000;

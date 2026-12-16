@@ -1,11 +1,11 @@
-import type { Config } from "../config.js";
-import { AnthropicEvaluator } from "./anthropic.js";
-import { GeminiEvaluator, OpenAICompatibleEvaluator } from "./rest.js";
-import { HeuristicEvaluator } from "./heuristic.js";
-import type { Evaluator } from "./types.js";
+import type { Config } from "../config";
+import { AnthropicEvaluator } from "./anthropic";
+import { GeminiEvaluator, OpenAICompatibleEvaluator } from "./rest";
+import { HeuristicEvaluator } from "./heuristic";
+import type { Evaluator } from "./types";
 
-export * from "./types.js";
-export { HeuristicEvaluator } from "./heuristic.js";
+export * from "./types";
+export { HeuristicEvaluator } from "./heuristic";
 
 export interface Panel {
   round1: Evaluator[]; // 3 heterogeneous models

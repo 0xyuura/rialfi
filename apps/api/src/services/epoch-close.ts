@@ -4,9 +4,9 @@
  */
 import { keccak256, stringToHex } from "viem";
 import { aggregateEpoch, decayRetention, scalePoints, type EpochCreatorInput, type Hex } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one, tx, type Queryable } from "../db.js";
-import { epochBounds, ensureEpoch } from "./epochs.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one, tx, type Queryable } from "../db";
+import { epochBounds, ensureEpoch } from "./epochs";
 
 const CHALLENGE_MS = 48 * 3_600_000;
 

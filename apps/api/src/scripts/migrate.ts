@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { REPO_ROOT, loadConfig } from "../config.js";
-import { createDb, type Db } from "../db.js";
+import { REPO_ROOT, loadConfig } from "../config";
+import { createDb, type Db } from "../db";
 
 export async function migrate(db: Db, log = console.log): Promise<string[]> {
   await db.query(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);

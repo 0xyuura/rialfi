@@ -13,7 +13,7 @@ Source-of-truth specs live in [`docs/`](docs/) (`rialfi-spec.md`, `BLUEPRINT-UI-
 |---|---|
 | `packages/core` | Pure TS: scoring formulas, panel median/escalation, epoch aggregation, Merkle tree (OZ-compatible), check-in/quota/$RLO math, social adapters (`XManualAdapter`, Bluesky, Farcaster, Threads stub), sandboxed rubric prompt, contract ABIs |
 | `contracts` | Foundry, solc 0.8.28, OZ v5: `RloToken`, `IdentityRegistry`, `EpochScoreRoot`, `ReputationPassport` (ERC-5192), `CampaignVault`, `AccessGate`, `DisputeModule`, `DailyCheckIn`, `SubmissionFeeEscrow` |
-| `db/migrations` | PostgreSQL 16 + pgvector schema (001–005; 005 moves campaign difficulty to English values `beginner` / `intermediate` / `builder`) |
+| `db/migrations` | PostgreSQL 16 + pgvector schema (001–006; 005 moves campaign difficulty to English values, 006 stores generated deployment secrets) |
 | `apps/api` | Hono API + AI scoring worker + epoch close/finalize + disputes |
 | `apps/web` | Next.js 16 App Router + Tailwind 4, 5 screens: `/`, `/campaigns`, `/campaigns/[slug]`, `/submit`, `/passport`. All copy is English. Light, dark and match-system themes (switch in the header, remembered in `localStorage`). Design rules in [`apps/web/DESIGN.md`](apps/web/DESIGN.md) |
 
@@ -26,6 +26,23 @@ pnpm local
 ```
 
 It installs packages if needed, migrates, starts anvil, deploys every contract, seeds 3 campaigns and 3 gates, then runs the API (offline judges, demo snapshots) and the web app. Open http://localhost:3000 when it prints `Ready`. Logs go to `.local/`, and Ctrl-C stops everything it started. Each run starts a fresh chain, so the script clears the dev data first; set `RIALFI_KEEP_DATA=1` to keep it.
+
+## Deploy to Vercel (hosted demo)
+
+One Vercel project serves both the web app and the API: `apps/web/src/app/api/[[...path]]/route.ts` mounts the API at `/api`,
+and a worker pass runs after each response (there are no background processes on Vercel). A hosted deploy has no local chain,
+so it runs as a demo: post snapshots typed in by hand, the offline judges, and `$RLO` simulated in a ledger. The banner on
+every page says so.
+
+1. On vercel.com: **Add New → Project**, import this GitHub repository, and set **Root Directory** to `apps/web`.
+   The build command comes from `apps/web/vercel.json`: it migrates and seeds the database, then builds Next.js.
+2. In the project: **Storage → Create Database → Neon** (Postgres with pgvector), connected to all environments.
+   It sets `DATABASE_URL`. The first build fails until this database exists; redeploy once it is connected.
+3. Optional environment variables:
+   - `JWT_SECRET`, `ADMIN_TOKEN`: if unset, random values are generated on first start and kept in the `app_secrets` table.
+   - `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY`: use the real 3-model panel instead of the offline judges.
+   - `DEMO_MODE=0`: fetch posts from the platforms instead of typed snapshots.
+   - `RPC_URL`, `CHAIN_ID`, `SCORER_PRIVATE_KEY` with a committed `contracts/deployments/<chainId>.json`: real `$RLO` on a public chain.
 
 ## Quick start, step by step (local, fully on-chain on anvil)
 

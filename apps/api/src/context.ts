@@ -1,8 +1,8 @@
 import { createAdapters, localEmbedding, type SocialIngestionAdapter, type SocialPlatform } from "@rialfi/core";
-import type { Config } from "./config.js";
-import type { Db } from "./db.js";
-import type { Chain } from "./chain.js";
-import type { Panel } from "./evaluators/index.js";
+import type { Config } from "./config";
+import type { Db } from "./db";
+import type { Chain } from "./chain";
+import type { Panel } from "./evaluators/index";
 
 export type Embedder = (text: string) => Promise<number[]>;
 

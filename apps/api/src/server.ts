@@ -1,9 +1,9 @@
 import { serve } from "@hono/node-server";
-import { loadConfig } from "./config.js";
-import { createApp, createContext } from "./app.js";
-import { migrate } from "./scripts/migrate.js";
-import { runWorkerOnce } from "./services/worker.js";
-import { resolveOpenDisputes } from "./services/disputes.js";
+import { loadConfig } from "./config";
+import { createApp, createContext } from "./app";
+import { migrate } from "./scripts/migrate";
+import { runWorkerOnce } from "./services/worker";
+import { resolveOpenDisputes } from "./services/disputes";
 
 const cfg = loadConfig();
 const ctx = createContext(cfg);

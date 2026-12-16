@@ -5,9 +5,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "@rialfi/core";
-import { runWorkerOnce } from "../src/services/worker.js";
-import { resolveOpenDisputes } from "../src/services/disputes.js";
-import { StubEvaluator, call, linkX, login, setupHarness, type User } from "./helpers.js";
+import { runWorkerOnce } from "../src/services/worker";
+import { resolveOpenDisputes } from "../src/services/disputes";
+import { StubEvaluator, call, linkX, login, setupHarness, type User } from "./helpers";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;

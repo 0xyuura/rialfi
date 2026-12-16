@@ -1,11 +1,11 @@
 import { privateKeyToAccount, generatePrivateKey, type PrivateKeyAccount } from "viem/accounts";
 import type { ModelOutput } from "@rialfi/core";
-import { createApp, createContext } from "../src/app.js";
-import { loadConfig, type Config } from "../src/config.js";
-import { createDb } from "../src/db.js";
-import type { Ctx } from "../src/context.js";
-import type { EvaluationRequest, EvaluationResult, Evaluator } from "../src/evaluators/index.js";
-import { seed } from "../src/scripts/seed.js";
+import { createApp, createContext } from "../src/app";
+import { loadConfig, type Config } from "../src/config";
+import { createDb } from "../src/db";
+import type { Ctx } from "../src/context";
+import type { EvaluationRequest, EvaluationResult, Evaluator } from "../src/evaluators/index";
+import { seed } from "../src/scripts/seed";
 
 export const TEST_DB = process.env.TEST_DATABASE_URL ?? "postgres://postgres@localhost:5432/rialfi_test";
 

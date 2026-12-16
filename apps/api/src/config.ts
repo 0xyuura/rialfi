@@ -6,8 +6,9 @@ import type { Hex } from "@rialfi/core";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(here, "../../..");
 
-// Local env files (apps/api/.env, .env.local — e.g. written by `chain:local`). Real env vars win; tests never load them.
-if (!process.env.VITEST) {
+// Local env files (apps/api/.env, .env.local, e.g. written by `chain:local`). Real env vars win.
+// Tests never load them, and neither does a Vercel deployment, which is configured in its dashboard only.
+if (!process.env.VITEST && !process.env.VERCEL) {
   for (const f of [".env.local", ".env"]) {
     const p = path.join(REPO_ROOT, "apps/api", f);
     if (existsSync(p)) process.loadEnvFile(p);
@@ -75,7 +76,8 @@ Do not reward claims about price, token launch dates, or partnerships that are n
 export function loadConfig(env = process.env): Config {
   return {
     port: Number(env.PORT ?? 8787),
-    databaseUrl: env.DATABASE_URL ?? "postgres://postgres@localhost:5432/rialfi",
+    // Vercel's Neon integration sets DATABASE_URL; some Postgres integrations set POSTGRES_URL instead.
+    databaseUrl: env.DATABASE_URL ?? env.POSTGRES_URL ?? "postgres://postgres@localhost:5432/rialfi",
     jwtSecret: env.JWT_SECRET ?? "dev-only-insecure-jwt-secret-change-me",
     adminToken: env.ADMIN_TOKEN ?? "dev-admin",
     corsOrigin: env.CORS_ORIGIN ?? "http://localhost:3000",

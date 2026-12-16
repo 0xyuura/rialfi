@@ -62,6 +62,9 @@ importers:
       '@fontsource-variable/plus-jakarta-sans':
         specifier: ^5.3.1
         version: 5.3.1
+      '@rialfi/api':
+        specifier: workspace:*
+        version: link:../api
       '@rialfi/core':
         specifier: workspace:*
         version: link:../../packages/core

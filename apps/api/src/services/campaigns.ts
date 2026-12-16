@@ -1,9 +1,9 @@
 import { keccak256, stringToHex, isAddress, getAddress } from "viem";
 import { SOCIAL_PLATFORMS, epochPoints, mindshareBps, type Hex } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one } from "../db.js";
-import { COUNTED } from "./epoch-close.js";
-import { epochIdAt } from "./epochs.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one } from "../db";
+import { COUNTED } from "./epoch-close";
+import { epochIdAt } from "./epochs";
 
 /** Markdown line → plain text for one-line teasers (cards never render raw `**`). */
 const plainText = (md: string) =>

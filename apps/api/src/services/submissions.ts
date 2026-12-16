@@ -18,13 +18,13 @@ import {
   type Hex,
   type SocialPlatform,
 } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one, toVector, tx } from "../db.js";
-import { submissionHashFor } from "../chain.js";
-import type { Session } from "./auth.js";
-import { applyCheckinTx, boostedToday } from "./checkin.js";
-import { ensureEpoch, epochIdAt } from "./epochs.js";
-import { buildExplainer } from "./explainer.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one, toVector, tx } from "../db";
+import { submissionHashFor } from "../chain";
+import type { Session } from "./auth";
+import { applyCheckinTx, boostedToday } from "./checkin";
+import { ensureEpoch, epochIdAt } from "./epochs";
+import { buildExplainer } from "./explainer";
 
 export interface DemoContent {
   text: string;

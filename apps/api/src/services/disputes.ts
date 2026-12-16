@@ -4,11 +4,11 @@
  */
 import { keccak256, stringToHex } from "viem";
 import { RLO_CONFIG, type Hex } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one, tx } from "../db.js";
-import type { Session } from "./auth.js";
-import { computeAndStoreEpoch } from "./epoch-close.js";
-import { runPanel, scoreFromPanel } from "./worker.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one, tx } from "../db";
+import type { Session } from "./auth";
+import { computeAndStoreEpoch } from "./epoch-close";
+import { runPanel, scoreFromPanel } from "./worker";
 
 export const REASON_CODES = { MISSCORED_AI: 1, PLAGIARISM: 2, BOT_ENGAGEMENT: 3, FACTUAL_ERROR: 4 } as const;
 export type ReasonCode = keyof typeof REASON_CODES;

@@ -3,10 +3,10 @@
  *   pnpm --filter @rialfi/api epoch:close [epochId] [--force]
  *   pnpm --filter @rialfi/api epoch:close <epochId> --finalize
  */
-import { loadConfig } from "../config.js";
-import { createContext } from "../app.js";
-import { closeEpoch, finalizeEpoch } from "../services/epoch-close.js";
-import { epochIdAt } from "../services/epochs.js";
+import { loadConfig } from "../config";
+import { createContext } from "../app";
+import { closeEpoch, finalizeEpoch } from "../services/epoch-close";
+import { epochIdAt } from "../services/epochs";
 
 const cfg = { ...loadConfig(), allowHeuristicPanel: true };
 const ctx = createContext(cfg);

@@ -1,21 +1,21 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { RLO_CONFIG, TIERS, type Hex } from "@rialfi/core";
-import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context.js";
-import { ChainError, createChain } from "./chain.js";
-import { createDb } from "./db.js";
-import { createPanel } from "./evaluators/index.js";
-import type { Config } from "./config.js";
-import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth.js";
-import { assertPlatform, createChallenge, listIdentities, verifyIdentity } from "./services/identities.js";
-import { checkinStatus, doCheckin } from "./services/checkin.js";
-import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions.js";
-import { currentEpoch } from "./services/epochs.js";
-import { closeEpoch, finalizeEpoch } from "./services/epoch-close.js";
-import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, listCampaigns } from "./services/campaigns.js";
-import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, updateMe } from "./services/creators.js";
-import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes.js";
-import { runWorkerOnce } from "./services/worker.js";
+import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context";
+import { ChainError, createChain } from "./chain";
+import { createDb } from "./db";
+import { createPanel } from "./evaluators/index";
+import type { Config } from "./config";
+import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth";
+import { assertPlatform, createChallenge, listIdentities, verifyIdentity } from "./services/identities";
+import { checkinStatus, doCheckin } from "./services/checkin";
+import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions";
+import { currentEpoch } from "./services/epochs";
+import { closeEpoch, finalizeEpoch } from "./services/epoch-close";
+import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, listCampaigns } from "./services/campaigns";
+import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, updateMe } from "./services/creators";
+import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
+import { runWorkerOnce } from "./services/worker";
 
 export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
   return {

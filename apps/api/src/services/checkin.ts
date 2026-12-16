@@ -14,9 +14,9 @@ import {
   type Hex,
   type StreakState,
 } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { many, one, tx, type Queryable } from "../db.js";
-import type { Session } from "./auth.js";
+import { ApiError, type Ctx } from "../context";
+import { many, one, tx, type Queryable } from "../db";
+import type { Session } from "./auth";
 
 export const checkinMessage = (address: string, day: string) => `RialFi daily check-in\nWallet: ${address}\nUTC day: ${day}\n(Free: no transaction, no fee)`;
 

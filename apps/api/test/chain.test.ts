@@ -24,13 +24,13 @@ import {
   dayIndex,
   utcDay,
 } from "@rialfi/core";
-import { createApp, createContext } from "../src/app.js";
-import { REPO_ROOT, type Deployment } from "../src/config.js";
-import { createDb } from "../src/db.js";
-import { seed } from "../src/scripts/seed.js";
-import { runWorkerOnce } from "../src/services/worker.js";
-import { resolveOpenDisputes } from "../src/services/disputes.js";
-import { call, linkX, testConfig, type User } from "./helpers.js";
+import { createApp, createContext } from "../src/app";
+import { REPO_ROOT, type Deployment } from "../src/config";
+import { createDb } from "../src/db";
+import { seed } from "../src/scripts/seed";
+import { runWorkerOnce } from "../src/services/worker";
+import { resolveOpenDisputes } from "../src/services/disputes";
+import { call, linkX, testConfig, type User } from "./helpers";
 
 const FOUNDRY = process.env.FOUNDRY_BIN ?? "/root/.foundry/bin";
 const anvilBin = path.join(FOUNDRY, "anvil");

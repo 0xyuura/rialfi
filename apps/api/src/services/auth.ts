@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { getAddress, isAddress, verifyMessage } from "viem";
 import type { Hex } from "@rialfi/core";
-import { ApiError, type Ctx } from "../context.js";
-import { one, tx } from "../db.js";
+import { ApiError, type Ctx } from "../context";
+import { one, tx } from "../db";
 
 export interface Session {
   creatorId: string;

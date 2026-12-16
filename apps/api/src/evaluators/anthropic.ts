@@ -5,7 +5,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { parseModelOutput } from "@rialfi/core";
-import { EvaluatorError, OUTPUT_JSON_SCHEMA, type EvaluationRequest, type EvaluationResult, type Evaluator } from "./types.js";
+import { EvaluatorError, OUTPUT_JSON_SCHEMA, type EvaluationRequest, type EvaluationResult, type Evaluator } from "./types";
 
 export class AnthropicEvaluator implements Evaluator {
   readonly provider = "anthropic";

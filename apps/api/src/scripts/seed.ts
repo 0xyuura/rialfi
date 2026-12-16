@@ -4,9 +4,9 @@
  */
 import { pathToFileURL } from "node:url";
 import { keccak256, stringToHex } from "viem";
-import { DEFAULT_KB, loadConfig } from "../config.js";
-import { createDb, type Db } from "../db.js";
-import { migrate } from "./migrate.js";
+import { DEFAULT_KB, loadConfig } from "../config";
+import { createDb, type Db } from "../db";
+import { migrate } from "./migrate";
 
 const PARTNER = "0x5A11ce0000000000000000000000000000000001";
 

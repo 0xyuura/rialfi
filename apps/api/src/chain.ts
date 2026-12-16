@@ -32,7 +32,7 @@ import {
   type Hex,
   type SocialPlatform,
 } from "@rialfi/core";
-import type { Config, Deployment } from "./config.js";
+import type { Config, Deployment } from "./config";
 
 export class ChainError extends Error {
   constructor(
