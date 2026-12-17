@@ -17,6 +17,10 @@ interface Detail extends CampaignCard {
   knowledgeBaseCid: string;
   checklist: string[];
   examplePost: string | null;
+  startsAt?: string;
+  keyPoints?: string[];
+  mustMention?: string[];
+  avoid?: string[];
   gate: { gate_id: string; name: string; min_tier: number; min_rep_score: number; max_claims: number | null; claimed_count: number } | null;
 }
 interface Row {
@@ -133,14 +137,17 @@ export default function CampaignDetail() {
         <div className="pt-6">
           {tab === "brief" && (
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-              <Card>
-                <Markdown source={c.briefMarkdown} />
-              </Card>
+              <div className="min-w-0 space-y-6">
+                <Card>
+                  <Markdown source={c.briefMarkdown} />
+                </Card>
+                <BriefParts c={c} />
+              </div>
               <div className="space-y-6">
                 <Card>
                   <PanelHead title="How to take part" />
                   <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
-                    <li>Write the post on X and mention @RialoHQ.</li>
+                    <li>Write the post on X{c.mustMention?.length ? <> and mention {c.mustMention.join(", ")}</> : null}.</li>
                     <li>Copy the link to the post.</li>
                     <li>
                       Paste it in{" "}
@@ -246,5 +253,53 @@ export default function CampaignDetail() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The brief in parts: what the judges check, written the same way for the creator. */
+function BriefParts({ c }: { c: Detail }) {
+  const groups: Array<{ title: string; items: string[]; hint: string }> = [
+    { title: "Points to make", items: c.keyPoints ?? [], hint: "The judges read the post against these." },
+    { title: "Must mention", items: c.mustMention ?? [], hint: "Missing it fails the rules gate." },
+    { title: "Avoid", items: c.avoid ?? [], hint: "Each of these lowers the score or fails a gate." },
+  ].filter((g) => g.items.length > 0);
+  if (!groups.length) return null;
+  return (
+    <Card>
+      <PanelHead title="The brief, point by point">The same rules are given to every AI judge.</PanelHead>
+      <dl className="mt-4 divide-y divide-line">
+        {groups.map((g) => (
+          <div key={g.title} className="grid gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6">
+            <dt>
+              <span className="label">{g.title}</span>
+              <span className="mt-1 block text-xs text-muted">{g.hint}</span>
+            </dt>
+            <dd>
+              {g.title === "Must mention" ? (
+                <div className="flex flex-wrap gap-2">
+                  {g.items.map((x) => (
+                    <span key={x} className="code rounded-[4px] bg-sunken px-2 py-1 text-[13px]">
+                      {x}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <ul className="space-y-1.5 text-sm">
+                  {g.items.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        ))}
+        <div className="grid gap-2 py-4 last:pb-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6">
+          <dt className="label">Posting window</dt>
+          <dd className="num text-sm">
+            {c.startsAt ? <>{dateShort(c.startsAt)} to {dateShort(c.endsAt)}</> : <>Until {dateShort(c.endsAt)}</>}
+          </dd>
+        </div>
+      </dl>
+    </Card>
   );
 }

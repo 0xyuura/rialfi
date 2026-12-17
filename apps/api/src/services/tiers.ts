@@ -10,6 +10,7 @@ import {
   blendedMindshareBps,
   competitionRanks,
   epochPoints,
+  groupCircles,
   nextTierTarget,
   rankTier,
   smartEngagementScore,
@@ -164,4 +165,45 @@ export async function standing(ctx: Ctx, creatorId: string) {
     totalPoints: Math.round(points * 10) / 10,
     next: nextTierTarget({ tier, points, ranked, pointsAtRank }),
   };
+}
+
+/**
+ * Circles: creators joined by smart engagement (a reply or quote on another creator's scored post),
+ * all time. Ranked by the members' combined all-time points; named after the member with the most points.
+ */
+export async function circles(ctx: Ctx, opts: { me?: string | null } = {}) {
+  const [{ list }, edges] = await Promise.all([
+    computeRanking(ctx.db),
+    many<{ from: string; to: string }>(ctx.db, "SELECT engager_id AS from, target_creator_id AS to FROM smart_engagements"),
+  ]);
+  const byId = new Map(list.map((r) => [r.id, r]));
+  const groups = groupCircles(edges)
+    .map((g) => {
+      const members = g.members
+        .map((id) => byId.get(id))
+        .filter((r): r is (typeof list)[number] => Boolean(r))
+        .sort((a, b) => b.total_points - a.total_points || a.address.localeCompare(b.address));
+      const totalPoints = members.reduce((s, m) => s + m.total_points, 0);
+      return { ids: members.map((m) => m.id), members, links: g.links, interactions: g.interactions, totalPoints };
+    })
+    .filter((g) => g.members.length >= 2)
+    .sort((a, b) => b.totalPoints - a.totalPoints || b.members.length - a.members.length || a.members[0]!.address.localeCompare(b.members[0]!.address));
+  const out = groups.map((g, i) => ({
+    rank: i + 1,
+    lead: { address: g.members[0]!.address, displayName: g.members[0]!.display_name, xHandle: g.members[0]!.x_handle },
+    size: g.members.length,
+    links: g.links,
+    interactions: g.interactions,
+    totalPoints: Math.round(g.totalPoints * 10) / 10,
+    members: g.members.map((m) => ({
+      address: m.address,
+      displayName: m.display_name,
+      xHandle: m.x_handle,
+      tier: m.tier,
+      tierName: tierName(m.tier),
+      totalPoints: Math.round(m.total_points * 10) / 10,
+    })),
+  }));
+  const mineIdx = opts.me ? groups.findIndex((g) => g.ids.includes(opts.me!)) : -1;
+  return { circles: out, mine: mineIdx >= 0 ? out[mineIdx]! : null, linkedCreators: groups.reduce((s, g) => s + g.members.length, 0) };
 }

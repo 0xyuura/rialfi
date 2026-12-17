@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   epochPoints,
+  engagementWord,
+  pointsSplit,
+  qualityWord,
   gateMultiplier,
   blendedMindshareBps,
   competitionRanks,
@@ -150,5 +153,20 @@ describe("§3.5 reputation", () => {
     expect(b[0]).toBe(500_000); // 0.7·0.5 + 0.3·0.5
     expect(b[2]).toBe(150_000); // engagement only: 0.3·0.5
     expect(blendedMindshareBps([0, 0], [3, 1])).toEqual([750_000, 250_000]);
+  });
+});
+
+describe("plain-word readings and points split", () => {
+  it("reads judge scores as words at the documented edges", () => {
+    expect([0, 1.5, 2.5, 3.5, 4.5, 5].map(qualityWord)).toEqual(["Weak", "Fair", "Good", "High", "Very high", "Very high"]);
+    expect([0, 0.25, 0.5, 0.75, 1].map(engagementWord)).toEqual(["Quiet", "Modest", "Strong", "Very strong", "Very strong"]);
+  });
+  it("splits final points exactly into quality and engagement", () => {
+    const { mGate } = gateMultiplier([2, 2, 1, 2]);
+    const total = submissionPoints(mGate, 0.7, 0.3);
+    const s = pointsSplit(total, 0.7, 0.3);
+    expect(s.quality + s.engagement).toBeCloseTo(total, 9);
+    expect(s.quality).toBeCloseTo(100 * mGate * 0.65 * 0.7, 9);
+    expect(pointsSplit(0, 0.7, 0.3)).toEqual({ quality: 0, engagement: 0 });
   });
 });

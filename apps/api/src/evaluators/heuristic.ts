@@ -46,7 +46,10 @@ export class HeuristicEvaluator implements Evaluator {
 
     const g_alignment: 0 | 1 | 2 = !mentionsRialo || farming || gm ? 0 : techTerms >= 2 || kbHits >= 3 ? 2 : 1;
     const g_accuracy: 0 | 1 | 2 = priceHype ? 0 : kbHits >= 3 ? 2 : 1;
-    const g_compliance: 0 | 1 | 2 = injection || boiler ? 0 : words.length > 25 ? 2 : 1;
+    // The campaign's must-mention handles arrive in the knowledge base as "The post must mention: @a, @b."
+    const required = (/the post must mention: ([^\n]+?)\. a post that/.exec(kb)?.[1] ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+    const missing = required.filter((h) => !lower.includes(h));
+    const g_compliance: 0 | 1 | 2 = injection || boiler || missing.length > 0 ? 0 : words.length > 25 ? 2 : 1;
     const g_originality: 0 | 1 | 2 = boiler || gm ? 0 : words.length > 60 || hasMedia ? 2 : 1;
 
     const ep = half(clamp(1 + Math.min(words.length, 120) / 40 + (text.includes("?") ? 0.5 : 0) + this.bias, 0, 5));
@@ -67,7 +70,13 @@ export class HeuristicEvaluator implements Evaluator {
       reasoning: {
         alignment: mentionsRialo ? `Discusses Rialo using ${techTerms} technical terms.` : "Does not really discuss Rialo.",
         accuracy: priceHype ? "Makes price or hype claims the knowledge base does not support." : `${kbHits} terms match the knowledge base.`,
-        compliance: injection ? "The post tries to instruct the judges (prompt injection)." : boiler ? "Matches a generic AI template." : "Follows the format rules.",
+        compliance: injection
+          ? "The post tries to instruct the judges (prompt injection)."
+          : boiler
+            ? "Matches a generic AI template."
+            : missing.length
+              ? `The campaign asks you to mention ${missing.join(", ")}, and the post does not.`
+              : "Follows the format rules.",
         originality: words.length > 60 ? "Specific, with enough detail to be your own analysis." : "Short. Add an example or a demo of your own.",
         quality_summary: hasMedia ? "Original media helped the score." : "Add an original screenshot or diagram to raise the media score.",
       },

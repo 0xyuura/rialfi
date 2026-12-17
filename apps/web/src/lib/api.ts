@@ -134,6 +134,7 @@ export interface Me {
   tierName: string;
   perks: string | null;
   ranking: { rank: number; ranked: number; totalPoints: number; next: NextTier };
+  pointsFrom?: { quality: number; engagement: number };
   pillars: { social: number; onchain: number; trust: number };
   latestEpoch: { epochId: number; mindshareBps: number; rank: number; points: number; finalized: boolean } | null;
   currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
@@ -164,8 +165,10 @@ export interface Explainer {
   headline: string;
   summary: string;
   gates: Array<{ key: string; label: string; score: number; verdict: string; reason: string }>;
-  quality: Array<{ key: string; label: string; score: number; max: number }>;
-  engagement?: { qEng: number; replyQuality: number };
+  quality: Array<{ key: string; label: string; score: number; max: number; word?: string }>;
+  engagement?: { qEng: number; word?: string; replyQuality: number };
+  /** A passing post's points, split into what its quality earned (judged once) and what its engagement earned (can still grow). */
+  points?: { total: number; quality: number; engagement: number };
   panel?: { models: number; escalated: boolean; spread: number | null };
   tips: string[];
 }
@@ -187,4 +190,29 @@ export interface SubmissionDetail {
   epochId?: number;
   explainer: Explainer;
   modelEvaluations: Array<{ round: number; provider: string; modelId: string; scores: { gates: number[]; ep: number; tq: number; me: number }; reasoning: Record<string, string> }>;
+}
+
+export interface CircleMember {
+  address: string;
+  displayName: string | null;
+  xHandle: string | null;
+  tier: number;
+  tierName: string;
+  totalPoints: number;
+}
+
+export interface Circle {
+  rank: number;
+  lead: { address: string; displayName: string | null; xHandle: string | null };
+  size: number;
+  links: number;
+  interactions: number;
+  totalPoints: number;
+  members: CircleMember[];
+}
+
+export interface Circles {
+  circles: Circle[];
+  mine: Circle | null;
+  linkedCreators: number;
 }

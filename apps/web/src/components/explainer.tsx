@@ -60,7 +60,10 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
                     {q.label}
                     {DIM_WEIGHT[q.key] !== undefined && <span className="ml-1.5 text-xs text-muted">counts {weight(DIM_WEIGHT[q.key]!)}</span>}
                   </span>
-                  <span className="num text-[13px]">{num(q.score, 1)}</span>
+                  <span className="text-[13px]">
+                    {q.word && <span className="mr-1.5 font-medium">{q.word}</span>}
+                    <span className="num text-muted">{num(q.score, 1)}</span>
+                  </span>
                 </div>
                 <ProgressBar value={(q.score / q.max) * 100} tone={q.score >= 3.5 ? "teal" : q.score >= 2 ? "amber" : "red"} label={q.label} />
               </div>
@@ -68,6 +71,8 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
           </div>
         </section>
       )}
+
+      {ex.points && ex.points.total > 0 && <PointsSplit points={ex.points} engagementWord={ex.engagement?.word} />}
 
       {ex.tips.length > 0 && (
         <section className="border-l-2 border-ink pl-4">
@@ -120,5 +125,41 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
         </div>
       )}
     </div>
+  );
+}
+
+/** Where a post's points came from. Quality is judged once; engagement can be refreshed once, 72 hours after posting. */
+function PointsSplit({ points, engagementWord }: { points: NonNullable<Explainer["points"]>; engagementWord?: string }) {
+  const qPct = (points.quality / points.total) * 100;
+  return (
+    <section aria-label="Where the points came from">
+      <div className="flex items-baseline justify-between gap-3">
+        <h4 className="text-sm">Where the points came from</h4>
+        <span className="num text-sm font-semibold">{num(points.total, 1)}</span>
+      </div>
+      <div className="mt-2.5 flex h-2 overflow-hidden rounded-[2px] bg-sunken" aria-hidden>
+        <div className="bg-ink" style={{ width: `${qPct}%` }} />
+        <div className="bg-cobalt" style={{ width: `${100 - qPct}%` }} />
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-4 text-sm">
+        <div>
+          <dt className="label flex items-center gap-1.5">
+            <span className="size-2 rounded-[2px] bg-ink" aria-hidden /> Quality
+          </dt>
+          <dd className="num mt-1 text-lg font-semibold">{num(points.quality, 1)}</dd>
+          <dd className="text-[13px] text-muted">Judged once by the panel. Fixed.</dd>
+        </div>
+        <div>
+          <dt className="label flex items-center gap-1.5">
+            <span className="size-2 rounded-[2px] bg-cobalt" aria-hidden /> Engagement
+          </dt>
+          <dd className="num mt-1 text-lg font-semibold">
+            {num(points.engagement, 1)}
+            {engagementWord && <span className="ml-2 text-[13px] font-medium text-muted">{engagementWord}</span>}
+          </dd>
+          <dd className="text-[13px] text-muted">Refreshed once, 72 hours after posting, if the epoch is still open.</dd>
+        </div>
+      </dl>
+    </section>
   );
 }

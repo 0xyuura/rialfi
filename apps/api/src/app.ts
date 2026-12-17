@@ -16,7 +16,7 @@ import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, lis
 import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, updateMe } from "./services/creators";
 import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
-import { leaderboard } from "./services/tiers";
+import { circles, leaderboard } from "./services/tiers";
 import { logEngagement, myEngagements } from "./services/engagements";
 
 export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
@@ -135,6 +135,10 @@ export function createApp(ctx: Ctx) {
     const s = c.req.header("authorization") ? await auth(c).catch(() => null) : null;
     const num = (v: string | undefined) => (v === undefined ? undefined : Number(v) || 0);
     return c.json(await leaderboard(ctx, { limit: num(c.req.query("limit")), offset: num(c.req.query("offset")), me: s?.creatorId ?? null }));
+  });
+  app.get("/v1/circles", async (c) => {
+    const s = c.req.header("authorization") ? await auth(c).catch(() => null) : null;
+    return c.json(await circles(ctx, { me: s?.creatorId ?? null }));
   });
   app.post("/v1/engagements", async (c) => {
     const s = await auth(c);

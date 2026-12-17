@@ -110,6 +110,24 @@ function PassportCard() {
           ))}
         </ol>
         <p className="relative mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
+        {me.pointsFrom && me.ranking.totalPoints > 0 && (
+          <dl className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs">
+            <div>
+              <dt className="text-[#9ba5b0]">From quality</dt>
+              <dd className="num mt-0.5 text-base font-semibold text-[#edf0f3]">
+                {num(me.pointsFrom.quality, 1)}
+                <span className="ml-1.5 text-xs font-normal text-[#9ba5b0]">{weight(me.pointsFrom.quality / me.ranking.totalPoints)}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[#9ba5b0]">From engagement</dt>
+              <dd className="num mt-0.5 text-base font-semibold text-[#edf0f3]">
+                {num(me.pointsFrom.engagement, 1)}
+                <span className="ml-1.5 text-xs font-normal text-[#9ba5b0]">{weight(me.pointsFrom.engagement / me.ranking.totalPoints)}</span>
+              </dd>
+            </div>
+          </dl>
+        )}
       </div>
       <div className="space-y-4 p-6">
         <div className="text-sm font-semibold">Reputation score <span className="num ml-1 font-normal text-muted">{num(me.repScore)} of 1,000</span></div>

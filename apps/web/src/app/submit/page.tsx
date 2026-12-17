@@ -307,6 +307,7 @@ function SubmitWizard() {
               ))}
             </select>
           </Field>
+          {campaign && <BriefCheck slug={campaign} text={demo ? demoText : null} />}
           {demo && (
             <div className="space-y-3 rounded-[var(--radius-control)] border border-dashed border-amber/50 p-4">
               <div>
@@ -436,5 +437,41 @@ export default function SubmitPage() {
     <Suspense fallback={null}>
       <SubmitWizard />
     </Suspense>
+  );
+}
+
+/** The chosen campaign's brief, next to the form. With post text to read, the must-mention handles are ticked as they appear. */
+function BriefCheck({ slug, text }: { slug: string; text: string | null }) {
+  const { data } = useApi<{ title: string; keyPoints?: string[]; mustMention?: string[] }>(`/v1/campaigns/${slug}`);
+  if (!data || (!data.keyPoints?.length && !data.mustMention?.length)) return null;
+  const has = (h: string) => text !== null && text.toLowerCase().includes(h.toLowerCase());
+  return (
+    <div className="rounded-[var(--radius-control)] border border-line p-4 text-sm">
+      <div className="label">What the judges check for this campaign</div>
+      {!!data.mustMention?.length && (
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Must mention">
+          {data.mustMention.map((h) => {
+            const ok = has(h);
+            return (
+              <li key={h} className={cx("code flex items-center gap-1.5 rounded-[4px] px-2 py-1 text-[13px]", ok ? "bg-teal-soft text-teal" : "bg-sunken")}>
+                <span aria-hidden>{ok ? "✓" : "@"}</span>
+                {h.replace(/^@/, "")}
+                <span className="sr-only">{text === null ? "must be mentioned" : ok ? "mentioned" : "not mentioned yet"}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!!data.keyPoints?.length && (
+        <ul className="mt-3 space-y-1 text-[13px] text-muted">
+          {data.keyPoints.map((k) => (
+            <li key={k}>{k}</li>
+          ))}
+        </ul>
+      )}
+      <Link href={`/campaigns/${slug}`} className="mt-3 inline-block text-[13px] font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+        Full brief
+      </Link>
+    </div>
   );
 }

@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { SMART_ENGAGEMENT, SCORING } from "@rialfi/core/client";
-import type { Ranking as R, RankEntry } from "@/lib/api";
+import type { Circles as C, Ranking as R, RankEntry } from "@/lib/api";
+import type { EpochNow } from "@/components/opening/opening";
 import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
-import { num, pct, shortAddr } from "@/lib/format";
+import { dateShort, num, pct, shortAddr } from "@/lib/format";
 import { TierProgress } from "@/components/tier";
-import { Button, Card, Empty, Notice, PanelHead, Skeleton, cx } from "@/components/ui";
+import { Button, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
 import { Avatar, NumberTicker, TierChip } from "@/components/fx";
 
 const PAGE = 50;
@@ -143,6 +144,7 @@ function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
 export default function Ranking() {
   const w = useWallet();
   const [pages, setPages] = useState(1);
+  const [view, setView] = useState<"creators" | "circles">("creators");
   const { data, error, loading } = useApi<R>(`/v1/ranking?limit=${PAGE * pages}`);
   return (
     <div className="space-y-8">
@@ -166,10 +168,25 @@ export default function Ranking() {
           ))}
         </dl>
       </header>
+      <EpochClock />
       {error && <Notice tone="red">{error}</Notice>}
       {data && data.entries.length > 0 && <Podium entries={data.entries.slice(0, 3)} me={w.address} />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <div className="min-w-0">
+          <div className="mb-4">
+            <Tabs
+              tabs={[
+                { id: "creators", label: "Creators" },
+                { id: "circles", label: "Circles" },
+              ]}
+              value={view}
+              onChange={setView}
+            />
+          </div>
+          {view === "circles" ? (
+            <CircleBoard />
+          ) : (
+          <>
           <Card className="p-0 sm:p-0">
             {loading && !data ? (
               <Skeleton className="m-6 h-64" />
@@ -226,6 +243,8 @@ export default function Ranking() {
               Show more
             </Button>
           )}
+          </>
+          )}
         </div>
         <div className="min-w-0 space-y-6">
           <Standing />
@@ -233,6 +252,113 @@ export default function Ranking() {
           <HowMindshare />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The open epoch's real closing time, counted down each second. The ranking itself is live: it moves after every scored post. */
+function EpochClock() {
+  const epoch = useApi<EpochNow>("/v1/epochs/current").data;
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!epoch || now === null) return <Skeleton className="h-12" />;
+  const ms = Math.max(0, new Date(epoch.endsAt).getTime() - now);
+  const d = Math.floor(ms / 86_400_000);
+  const h = Math.floor((ms % 86_400_000) / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  const sec = Math.floor((ms % 60_000) / 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-[var(--radius-panel)] border border-line bg-surface px-5 py-3 text-sm">
+      <p className="text-muted">
+        <span className="font-medium text-ink">Live.</span> The ranking moves after every scored post. Tiers and mindshare settle when epoch {epoch.epochId} closes on{" "}
+        {dateShort(epoch.endsAt)}.
+      </p>
+      <p className="flex items-baseline gap-2" aria-label={ms > 0 ? `Epoch ${epoch.epochId} closes in ${d} days, ${h} hours and ${m} minutes` : `Epoch ${epoch.epochId} is closing`}>
+        <span className="label" aria-hidden>
+          Closes in
+        </span>
+        <span className="num font-semibold" aria-hidden>
+          {ms > 0 ? `${d}d ${two(h)}:${two(m)}:${two(sec)}` : "closing now"}
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** Circles: creators joined by smart engagement, a reply or quote on another creator's scored post. */
+function CircleBoard() {
+  const w = useWallet();
+  const { data, error, loading } = useApi<C>("/v1/circles");
+  if (error) return <Notice tone="red">{error}</Notice>;
+  if (loading && !data) return <Skeleton className="h-64" />;
+  const list = data?.circles ?? [];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm leading-relaxed text-muted">
+        A circle forms when ranked creators reply to or quote each other&apos;s scored posts on X. Every link below is one of those interactions, recorded by RialFi. Circles are ordered by
+        their members&apos; combined points.
+      </p>
+      {list.length === 0 ? (
+        <Card>
+          <Empty title="No circles yet">
+            The first one forms when a ranked creator replies to or quotes another creator&apos;s scored post, and logs it under Smart engagement in their Passport.
+          </Empty>
+        </Card>
+      ) : (
+        <ol className="space-y-3">
+          {list.map((c) => {
+            const mine = !!data?.mine && data.mine.rank === c.rank;
+            const lead = c.lead.xHandle ? `@${c.lead.xHandle}` : c.lead.displayName ?? shortAddr(c.lead.address);
+            return (
+              <li key={c.rank} className={cx("rounded-[var(--radius-panel)] border bg-surface p-5", mine ? "border-ink" : "border-line")} aria-current={mine ? "true" : undefined}>
+                <div className="flex flex-wrap items-baseline justify-between gap-3">
+                  <div className="flex items-baseline gap-3">
+                    <span className="num text-2xl font-semibold tracking-[-0.04em] text-muted">{c.rank}</span>
+                    <h3 className="text-base">
+                      {lead}&apos;s circle
+                      {mine && <span className="ml-2 text-xs font-normal text-muted">yours</span>}
+                    </h3>
+                  </div>
+                  <span className="num text-lg font-semibold">{num(c.totalPoints, 1)}</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-3 gap-4 text-sm sm:max-w-md">
+                  {(
+                    [
+                      ["Members", c.size],
+                      ["Links", c.links],
+                      ["Interactions", c.interactions],
+                    ] as const
+                  ).map(([k, v]) => (
+                    <div key={k}>
+                      <dt className="label">{k}</dt>
+                      <dd className="num mt-0.5 font-semibold">{num(v)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <ul className="mt-4 flex flex-wrap gap-2">
+                  {c.members.map((m) => {
+                    const you = !!w.address && m.address.toLowerCase() === w.address.toLowerCase();
+                    const name = m.xHandle ? `@${m.xHandle}` : m.displayName ?? shortAddr(m.address);
+                    return (
+                      <li key={m.address} className="flex items-center gap-2 rounded-[var(--radius-control)] border border-line py-1 pl-1 pr-2.5 text-[13px]">
+                        <Avatar seed={m.address} label={name} size={22} />
+                        <span className="font-medium">{name}</span>
+                        {you && <span className="text-muted">you</span>}
+                        <span className="num text-muted">{num(m.totalPoints, 1)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }

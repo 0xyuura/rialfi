@@ -309,3 +309,36 @@ export function nextTierTarget(args: { tier: number; points: number; ranked: num
   const pointsNeeded = holder === null ? 0 : Math.max(0, Math.round((holder - args.points) * 10) / 10);
   return { nextTier: args.tier + 1, nextName: tierName(args.tier + 1), targetRank, pointsNeeded };
 }
+
+/* ---------------- Plain-word readings and the quality / engagement split ---------------- */
+
+/** A judge score on the 0 to 5 scale, read as a word, so the number is never the only explanation. */
+export function qualityWord(score: number): "Weak" | "Fair" | "Good" | "High" | "Very high" {
+  if (score >= 4.5) return "Very high";
+  if (score >= 3.5) return "High";
+  if (score >= 2.5) return "Good";
+  if (score >= 1.5) return "Fair";
+  return "Weak";
+}
+
+/** The log-damped engagement value in [0, 1], read as a word. */
+export function engagementWord(q: number): "Quiet" | "Modest" | "Strong" | "Very strong" {
+  if (q >= 0.75) return "Very strong";
+  if (q >= 0.5) return "Strong";
+  if (q >= 0.25) return "Modest";
+  return "Quiet";
+}
+
+/**
+ * Splits a post's final points into the part its quality earned and the part its engagement earned.
+ * Exact for submissionPoints(): both parts share the same gate multiplier and platform factor,
+ * so the split follows the two weighted terms 0.65·Q_qual and 0.35·Q_eng.
+ * Quality is judged once; engagement can still grow until the epoch closes.
+ */
+export function pointsSplit(finalPoints: number, qualityQ: number, engagementQ: number): { quality: number; engagement: number } {
+  const q = SCORING.submissionMix.qual * Math.max(0, qualityQ);
+  const e = SCORING.submissionMix.eng * Math.max(0, engagementQ);
+  if (!(finalPoints > 0) || q + e <= 0) return { quality: 0, engagement: 0 };
+  const quality = (finalPoints * q) / (q + e);
+  return { quality, engagement: finalPoints - quality };
+}

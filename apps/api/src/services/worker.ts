@@ -75,9 +75,22 @@ async function storeEvals(q: Queryable, submissionId: string, round: number, res
 
 const asEvals = (rs: Awaited<ReturnType<typeof evaluateAll>>): ModelEvaluation[] => rs.map((r) => ({ provider: r.evaluator.provider, modelId: r.evaluator.modelId, output: r.output }));
 
+/** The campaign's structured brief, appended to the knowledge base so every judge checks the same rules. */
+export function briefRules(s: Row): string {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+  const keyPoints = list(s.key_points);
+  const mention = list(s.must_mention);
+  const avoid = list(s.avoid);
+  const parts: string[] = [];
+  if (keyPoints.length) parts.push(`Points a strong post makes:\n${keyPoints.map((x) => `- ${x}`).join("\n")}`);
+  if (mention.length) parts.push(`The post must mention: ${mention.join(", ")}. A post that does not is not following the rules (g_compliance).`);
+  if (avoid.length) parts.push(`The post should avoid:\n${avoid.map((x) => `- ${x}`).join("\n")}`);
+  return parts.length ? `\n\nCampaign brief rules:\n${parts.join("\n")}` : "";
+}
+
 export function payloadFor(ctx: Ctx, s: Row) {
   return buildUserPayload({
-    knowledgeBase: (s.knowledge_base as string | null) || ctx.cfg.defaultKnowledgeBase,
+    knowledgeBase: ((s.knowledge_base as string | null) || ctx.cfg.defaultKnowledgeBase) + briefRules(s),
     platform: s.platform as string,
     postedAt: (s.posted_at as Date).toISOString(),
     isThread: Boolean(s.is_thread),
@@ -115,7 +128,7 @@ export async function runPanel(ctx: Ctx, s: Row, opts: { forceFive?: boolean; on
   return { agg, escalationReasons, firstSpread: escalationReasons.length ? undefined : agg.qualitySpread };
 }
 
-const SUBMISSION_SQL = `SELECT s.*, cp.knowledge_base, c.rialo_address FROM submissions s
+const SUBMISSION_SQL = `SELECT s.*, cp.knowledge_base, cp.key_points, cp.must_mention, cp.avoid, c.rialo_address FROM submissions s
   LEFT JOIN campaigns cp ON cp.id=s.campaign_id JOIN creators c ON c.id=s.creator_id WHERE s.id=$1`;
 
 export async function processSubmission(ctx: Ctx, id: string) {

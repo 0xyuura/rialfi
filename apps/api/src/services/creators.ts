@@ -1,10 +1,11 @@
 import { getAddress, isAddress } from "viem";
-import { ONE_RLO, TIERS, tierName, type Hex } from "@rialfi/core";
+import { ONE_RLO, TIERS, pointsSplit, tierName, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import type { Session } from "./auth";
 import { checkinStatus } from "./checkin";
 import { listIdentities } from "./identities";
+import { COUNTED } from "./epoch-close";
 import { epochIdAt } from "./epochs";
 import { liveMindshare, standing } from "./tiers";
 
@@ -30,7 +31,7 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
   const score = await latestScore(ctx, id);
   const rep = c.current_rep_score as number;
   const epochId = epochIdAt(ctx, ctx.now());
-  const [live, rank, mindshare] = await Promise.all([
+  const [live, rank, mindshare, posts] = await Promise.all([
     one<{ pts: number; n: number }>(
       ctx.db,
       "SELECT COALESCE(SUM(final_points),0)::float AS pts, COUNT(*)::int AS n FROM submissions WHERE creator_id=$1 AND epoch_id=$2 AND status IN ('scored','disputed','finalized')",
@@ -38,7 +39,20 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     ),
     standing(ctx, id),
     liveMindshare(ctx.db, epochId),
+    many<{ p: number; q: number; e: number }>(
+      ctx.db,
+      `SELECT final_points::float8 AS p, q_qual::float8 AS q, q_eng::float8 AS e FROM submissions WHERE creator_id=$1 AND status IN ${COUNTED}`,
+      [id],
+    ),
   ]);
+  // Where the all-time points came from: each post's points split into what its quality and its engagement earned.
+  const split = posts.reduce(
+    (acc, r) => {
+      const x = pointsSplit(r.p, r.q, r.e);
+      return { quality: acc.quality + x.quality, engagement: acc.engagement + x.engagement };
+    },
+    { quality: 0, engagement: 0 },
+  );
   const tier = rank.tier;
   const ms = mindshare.get(id);
   return {
@@ -49,6 +63,7 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     tierName: tierName(tier),
     perks: TIERS.find((t) => t.id === tier)?.perks ?? null,
     ranking: { rank: rank.rank, ranked: rank.ranked, totalPoints: rank.totalPoints, next: rank.next },
+    pointsFrom: { quality: Math.round(split.quality * 10) / 10, engagement: Math.round(split.engagement * 10) / 10 },
     pillars: score ? { social: score.rep_social, onchain: score.rep_onchain, trust: score.rep_trust } : { social: 0, onchain: 0, trust: 0 },
     latestEpoch: score
       ? { epochId: score.epoch_id, mindshareBps: score.mindshare_bps, rank: score.rank_in_epoch, points: score.points, finalized: score.is_finalized }

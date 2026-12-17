@@ -47,6 +47,9 @@ Write one post that explains **what REX is** (Rialo's execution environment) to 
 
 No code needed. If you can explain what an execution environment does and why SVM compatibility matters to developers, you have the post.`,
     checklist: ["Mention @RialoHQ", "Explain REX in your own words", "Give one example or comparison", "Optional: an image or diagram you made"],
+    keyPoints: ["What an execution environment does, in plain words", "That REX runs on RISC-V and still accepts SVM programs", "Why that matters to a developer coming from Solana"],
+    mustMention: ["@RialoHQ"],
+    avoid: ["Price talk or token predictions", "Tagging other projects to farm reach", "Pasting AI text you did not rewrite"],
     example:
       "Think of REX as the kitchen where Rialo smart contracts get cooked. It runs on RISC-V, but it still takes recipes written for Solana's SVM, so a Solana developer does not have to start over. @RialoHQ",
   },
@@ -64,6 +67,9 @@ Describe one **real use case** for Web Calls on Rialo and explain the trust mode
 
 Strong posts here count toward the partner allowlist gate, which opens at the Conduit tier.`,
     checklist: ["Mention @RialoHQ", "One concrete use case", "Explain what the TEE attests", "A flow diagram helps a lot"],
+    keyPoints: ["One real use case where a contract needs data from the web", "That the call runs inside a TEE and the response comes with an attestation", "What a separate oracle network would have cost or required"],
+    mustMention: ["@RialoHQ"],
+    avoid: ["Claiming Web Calls need no trust at all", "Price talk or token predictions", "Tagging other projects to farm reach"],
     example:
       "Why @RialoHQ Web Calls change how weather insurance gets built. 1/ The contract calls the weather API itself over HTTPS. 2/ The call runs in a TEE, so the response comes with an attestation. 3/ No separate oracle network to pay or trust.",
   },
@@ -81,6 +87,9 @@ Build or design something that uses Reactive Transactions, then show the code, a
 
 Open to Signal tier and above.`,
     checklist: ["Mention @RialoHQ", "Include original code, a diagram or a demo", "Explain the trigger condition and what could go wrong"],
+    keyPoints: ["What the transaction does and the condition that triggers it", "Code, a diagram or a demo you made", "What happens if the condition never fires or fires twice"],
+    mustMention: ["@RialoHQ"],
+    avoid: ["Copied example code without your own changes", "Screenshots of other people's work", "Price talk or token predictions"],
     example: null,
   },
 ] as const;
@@ -102,12 +111,12 @@ export async function seed(db: Db, cfg = loadConfig()) {
   for (const c of SEED_CAMPAIGNS) {
     await db.query(
       `INSERT INTO campaigns(slug, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, min_tier, status, starts_at, ends_at,
-          difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14,$15)
+          difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        ON CONFLICT (slug) DO UPDATE SET title=EXCLUDED.title, brief_markdown=EXCLUDED.brief_markdown, knowledge_base_cid=EXCLUDED.knowledge_base_cid,
          reward_mode=EXCLUDED.reward_mode, min_tier=EXCLUDED.min_tier, status='active', ends_at=EXCLUDED.ends_at, difficulty=EXCLUDED.difficulty,
          benefit_label=EXCLUDED.benefit_label, knowledge_base=EXCLUDED.knowledge_base, checklist=EXCLUDED.checklist, example_post=EXCLUDED.example_post,
-         access_gate_id=EXCLUDED.access_gate_id`,
+         access_gate_id=EXCLUDED.access_gate_id, key_points=EXCLUDED.key_points, must_mention=EXCLUDED.must_mention, avoid=EXCLUDED.avoid`,
       [
         c.slug,
         PARTNER,
@@ -124,6 +133,9 @@ export async function seed(db: Db, cfg = loadConfig()) {
         JSON.stringify(c.checklist),
         c.example,
         c.gateId,
+        JSON.stringify(c.keyPoints),
+        JSON.stringify(c.mustMention),
+        JSON.stringify(c.avoid),
       ],
     );
   }

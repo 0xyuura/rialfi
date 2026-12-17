@@ -1,3 +1,5 @@
+import { engagementWord, pointsSplit, qualityWord } from "@rialfi/core";
+
 /**
  * "Why this score?" — turns raw panel output into jargon-free feedback (blueprint §1, /passport history).
  */
@@ -52,10 +54,12 @@ export function buildExplainer(s: Row, evals: Row[]) {
   const tq = Number(s.tq_score ?? 0);
   const me = Number(s.me_score ?? 0);
   const quality = [
-    { key: "ep", label: "Depth", score: ep, max: 5 },
-    { key: "tq", label: "Technical accuracy", score: tq, max: 5 },
-    { key: "me", label: "Original media", score: me, max: 5 },
+    { key: "ep", label: "Depth", score: ep, max: 5, word: qualityWord(ep) },
+    { key: "tq", label: "Technical accuracy", score: tq, max: 5, word: qualityWord(tq) },
+    { key: "me", label: "Original media", score: me, max: 5, word: qualityWord(me) },
   ];
+  const qEngNow = Number(s.q_eng ?? 0);
+  const split = pointsSplit(Number(s.final_points ?? 0), Number(s.q_qual ?? 0), qEngNow);
   const passed = gates.every((g) => g.score >= 1);
   const tips: string[] = [];
   for (const f of (s.slop_flags as string[] | null) ?? []) if (SLOP_COPY[f]) tips.push(SLOP_COPY[f]!);
@@ -71,7 +75,8 @@ export function buildExplainer(s: Row, evals: Row[]) {
       : `At least one gate scored 0, so the post earns 0 points and the $RLO deposit is not refunded. ${reasoning.quality_summary ?? ""}`.trim(),
     gates,
     quality,
-    engagement: { qEng: Number(s.q_eng ?? 0), replyQuality: Number(s.reply_quality ?? 0) },
+    engagement: { qEng: qEngNow, word: engagementWord(qEngNow), replyQuality: Number(s.reply_quality ?? 0) },
+    points: { total: Number(s.final_points ?? 0), quality: split.quality, engagement: split.engagement },
     panel: { models: evals.length, escalated: ((s.escalation_reasons as string[] | null) ?? []).length > 0, spread: s.quality_spread === null ? null : Number(s.quality_spread) },
     tips: tips.slice(0, 3),
   };
