@@ -74,7 +74,7 @@ export function CheckInCard({ status, onDone }: { status: CheckinStatus; onDone:
         Streak <span className="font-semibold tabular-nums text-ink">{status.currentStreak}</span> {status.currentStreak === 1 ? "day" : "days"}, best <span className="font-semibold tabular-nums text-ink">{status.bestStreak}</span>
       </PanelHead>
 
-      <ol className="mt-5 grid grid-cols-7 gap-1" aria-label="Last 7 days">
+      <ol data-fx="seq" className="mt-5 grid grid-cols-7 gap-1" aria-label="Last 7 days">
         {status.calendar7d.map((d) => {
           const s = DAY[d.status];
           return (

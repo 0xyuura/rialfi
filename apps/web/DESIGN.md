@@ -42,7 +42,7 @@ of the page explains where that figure came from.
 - Header: solid, 56px, nav centred in a three-column grid, active item underlined in ink.
   On mobile a solid bottom tab bar, the active item marked by an ink bar above it.
 - Underline tabs; a segmented control only for the theme switch and filters.
-- One fade-up entrance (240ms) per page section, once, on load.
+- Entrances as in Revision 7 below. The fade-up stays only for the account menu and the modal.
 - Four gate lights reporting each gate's real verdict; three quality bars out of 5; a 7-day check-in
   strip; a 3-step onboarding list shown only until done.
 - Five navigation items: Home, Campaigns, Submit, Leaderboard, Passport.
@@ -103,6 +103,35 @@ Passport, preloader and background figure. Allowed:
 - Motion only on scroll, a one-time entrance after load, and pointer parallax by depth. Nothing moves on
   its own after that. Strangers are kept off the copy's side of the screen.
 
+## Revision 7 (December 2026): drawn containers and figures that arrive by their own measure
+
+The owner asked for motion on every card and column that does not look like everyone else's. The
+generic answer, a fade-up on each section and a lift on each card, is what reads as generated, so it is
+withdrawn. Instead each thing enters in the way its content works, once, the first time it comes into
+view (`components/fx-root.tsx`, rules in `globals.css` under "entrances"):
+
+- Frame: a panel draws its own outline in ink, clockwise from the top left, and the ink settles into its
+  line; its text fades in behind the pen. It is the RialFi tile from the opening, drawn around each panel.
+  One pass, no glow, nothing travelling round it afterwards (that would be the withdrawn border beam).
+- Rows: a board fills like a wave going down and across. Each row is uncovered left to right, cell by cell,
+  so the columns arrive in reading order. Gaps shrink as the rows go on; the tenth row onward share a start.
+- Columns: a row of figures or steps is ruled from the top down, left to right, with its divider line.
+- Figures: every real number rolls up digit by digit like a counter (the last two digits turn once more),
+  and rolls again when a sync changes it. Screen readers get the value only.
+- Bars measure from zero to their value; the tier ladder climbs one bar at a time.
+- Sequences that happen in order (gate verdicts, checks, check-in days, steps, tiers on the Passport)
+  appear in that order.
+- The page's one headline comes up out of its own line. A profile cover is uncovered from the top down.
+- Hover on a board row: an ink edge grows down its left side, the edge that marks your own row.
+  Buttons give a little under a press (scale 0.97).
+- Rows that appear later, from a search, a filter, a tab or "Show more", appear at once: motion answers
+  arriving on a page, not every toggle. Nothing is hidden when reduced motion is on or the script fails.
+- Easing: `cubic-bezier(0.23, 1, 0.32, 1)` for entrances, `cubic-bezier(0.65, 0, 0.35, 1)` for the drawn
+  outline. Boards finish inside about 0.9 s, figures inside about 1.2 s.
+
+Project skills used for this: `frontend-design` (Anthropic), `emil-design-eng` and `choreograph`
+(Emil Kowalski), in `.claude/skills`.
+
 ## Not allowed
 
 Gradient text, gradient-filled cards, glass or blurred panels, glows, blobs, pointer spotlights, border
@@ -115,7 +144,6 @@ results drawn in divs. Every number shown comes from the API or the scoring code
 - Radius: 6px controls, 10px panels, 4px chips; avatars are rounded squares. Only spinners and verdict
   dots are round.
 - Panels are flat: a 1px line, no shadow. Only the modal casts one. One level of panel; no cards inside cards.
-- Motion: 120ms for hover and press, 240ms for entrances, 600ms for the opening, all on
-  `cubic-bezier(0.2, 0, 0, 1)`.
+- Motion: 120ms for hover and press, Revision 7's timings for entrances, 600ms for the opening.
 - Metadata goes in labelled pairs (`Closes in` / `12d`) or a definition list, not in dot-joined strings.
 - Status uses words first ("Passed", "Rejected: duplicate"), colour second.

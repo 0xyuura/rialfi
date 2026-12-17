@@ -1,65 +1,52 @@
 "use client";
 
-/* Board pieces (DESIGN.md, revision 4): NumberTicker for real figures, Avatar generated from the wallet
-   address, and TierChip, which shows the tier as a name and a six-step ladder. */
+/* Board pieces (DESIGN.md, revisions 4 and 7): the panel outline, the rolling figure, Avatar generated from the
+   wallet address, and TierChip, which shows the tier as a name and a six-step ladder that climbs into place. */
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { cx } from "./ui";
+import type { CSSProperties, ReactNode } from "react";
+import { Trace, cx } from "./ui";
+export { Trace };
 
-/** A panel you open or act on: the border darkens under the pointer, nothing else moves. */
+/** A panel you open or act on: it draws its outline once, then the border darkens under the pointer. */
 export function SpotlightCard({ children, className, as: As = "div", style }: { children: ReactNode; className?: string; as?: "div" | "article" | "section" | "li"; style?: CSSProperties }) {
   return (
-    <As style={style} className={cx("rounded-[var(--radius-panel)] border border-line bg-surface transition-colors duration-[120ms] hover:border-line-strong", className)}>
+    <As data-fx="frame" style={style} className={cx("relative rounded-[var(--radius-panel)] border border-line bg-surface transition-colors duration-[120ms] hover:border-line-strong", className)}>
       {children}
+      <Trace />
     </As>
   );
 }
 
-const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** A real figure that counts up once when it scrolls into view. Screen readers get the final value only. */
-export function NumberTicker({ value, format = (n) => String(Math.round(n)), duration = 1100, className }: { value: number; format?: (n: number) => string; duration?: number; className?: string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState<number | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || reduced()) {
-      setShown(value);
-      return;
-    }
-    let raf = 0;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
-        io.disconnect();
-        const t0 = performance.now();
-        const tick = (t: number) => {
-          const p = Math.min(1, (t - t0) / duration);
-          setShown(value * (1 - Math.pow(1 - p, 3)));
-          if (p < 1) raf = requestAnimationFrame(tick);
-        };
-        raf = requestAnimationFrame(tick);
-      },
-      { threshold: 0.3 },
-    );
-    io.observe(el);
-    return () => {
-      io.disconnect();
-      cancelAnimationFrame(raf);
-    };
-  }, [value, duration]);
+/** Each digit of a real figure rolls up to its value, like a counter, the first time it is on screen, and again
+ *  whenever the value changes. The last two digits turn once more than the rest. Screen readers get the value. */
+export function NumberTicker({ value, format = (n) => String(Math.round(n)), className }: { value: number; format?: (n: number) => string; duration?: number; className?: string }) {
   const final = format(value);
+  const chars = [...final];
+  let digitsLeft = chars.filter((c) => c >= "0" && c <= "9").length;
+  let d = 0;
   return (
-    <span ref={ref} className={cx("num", className)}>
-      <span aria-hidden className="inline-grid">
-        {/* The final value reserves the width so the layout never jumps while counting. */}
-        <span className="invisible col-start-1 row-start-1">{final}</span>
-        <span className="col-start-1 row-start-1">{format(shown ?? 0)}</span>
+    <span data-fx="odo" className={cx("num", className)}>
+      <span aria-hidden className="odo-row">
+        {chars.map((c, i) => {
+          const fromRight = chars.length - i;
+          if (c < "0" || c > "9") return <span key={`c${fromRight}`} className="odo-ch">{c}</span>;
+          const n = Number(c);
+          const t = digitsLeft-- <= 2 ? n + 10 : n;
+          const delay = [0, 60, 110, 150, 180, 200, 215, 225][Math.min(d++, 7)];
+          return (
+            <span key={`d${fromRight}`} className="odo">
+              <span className="odo-strip" style={{ "--t": t, "--dl": `${delay}ms` } as CSSProperties}>
+                {DIGITS}
+              </span>
+            </span>
+          );
+        })}
       </span>
       <span className="sr-only">{final}</span>
     </span>
   );
 }
+const DIGITS = Array.from({ length: 20 }, (_, i) => <span key={i}>{i % 10}</span>);
 
 function hash(s: string) {
   let h = 2166136261;
@@ -118,19 +105,10 @@ export function TierChip({ tier, name, className }: { tier: number; name: string
 
 export function TierLadder({ tier, className }: { tier: number; className?: string }) {
   return (
-    <span aria-hidden className={cx("inline-flex h-2.5 items-end gap-[1.5px]", className)}>
+    <span aria-hidden data-fx="ladder" className={cx("inline-flex h-2.5 items-end gap-[1.5px]", className)}>
       {[1, 2, 3, 4, 5, 6].map((i) => (
         <span key={i} className={cx("w-[2.5px] rounded-[1px] bg-current", i > tier && "opacity-25")} style={{ height: `${25 + i * 12.5}%` }} />
       ))}
     </span>
-  );
-}
-
-/** Section entrance: fades up once on load. `delay` staggers siblings. */
-export function Rise({ children, delay = 0, className, as: As = "div" }: { children: ReactNode; delay?: number; className?: string; as?: "div" | "section" | "header" }) {
-  return (
-    <As className={cx("fx-rise", className)} style={{ "--d": `${delay}ms` } as CSSProperties}>
-      {children}
-    </As>
   );
 }

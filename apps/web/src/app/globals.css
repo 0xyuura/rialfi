@@ -99,6 +99,8 @@
   --radius-control: 6px;
   --shadow-panel: 0 0 #0000;
   --ease-out-quint: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-draw: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 html {
@@ -158,7 +160,7 @@ p {
 }
 
 
-/* One fade-up entrance per section, once. --d staggers siblings. */
+/* A one-off fade-up, kept for things the reader opens: the account menu and the modal. */
 .fx-rise {
   animation: rise 0.24s cubic-bezier(0.2, 0, 0, 1) both;
   animation-delay: var(--d, 0ms);
@@ -166,6 +168,166 @@ p {
 @keyframes rise {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
+}
+
+/* ---------------------------------------------------------------- entrances (DESIGN.md, revision 7)
+   Every rule that hides or moves something sits under html.fx (set only when motion is allowed) and applies
+   only until components/fx-root.tsx marks the element data-in. data-in="1" plays the entrance once;
+   data-in="done" removes these rules, so later rows appear at once. --fx-i is a row's place in its board and
+   --fx-c a cell's column, so a board fills like a wave going down and across. */
+
+/* Row and column offsets: gaps shrink as the group goes on, and the tenth row onward share one start. */
+[data-fx~="rows"] > :nth-child(2) { --fx-i: 55ms; }
+[data-fx~="rows"] > :nth-child(3) { --fx-i: 100ms; }
+[data-fx~="rows"] > :nth-child(4) { --fx-i: 140ms; }
+[data-fx~="rows"] > :nth-child(5) { --fx-i: 175ms; }
+[data-fx~="rows"] > :nth-child(6) { --fx-i: 205ms; }
+[data-fx~="rows"] > :nth-child(7) { --fx-i: 230ms; }
+[data-fx~="rows"] > :nth-child(8) { --fx-i: 250ms; }
+[data-fx~="rows"] > :nth-child(9) { --fx-i: 265ms; }
+[data-fx~="rows"] > :nth-child(n + 10) { --fx-i: 275ms; }
+[data-fx~="rows"] > tr > :nth-child(2),
+[data-fx~="cols"] > :nth-child(2) { --fx-c: 70ms; }
+[data-fx~="rows"] > tr > :nth-child(3),
+[data-fx~="cols"] > :nth-child(3) { --fx-c: 125ms; }
+[data-fx~="rows"] > tr > :nth-child(4),
+[data-fx~="cols"] > :nth-child(4) { --fx-c: 170ms; }
+[data-fx~="rows"] > tr > :nth-child(5),
+[data-fx~="cols"] > :nth-child(5) { --fx-c: 205ms; }
+[data-fx~="rows"] > tr > :nth-child(n + 6),
+[data-fx~="cols"] > :nth-child(n + 6) { --fx-c: 230ms; }
+
+/* Frame: the panel draws its own outline in ink, clockwise from the top left, then the ink settles into the
+   panel's line. The tile around the network at the end of the opening is drawn the same way. */
+.fx-trace {
+  display: none;
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  overflow: hidden;
+  pointer-events: none;
+}
+.fx-trace rect {
+  fill: none;
+  stroke: var(--c-ink);
+  stroke-width: 2;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+}
+html.fx [data-fx~="frame"]:not([data-in="done"]) > .fx-trace { display: block; }
+html.fx [data-fx~="frame"]:not([data-in]) { border-color: transparent; }
+html.fx [data-fx~="frame"]:not([data-fx~="cols"], [data-fx~="rows"]):not([data-in]) > :not(.fx-trace, [data-fx], :has([data-fx~="rows"], [data-fx~="cols"])) { opacity: 0; }
+html.fx [data-fx~="frame"][data-in="1"] { animation: fx-hold-line 0.62s linear backwards; animation-delay: var(--fx-i, 0ms); }
+html.fx [data-fx~="frame"][data-in="1"] > .fx-trace rect { animation: fx-trace 0.86s var(--ease-draw) both; animation-delay: var(--fx-i, 0ms); }
+html.fx [data-fx~="frame"]:not([data-fx~="cols"], [data-fx~="rows"])[data-in="1"] > :not(.fx-trace, [data-fx], :has([data-fx~="rows"], [data-fx~="cols"])) {
+  animation: fx-fade 0.34s ease both;
+  animation-delay: calc(var(--fx-i, 0ms) + 0.16s);
+}
+@keyframes fx-hold-line { from, to { border-color: transparent; } }
+@keyframes fx-trace {
+  0% { stroke-dashoffset: 100; opacity: 1; }
+  70% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes fx-fade { from { opacity: 0; } }
+
+/* Rows: each row is uncovered left to right, cell by cell, so the columns arrive in reading order. */
+html.fx [data-fx~="rows"]:not([data-in]) > :not(tr, .fx-trace),
+html.fx [data-fx~="rows"]:not([data-in]) > tr > * { clip-path: inset(0 100% 0 0); }
+html.fx [data-fx~="rows"][data-in="1"] > :not(tr, .fx-trace),
+html.fx [data-fx~="rows"][data-in="1"] > tr > * {
+  animation: fx-wipe 0.56s var(--ease-out) both;
+  animation-delay: calc(var(--fx-i, 0ms) + var(--fx-c, 0ms));
+}
+@keyframes fx-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* Columns: each column is ruled from the top down, left to right; its divider line comes down with it. */
+html.fx [data-fx~="cols"]:not([data-in]) > :not(.fx-trace) { clip-path: inset(0 0 100% 0); }
+html.fx [data-fx~="cols"][data-in="1"] > :not(.fx-trace) {
+  animation: fx-rule 0.7s var(--ease-out) both;
+  animation-delay: var(--fx-c, 0ms);
+}
+@keyframes fx-rule { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* Sequence: things that happen in order (gate verdicts, check-in days, steps) appear in that order. */
+html.fx [data-fx~="seq"]:not([data-in]) > * { opacity: 0; transform: scale(0.86); }
+html.fx [data-fx~="seq"][data-in="1"] > * { animation: fx-pop 0.36s var(--ease-out) both; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(2) { animation-delay: 70ms; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(3) { animation-delay: 130ms; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(4) { animation-delay: 180ms; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(5) { animation-delay: 220ms; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(6) { animation-delay: 250ms; }
+html.fx [data-fx~="seq"][data-in="1"] > :nth-child(n + 7) { animation-delay: 270ms; }
+@keyframes fx-pop { from { opacity: 0; transform: scale(0.86); } }
+
+/* Title: the page's one headline comes up out of its own line. */
+html.fx [data-fx~="title"]:not([data-in]) { clip-path: inset(100% 0 0 0); }
+html.fx [data-fx~="title"][data-in="1"] { animation: fx-title 0.62s var(--ease-out) both; }
+@keyframes fx-title {
+  from { clip-path: inset(100% 0 -0.2em 0); transform: translateY(0.4em); }
+  to { clip-path: inset(-0.2em 0 -0.2em 0); transform: none; }
+}
+
+/* Reveal: a cover image is uncovered from the top down, once. */
+html.fx [data-fx~="reveal"]:not([data-in]) { clip-path: inset(0 0 100% 0 round var(--radius-panel)); }
+html.fx [data-fx~="reveal"][data-in="1"] { animation: fx-reveal 0.8s var(--ease-out) both; }
+@keyframes fx-reveal {
+  from { clip-path: inset(0 0 100% 0 round var(--radius-panel)); }
+  to { clip-path: inset(0 0 0 0 round var(--radius-panel)); }
+}
+
+/* Bar: a measured length grows from its start to the value. */
+[data-fx~="bar"] { transform-origin: left center; }
+html.fx [data-fx~="bar"]:not([data-in]) { transform: scaleX(0); }
+html.fx [data-fx~="bar"][data-in="1"] {
+  animation: fx-measure 0.8s var(--ease-out) both;
+  animation-delay: calc(var(--fx-i, 0ms) + var(--fx-c, 0ms) + 0.12s);
+}
+@keyframes fx-measure { from { transform: scaleX(0); } }
+
+/* Ladder: the tier's bars climb one after another, the empty steps last. */
+html.fx [data-fx~="ladder"]:not([data-in]) > * { transform: scaleY(0.15); }
+[data-fx~="ladder"] > * { transform-origin: bottom; }
+html.fx [data-fx~="ladder"][data-in="1"] > * { animation: fx-climb 0.4s var(--ease-out) both; }
+html.fx [data-fx~="ladder"][data-in="1"] > :nth-child(2) { animation-delay: 45ms; }
+html.fx [data-fx~="ladder"][data-in="1"] > :nth-child(3) { animation-delay: 85ms; }
+html.fx [data-fx~="ladder"][data-in="1"] > :nth-child(4) { animation-delay: 120ms; }
+html.fx [data-fx~="ladder"][data-in="1"] > :nth-child(5) { animation-delay: 150ms; }
+html.fx [data-fx~="ladder"][data-in="1"] > :nth-child(6) { animation-delay: 175ms; }
+@keyframes fx-climb { from { transform: scaleY(0.15); } }
+
+/* Odometer: each digit is a strip of 0 to 9 twice over; --t is the cell to stop on. */
+.odo-row { display: inline-flex; }
+.odo,
+.odo-ch { display: block; height: 1.1em; line-height: 1.1em; }
+.odo { overflow: hidden; }
+.odo-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--t) * -1.1em));
+  transition: transform 0.95s var(--ease-out);
+}
+.odo-strip > * { height: 1.1em; }
+html.fx [data-fx~="odo"]:not([data-in]) .odo-strip { transform: none; }
+html.fx [data-fx~="odo"][data-in="1"] .odo-strip { transition-delay: calc(var(--fx-i, 0ms) + var(--dl, 0ms)); }
+
+/* Row hover: an ink edge grows down the row's left side, the same edge that marks your own row. */
+.fx-row > :first-child,
+.fx-edge { position: relative; }
+.fx-row > :first-child::before,
+.fx-edge::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--c-ink);
+  transform: scaleY(0);
+  transition: transform 0.16s var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fx-row:hover > :first-child::before,
+  .fx-edge:hover::before { transform: scaleY(1); }
 }
 
 /* Arrow that moves on hover inside a button that leads somewhere. */

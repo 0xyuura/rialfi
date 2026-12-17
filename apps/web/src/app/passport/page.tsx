@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState } from "react";
 import type { Address, Hex } from "viem";
 import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { api, mediaSrc, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
@@ -101,7 +101,7 @@ function PassportCard() {
             <div className="text-xs text-[#9ba5b0]">total points</div>
           </div>
         </div>
-        <ol className="relative mt-6 grid grid-cols-7 gap-1" aria-label="Tiers">
+        <ol data-fx="seq" className="relative mt-6 grid grid-cols-7 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
             <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
               <div className={cx("h-1 rounded-[1px]", t.id > 0 && t.id <= me.tier ? "bg-[#4fd1c5]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
@@ -111,7 +111,7 @@ function PassportCard() {
         </ol>
         <p className="relative mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
         {me.pointsFrom && me.ranking.totalPoints > 0 && (
-          <dl className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs">
+          <dl data-fx="cols" className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs">
             <div>
               <dt className="text-[#9ba5b0]">From quality</dt>
               <dd className="num mt-0.5 text-base font-semibold text-[#edf0f3]">
@@ -168,7 +168,7 @@ function Accounts() {
         RialFi scores posts from X only, and only from an account you have proved is yours.
       </PanelHead>
       {ids.length > 0 && (
-        <ul className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
+        <ul data-fx="rows" className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
           {ids.map((i) => (
             <li key={i.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
               <span>
@@ -192,7 +192,7 @@ function Accounts() {
 function EngagementList({ rows, dir }: { rows: EngagementRow[]; dir: "given" | "received" }) {
   if (!rows.length) return <p className="py-3 text-[13px] text-muted">{dir === "given" ? "Nothing logged this epoch." : "No ranked creator has replied to or quoted you this epoch."}</p>;
   return (
-    <ul className="divide-y divide-line">
+    <ul data-fx="rows" className="divide-y divide-line">
       {rows.slice(0, 6).map((r) => (
         <li key={r.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
           <div className="min-w-0">
@@ -250,10 +250,10 @@ function SmartEngagement() {
       <PanelHead title="Smart engagement" id="engagement">
         When a ranked creator replies to or quotes your scored post on X, it counts toward your mindshare. Higher tiers weigh more.
       </PanelHead>
-      <dl className="mt-5 grid grid-cols-3 gap-4 border-y border-line py-4">
+      <dl data-fx="cols" className="mt-5 grid grid-cols-3 gap-4 border-y border-line py-4">
         <div>
           <dt className="text-xs text-muted">Received this epoch</dt>
-          <dd className="num mt-1 text-xl">{d ? num(d.score, 2) : "…"}</dd>
+          <dd className="mt-1 text-xl">{d ? <NumberTicker value={d.score} format={(n) => num(n, 2)} /> : <span className="num">…</span>}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted">Live mindshare</dt>
@@ -460,7 +460,7 @@ function HistoryItem({ s }: { s: MySubmission }) {
           <p className="mt-1.5 line-clamp-2 text-sm">{clip(s.excerpt, 150)}</p>
         </div>
         <div className="text-right">
-          <div className="num text-lg">{s.points > 0 ? num(s.points, 1) : "0"}</div>
+          <div className="text-lg">{s.points > 0 ? <NumberTicker value={s.points} format={(n) => num(n, 1)} /> : <span className="num">0</span>}</div>
           <div className="text-[11px] text-muted">points</div>
         </div>
       </button>
@@ -557,7 +557,7 @@ function RloPanel() {
       </PanelHead>
       {msg && <p className="mt-3 text-[13px] text-muted">{msg}</p>}
       {s && (
-        <dl className="mt-4 divide-y divide-line text-sm">
+        <dl data-fx="rows" className="mt-4 divide-y divide-line text-sm">
           {[
             ["Held in escrow", s.heldAtto],
             ["Returned to you", s.refundedAtto],
@@ -603,7 +603,7 @@ function BlankPassport() {
       <div className="mt-1 text-xs text-[#99a1aa]">Soulbound. Cannot be transferred.</div>
       <div className="mt-12 text-[120px] font-semibold leading-none tracking-[-0.08em] text-white/90">R</div>
       <div className="absolute inset-x-7 bottom-16">
-        <ol className="grid grid-cols-6 gap-1.5">
+        <ol data-fx="seq" className="grid grid-cols-6 gap-1.5">
           {TIERS.filter((t) => t.id > 0).map((t) => (
             <li key={t.id}>
               <div className="h-1 rounded-[1px] bg-white/15" />
@@ -628,16 +628,16 @@ export default function Passport() {
   if (!w.ready) return null;
   if (!w.address)
     return (
-      <div className="fx-rise grid items-center gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:py-12">
+      <div className="grid items-center gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:py-12">
         <div className="max-w-xl">
-          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Your Passport</h1>
+          <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Your Passport</h1>
           <p className="mt-4 leading-relaxed text-muted">
             A soulbound token that carries your tier, your total points and the reason behind every score. It updates when an epoch closes, every {SCORING.epochDays} days, and cannot be transferred.
           </p>
           <Button className="mt-8" size="lg" arrow onClick={() => setOpen(true)}>
             Connect wallet
           </Button>
-          <dl className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-line pt-6">
+          <dl data-fx="cols" className="mt-10 grid max-w-md grid-cols-3 gap-6 border-t border-line pt-6">
             {(
               [
                 ["Content", SCORING.rep.social],
@@ -660,8 +660,8 @@ export default function Passport() {
   if (!w.me) return <Skeleton className="h-96" />;
   return (
     <div className="space-y-8">
-      <h1 className="fx-rise text-4xl sm:text-[52px] sm:leading-[1.02]">Passport</h1>
-      <div className="fx-rise grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]" style={{ "--d": "80ms" } as CSSProperties}>
+      <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Passport</h1>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
         <div className="min-w-0 space-y-6">
           <PassportCard />
           <Accounts />
@@ -671,11 +671,11 @@ export default function Passport() {
         <div className="min-w-0 space-y-6">
           <Card>
             <PanelHead title="Partner access">Partners open these to Passport holders by tier. No forms, no payment per post.</PanelHead>
-            <ul className="mt-5 divide-y divide-line">{gates.data ? gates.data.map((g) => <GateRow key={g.gate_id} g={g} />) : <Skeleton className="h-24" />}</ul>
+            <ul data-fx="rows" className="mt-5 divide-y divide-line">{gates.data ? gates.data.map((g) => <GateRow key={g.gate_id} g={g} />) : <Skeleton className="h-24" />}</ul>
           </Card>
           <Card>
             <PanelHead title="Your posts">Open one to see what each judge said. You can appeal a score for 48 hours.</PanelHead>
-            <ul className="mt-2 divide-y divide-line">
+            <ul data-fx="rows" className="mt-2 divide-y divide-line">
               {subs.loading ? (
                 <Skeleton className="mt-3 h-24" />
               ) : subs.data?.length ? (

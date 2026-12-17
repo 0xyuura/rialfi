@@ -44,7 +44,7 @@ function detect(url: string): "x_manual" | "other" | null {
 const STEPS = ["Paste the link", "Automatic checks", "Confirm"] as const;
 function Stepper({ step }: { step: 1 | 2 | 3 }) {
   return (
-    <ol className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Submission steps">
+    <ol data-fx="seq" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Submission steps">
       {STEPS.map((n, i) => {
         const s = i + 1;
         const state = s < step ? "done" : s === step ? "current" : "todo";
@@ -119,16 +119,16 @@ function SubmitWizard() {
   if (!w.ready) return null;
   if (!w.address)
     return (
-      <div className="fx-rise grid gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-12">
+      <div className="grid gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-12">
         <div className="max-w-xl">
-          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Submit a post</h1>
+          <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Submit a post</h1>
           <p className="mt-4 leading-relaxed text-muted">Paste the link to a post you wrote on X about Rialo. Your wallet is your RialFi account, and your first submission is free.</p>
           <Button className="mt-8" size="lg" arrow onClick={() => setConnectOpen(true)}>
             Connect wallet
           </Button>
           <ConnectModal open={connectOpen} onClose={() => setConnectOpen(false)} />
         </div>
-        <ol className="border-t border-ink text-sm">
+        <ol data-fx="rows" className="border-t border-ink text-sm">
           {(
             [
               ["Paste the link", "From your own X account, linked with a posted code.", "X only"],
@@ -138,7 +138,7 @@ function SubmitWizard() {
               ["Your verdict", "Points, the reason for each gate and a tip for the next post.", "Reasons"],
             ] as const
           ).map(([k, d, f]) => (
-            <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 border-b border-line py-4">
+            <li key={k} className="fx-edge grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 border-b border-line py-4">
               <div>
                 <div className="font-medium">{k}</div>
                 <div className="mt-1 text-[13px] leading-relaxed text-muted">{d}</div>
@@ -264,7 +264,7 @@ function SubmitWizard() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header>
-        <h1 className="fx-rise text-4xl sm:text-5xl">Submit a post</h1>
+        <h1 data-fx="title" className="text-4xl sm:text-5xl">Submit a post</h1>
         <p className="mt-2 text-muted">Paste a link to a post you wrote. Checks run first, and no $RLO moves until you confirm.</p>
       </header>
       <Stepper step={step} />
@@ -330,7 +330,7 @@ function SubmitWizard() {
         <div className="space-y-6">
           <Card>
             <PanelHead title="Checks">Nothing has been charged.</PanelHead>
-            <ul className="mt-4 space-y-2.5">
+            <ul data-fx="seq" className="mt-4 space-y-2.5">
               {pf.checks.map((c) => (
                 <li key={c.key} className="flex items-start gap-3 text-sm">
                   <span className={cx("mt-px w-4 shrink-0 text-center font-bold", c.ok ? "text-teal" : "text-red")} aria-label={c.ok ? "passed" : "failed"}>
@@ -364,7 +364,7 @@ function SubmitWizard() {
 
           <Card>
             <PanelHead title="If you submit" />
-            <div className="mt-4 grid grid-cols-3 gap-4">
+            <div data-fx="cols" className="mt-4 grid grid-cols-3 gap-4">
               <Metric label="Posts today" value={pf.quota.dailyUsed} unit={`of ${pf.quota.dailyMax}`} hint={`${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`} />
               <Metric label="Deposit" value={pf.usesFreeVoucher ? "Free" : rlo(pf.requiresRloDepositAtto).replace(" $RLO", "")} unit={pf.usesFreeVoucher ? undefined : "$RLO"} text={pf.usesFreeVoucher} hint={pf.usesFreeVoucher ? "Free first post" : pf.discountAppliedPct > 0 ? `${pf.discountAppliedPct}% off from your check-in` : undefined} />
               <Metric label="Likely points" value={`${num(pf.estimate.lowPoints)}–${num(pf.estimate.highPoints)}`} hint="If all four gates pass" />
@@ -398,7 +398,7 @@ function SubmitWizard() {
       {step === 3 && pf && (
         <Card className="space-y-6">
           <PanelHead title="Confirm" />
-          <dl className="divide-y divide-line text-sm">
+          <dl data-fx="rows" className="divide-y divide-line text-sm">
             {[
               ["Platform", PLATFORM_NAME[pf.platform]],
               ["Campaign", eligibleCampaigns.find((c) => c.slug === campaign)?.title ?? "None"],

@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS, TOP_TIER } from "@rialfi/core/client";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking } from "@/lib/api";
 import { dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
 import { CampaignGrid } from "@/components/campaign-card";
-import { Avatar, NumberTicker, SpotlightCard, TierChip, avatarColor, tierTone } from "@/components/fx";
+import { Avatar, NumberTicker, SpotlightCard, TierChip, Trace, avatarColor, tierTone } from "@/components/fx";
 import { CheckInCard } from "@/components/checkin";
 import { TierProgress } from "@/components/tier";
 import { ConnectModal } from "@/components/shell";
@@ -37,7 +37,7 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
     ["Open campaigns", campaigns ? campaigns.length : null],
   ];
   return (
-    <div className="overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
+    <div data-fx="frame" className="relative overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
         <div className="flex items-center gap-3">
           <span className="text-sm font-semibold">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
@@ -45,7 +45,7 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
         </div>
         <TextLink href="/leaderboard">Full leaderboard</TextLink>
       </div>
-      <dl className="grid grid-cols-2 border-b border-line md:grid-cols-4">
+      <dl data-fx="cols" className="grid grid-cols-2 border-b border-line md:grid-cols-4">
         {figs.map(([k, v], i) => (
           <div key={k} className={cx("px-5 py-5", "border-line", i % 2 === 1 && "border-l", i >= 2 && "max-md:border-t md:border-l")}>
             <dt className="label">{k}</dt>
@@ -60,7 +60,7 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left">
+            <tr data-fx="cols" className="text-left">
               <th className="label w-12 py-2.5 pl-5 font-medium">#</th>
               <th className="label py-2.5 font-medium">Creator</th>
               <th className="label hidden py-2.5 font-medium sm:table-cell">Tier</th>
@@ -68,9 +68,9 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
               <th className="label py-2.5 pr-5 text-right font-medium">Points</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-fx="rows">
             {top.map((e) => (
-              <tr key={e.address} className="border-t border-line">
+              <tr key={e.address} className="fx-row border-t border-line">
                 <td className="num py-3.5 pl-5 text-muted">{e.rank}</td>
                 <td className="py-3.5">
                   <span className="flex min-w-0 items-center gap-2.5">
@@ -84,17 +84,20 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
                 <td className="hidden py-3.5 md:table-cell">
                   <span className="flex items-center gap-3">
                     <span className="h-1.5 w-28 overflow-hidden rounded-[2px] bg-sunken">
-                      <span className="block h-full rounded-[2px] bg-ink" style={{ width: `${(e.mindshareBps / maxShare) * 100}%` }} />
+                      <span data-fx="bar" className="block h-full rounded-[2px] bg-ink" style={{ width: `${(e.mindshareBps / maxShare) * 100}%` }} />
                     </span>
                     <span className="num text-muted">{pct(e.mindshareBps)}</span>
                   </span>
                 </td>
-                <td className="num py-3.5 pr-5 text-right text-base font-semibold">{num(e.totalPoints, 1)}</td>
+                <td className="py-3.5 pr-5 text-right text-base font-semibold">
+                  <NumberTicker value={e.totalPoints} format={(n) => num(n, 1)} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+      <Trace />
     </div>
   );
 }
@@ -151,7 +154,7 @@ function HowScoring() {
                 <span className="num">{weight(v)}</span>
               </div>
               <div className="mt-1 h-1 rounded-[1px] bg-sunken">
-                <div className="h-full rounded-[1px] bg-ink" style={{ width: `${v * 100}%` }} />
+                <div data-fx="bar" className="h-full rounded-[1px] bg-ink" style={{ width: `${v * 100}%` }} />
               </div>
             </li>
           ))}
@@ -190,7 +193,7 @@ function HowScoring() {
         </h2>
         <p className="max-w-lg text-muted lg:justify-self-end">Every rule below is read from the scoring code. Your verdict comes back with the reason for each step and a tip for the next post.</p>
       </div>
-      <ol className="grid border-b border-line sm:grid-cols-2 lg:grid-cols-5">
+      <ol data-fx="cols" className="grid border-b border-line sm:grid-cols-2 lg:grid-cols-5">
         {steps.map((st, i) => (
           <li key={st.k} className={cx("relative py-6 text-sm leading-relaxed lg:px-5", i > 0 && "border-t border-line lg:border-l lg:border-t-0", i === 0 && "lg:pl-0", i % 2 === 1 && "sm:border-l sm:pl-5 lg:pl-5", i === 2 && "sm:border-l-0 sm:pl-0 lg:border-l lg:pl-5", i === 1 && "sm:border-t-0")}>
             <div className="label">{st.k}</div>
@@ -221,9 +224,9 @@ function Costs() {
         <p className="mt-4 max-w-sm leading-relaxed text-muted">The deposit keeps spam out. A post that passes gets most of it back, and nothing is charged until the automatic checks pass.</p>
       </div>
       <table className="w-full border-t border-ink text-sm">
-        <tbody>
+        <tbody data-fx="rows">
           {rows.map(([k, cost, d, free]) => (
-            <tr key={k} className="border-b border-line align-baseline">
+            <tr key={k} className="fx-row border-b border-line align-baseline">
               <td className="py-4 pr-4">
                 <div className="font-medium">{k}</div>
                 <div className="mt-1 max-w-md text-[13px] leading-relaxed text-muted">{d}</div>
@@ -282,7 +285,7 @@ function GettingStarted({ me }: { me: Me }) {
       <PanelHead title="Getting started">
         {steps.filter((s) => s.done).length} of 3 done
       </PanelHead>
-      <ol className="mt-4 grid gap-3 sm:grid-cols-3">
+      <ol data-fx="seq" className="mt-4 grid gap-3 sm:grid-cols-3">
         {steps.map((s, i) => (
           <li key={s.t} className="flex items-center gap-3 text-sm">
             <span className={cx("num grid size-6 shrink-0 place-items-center rounded-[6px] text-xs", s.done ? "bg-teal text-white dark:text-canvas" : s === next ? "ring-2 ring-inset ring-ink text-ink" : "text-muted ring-1 ring-inset ring-line-strong")}>
@@ -319,12 +322,12 @@ export default function Home() {
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" });
   return (
     <div className="space-y-6">
-      <div className="fx-rise flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-4">
           <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} src={mediaSrc(me.avatarUrl)} size={52} />
           <div>
             <p className="label">{today}</p>
-            <h1 className="mt-0.5 text-3xl sm:text-[44px]">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>
+            <h1 data-fx="title" className="mt-0.5 text-3xl sm:text-[44px]">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>
           </div>
         </div>
         <ButtonLink href="/submit" size="lg" arrow>
@@ -334,7 +337,7 @@ export default function Home() {
 
       {!onboardingDone && <GettingStarted me={me} />}
 
-      <div className="fx-rise grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]" style={{ "--d": "80ms" } as CSSProperties}>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-6">
           <Card>
             <div>

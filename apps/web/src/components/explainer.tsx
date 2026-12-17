@@ -4,6 +4,7 @@ import { useState } from "react";
 import { SCORING } from "@rialfi/core/client";
 import type { Explainer, SubmissionDetail } from "@/lib/api";
 import { ProgressBar, cx } from "./ui";
+import { NumberTicker } from "./fx";
 import { num, weight } from "@/lib/format";
 
 /** Gate verdicts: 2 strong, 1 ok, 0 fail. The light reports the verdict; the word says it again for colour-blind readers. */
@@ -29,7 +30,7 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
         <section aria-label="The 4 gates">
           <h4 className="text-sm">The 4 gates</h4>
           <p className="text-xs text-muted">A post needs all four. One fail means zero points.</p>
-          <ul className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+          <ul data-fx="seq" className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
             {ex.gates.map((g) => {
               const v = VERDICT[g.score] ?? VERDICT[0]!;
               return (
@@ -52,7 +53,7 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
       {ex.quality.length > 0 && (
         <section aria-label="Quality">
           <h4 className="text-sm">Quality, out of 5</h4>
-          <div className="mt-3 space-y-3">
+          <div data-fx="rows" className="mt-3 space-y-3">
             {ex.quality.map((q) => (
               <div key={q.key}>
                 <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
@@ -135,9 +136,9 @@ function PointsSplit({ points, engagementWord }: { points: NonNullable<Explainer
     <section aria-label="Where the points came from">
       <div className="flex items-baseline justify-between gap-3">
         <h4 className="text-sm">Where the points came from</h4>
-        <span className="num text-sm font-semibold">{num(points.total, 1)}</span>
+        <NumberTicker value={points.total} format={(n) => num(n, 1)} className="text-sm font-semibold" />
       </div>
-      <div className="mt-2.5 flex h-2 overflow-hidden rounded-[2px] bg-sunken" aria-hidden>
+      <div data-fx="bar" className="mt-2.5 flex h-2 overflow-hidden rounded-[2px] bg-sunken" aria-hidden>
         <div className="bg-ink" style={{ width: `${qPct}%` }} />
         <div className="bg-cobalt" style={{ width: `${100 - qPct}%` }} />
       </div>

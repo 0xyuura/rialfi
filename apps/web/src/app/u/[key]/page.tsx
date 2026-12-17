@@ -8,7 +8,7 @@ import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
 import { IMAGE_ACCEPT, prepareImage } from "@/lib/image";
 import { dateShort, num, shortAddr, weight } from "@/lib/format";
-import { Avatar, TierChip } from "@/components/fx";
+import { Avatar, NumberTicker, TierChip } from "@/components/fx";
 import { Button, ButtonLink, Card, Empty, Field, Metric, Modal, Notice, PanelHead, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
 
 const nameOf = (p: Profile) => p.displayName ?? (p.xHandle ? `@${p.xHandle}` : shortAddr(p.address));
@@ -52,7 +52,7 @@ export default function ProfilePage() {
               )}
             </div>
           </div>
-          <h1 className="mt-3 truncate text-3xl tracking-[-0.04em] sm:text-4xl">{nameOf(p)}</h1>
+          <h1 data-fx="title" className="mt-3 truncate text-3xl tracking-[-0.04em] sm:text-4xl">{nameOf(p)}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
             {p.xHandle && p.displayName && (
               <a href={`https://x.com/${p.xHandle}`} target="_blank" rel="noreferrer" className="font-medium text-ink hover:underline">
@@ -71,11 +71,11 @@ export default function ProfilePage() {
       </section>
 
       <Card>
-        <dl className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-          <Metric label="Rank" value={p.ranking.rank > 0 ? `#${num(p.ranking.rank)}` : "None"} hint={p.ranking.rank > 0 ? `of ${num(p.ranking.ranked)} ranked` : "No scored post yet"} />
-          <Metric label="Total points" value={num(total, 1)} hint={`${num(p.posts.length)} scored ${p.posts.length === 1 ? "post" : "posts"}`} />
-          <Metric label="From quality" value={num(p.pointsFrom?.quality ?? 0, 1)} hint={total > 0 ? `${weight((p.pointsFrom?.quality ?? 0) / total)} of the total` : "Judged by the panel"} />
-          <Metric label="From engagement" value={num(p.pointsFrom?.engagement ?? 0, 1)} hint={total > 0 ? `${weight((p.pointsFrom?.engagement ?? 0) / total)} of the total` : "Replies, quotes, reach"} />
+        <dl data-fx="cols" className="grid grid-cols-2 gap-6 lg:grid-cols-4">
+          <Metric label="Rank" text={p.ranking.rank === 0} value={p.ranking.rank > 0 ? <NumberTicker value={p.ranking.rank} format={(n) => `#${num(n)}`} /> : "None"} hint={p.ranking.rank > 0 ? `of ${num(p.ranking.ranked)} ranked` : "No scored post yet"} />
+          <Metric label="Total points" value={<NumberTicker value={total} format={(n) => num(n, 1)} />} hint={`${num(p.posts.length)} scored ${p.posts.length === 1 ? "post" : "posts"}`} />
+          <Metric label="From quality" value={<NumberTicker value={p.pointsFrom?.quality ?? 0} format={(n) => num(n, 1)} />} hint={total > 0 ? `${weight((p.pointsFrom?.quality ?? 0) / total)} of the total` : "Judged by the panel"} />
+          <Metric label="From engagement" value={<NumberTicker value={p.pointsFrom?.engagement ?? 0} format={(n) => num(n, 1)} />} hint={total > 0 ? `${weight((p.pointsFrom?.engagement ?? 0) / total)} of the total` : "Replies, quotes, reach"} />
         </dl>
         {p.tier > 0 && p.perks && (
           <p className="mt-5 border-t border-line pt-4 text-sm text-muted">
@@ -89,7 +89,7 @@ export default function ProfilePage() {
         {p.posts.length === 0 ? (
           <p className="text-sm text-muted">{mine ? "Nothing scored yet. Submit a post on X to start your record." : "Nothing scored yet."}</p>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul data-fx="rows" className="divide-y divide-line">
             {p.posts.map((s) => (
               <li key={s.id} className="flex items-start justify-between gap-6 py-4">
                 <div className="min-w-0">
@@ -107,7 +107,7 @@ export default function ProfilePage() {
                   </a>
                 </div>
                 <div className="shrink-0 text-right">
-                  <div className="num text-xl font-semibold">{num(s.points, 1)}</div>
+                  <NumberTicker value={s.points} format={(n) => num(n, 1)} className="block text-xl font-semibold" />
                   <div className="text-xs text-muted">points</div>
                 </div>
               </li>
@@ -132,7 +132,7 @@ export default function ProfilePage() {
 
 function Cover({ src, className }: { src: string | null; className?: string }) {
   return (
-    <div className={cx("w-full overflow-hidden rounded-[var(--radius-panel)] border border-line bg-sunken", src ? "aspect-[3/1]" : "h-28 sm:h-36", className)}>
+    <div data-fx="reveal" className={cx("w-full overflow-hidden rounded-[var(--radius-panel)] border border-line bg-sunken", src ? "aspect-[3/1]" : "h-28 sm:h-36", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {src && <img src={src} alt="" className="h-full w-full object-cover" />}
     </div>

@@ -10,7 +10,7 @@ import { useWallet } from "@/lib/wallet";
 import { num, pct, shortAddr } from "@/lib/format";
 import { TierProgress } from "@/components/tier";
 import { Button, Card, Empty, Notice, PanelHead, Skeleton, Tabs, TextLink, cx, fieldCls } from "@/components/ui";
-import { Avatar, NumberTicker, TierChip, tierTone } from "@/components/fx";
+import { Avatar, NumberTicker, TierChip, Trace, tierTone } from "@/components/fx";
 import { Move, SyncRail, countdown, localTime, useNow, utcTime } from "@/components/sync";
 
 const PAGE = 50;
@@ -76,14 +76,14 @@ export default function Leaderboard() {
   const leader = board.entries[0] ?? null;
   return (
     <div className="space-y-8">
-      <header className="fx-rise grid gap-8 border-b border-line pb-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+      <header className="grid gap-8 border-b border-line pb-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="max-w-2xl">
-          <h1 className="text-4xl sm:text-[52px] sm:leading-[1.02]">Leaderboard</h1>
+          <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Leaderboard</h1>
           <p className="mt-4 leading-relaxed text-muted">
             Every creator with a scored X post, ordered by all-time points. The board syncs every {data?.sync.intervalHours ?? 6} hours, and your place at each sync sets your tier.
           </p>
         </div>
-        <dl className="grid grid-cols-3 gap-5 sm:gap-10 [&_dd]:text-[28px] sm:[&_dd]:text-4xl">
+        <dl data-fx="cols" className="grid grid-cols-3 gap-5 sm:gap-10 [&_dd]:text-[28px] sm:[&_dd]:text-4xl">
           <div>
             <dt className="label">Ranked</dt>
             <dd className="mt-1.5 text-4xl font-semibold tracking-[-0.04em]">{data ? <NumberTicker value={data.ranked} /> : <span className="num text-faint">0</span>}</dd>
@@ -142,11 +142,11 @@ function SyncPanel({ data, now, due }: { data: R; now: number; due: boolean }) {
   const lastLocal = localTime(sync.syncedAt);
   const nextLocal = localTime(sync.nextSyncAt);
   return (
-    <section aria-labelledby="sync-title" className="fx-rise overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
+    <section aria-labelledby="sync-title" data-fx="frame" className="relative overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
       <h2 id="sync-title" className="sr-only">
         Leaderboard sync
       </h2>
-      <div className="grid gap-x-8 gap-y-5 px-5 pb-2 pt-5 sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)]">
+      <div data-fx="cols" className="grid gap-x-8 gap-y-5 px-5 pb-2 pt-5 sm:px-6 md:grid-cols-[auto_auto_minmax(0,1fr)]">
         <div>
           <div className="label">Last sync</div>
           <div className="num mt-1 text-2xl font-semibold tracking-[-0.03em]">{utcTime(sync.syncedAt)}</div>
@@ -171,7 +171,7 @@ function SyncPanel({ data, now, due }: { data: R; now: number; due: boolean }) {
           <span className="font-medium text-ink">Points count the moment a post is scored.</span> Rank, tier and mindshare move only at a sync, four times a day.
         </p>
         {movement.compared && (
-          <dl className="flex gap-5" aria-label="Changes at the last sync">
+          <dl data-fx="seq" className="flex gap-5" aria-label="Changes at the last sync">
             {(
               [
                 ["Climbed", movement.up, "text-emerald"],
@@ -188,6 +188,7 @@ function SyncPanel({ data, now, due }: { data: R; now: number; due: boolean }) {
           </dl>
         )}
       </div>
+      <Trace />
     </section>
   );
 }
@@ -197,7 +198,7 @@ function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
   const slots = [0, 1, 2].map((i) => entries[i] ?? null);
   const top = entries[0]?.totalPoints ?? 0;
   return (
-    <ol aria-label="Top three" className="fx-rise grid overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface md:grid-cols-[1.3fr_1fr_1fr]">
+    <ol aria-label="Top three" data-fx="frame cols" className="relative grid overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface md:grid-cols-[1.3fr_1fr_1fr]">
       {slots.map((e, i) => {
         const mine = !!e && same(e.address, me);
         return (
@@ -245,6 +246,7 @@ function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
           </li>
         );
       })}
+      <Trace />
     </ol>
   );
 }
@@ -327,7 +329,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
         </div>
       </div>
 
-      <div className="rounded-[var(--radius-panel)] border border-line bg-surface">
+      <div data-fx="frame" className="relative rounded-[var(--radius-panel)] border border-line bg-surface">
         {rows.length === 0 ? (
           <div className="px-5">
             <Empty title="No creator matches">Nothing in the loaded rows matches that search. Clear it, or load more of the board.</Empty>
@@ -338,7 +340,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
               Creators by all-time points at the {utcTime(data.sync.syncedAt)} sync, with the change since the sync before
             </caption>
             <thead>
-              <tr className="border-b border-line text-left">
+              <tr data-fx="cols" className="border-b border-line text-left">
                 <th scope="col" className="label w-[76px] py-3 pl-5 pr-1 font-medium">
                   Rank
                 </th>
@@ -359,7 +361,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody data-fx="rows">
               {rows.map((e, i) => {
                 const mineRow = same(e.address, me);
                 const nextRow = rows[i + 1];
@@ -372,7 +374,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
                       }}
                       aria-current={mineRow ? "true" : undefined}
                       className={cx(
-                        "group transition-colors duration-[600ms]",
+                        "fx-row group transition-colors duration-[600ms]",
                         !cut && i < rows.length - 1 && "border-b border-line",
                         mineRow ? "bg-sunken/70 shadow-[inset_3px_0_0_var(--c-ink)]" : "hover:bg-sunken/40",
                         flash === e.address.toLowerCase() && "bg-cobalt-soft",
@@ -408,9 +410,9 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
                         <TierChip tier={e.tier} name={e.tierName} />
                       </td>
                       <td className="px-2 py-2.5 text-right">
-                        <div className="num font-semibold">{num(e.totalPoints, 1)}</div>
+                        <NumberTicker value={e.totalPoints} format={(n) => num(n, 1)} className="block font-semibold" />
                         <div className="ml-auto mt-1 hidden h-[3px] w-16 overflow-hidden rounded-[1px] bg-sunken sm:block" aria-hidden>
-                          <div className="h-full bg-ink/70" style={{ width: `${leaderPts > 0 ? (e.totalPoints / leaderPts) * 100 : 0}%` }} />
+                          <div data-fx="bar" className="h-full bg-ink/70" style={{ width: `${leaderPts > 0 ? (e.totalPoints / leaderPts) * 100 : 0}%` }} />
                         </div>
                       </td>
                       <td className="num hidden px-2 py-2.5 text-right md:table-cell">{pct(e.mindshareBps)}</td>
@@ -450,6 +452,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
             </Button>
           </div>
         )}
+        <Trace />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
@@ -507,7 +510,7 @@ function Standing({ data }: { data: R | null }) {
           <div>
             <dt className="label">Rank</dt>
             <dd className="mt-1.5 flex items-baseline gap-2">
-              <span className="num text-[40px] font-semibold leading-none tracking-[-0.05em]">#{num(r.rank)}</span>
+              <NumberTicker value={r.rank} format={(n) => `#${num(n)}`} className="text-[40px] font-semibold leading-none tracking-[-0.05em]" />
               <Move change={r.change} isNew={r.isNew} />
             </dd>
             <dd className="mt-1.5 text-xs text-muted">of {num(r.ranked)} at the last sync</dd>
@@ -531,7 +534,7 @@ function Standing({ data }: { data: R | null }) {
         <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-control)] border border-line bg-line">
           <div className="bg-surface px-3.5 py-3">
             <div className="label">On the board</div>
-            <div className="num mt-1 text-lg font-semibold">{num(synced, 1)}</div>
+            <NumberTicker value={synced} format={(n) => num(n, 1)} className="mt-1 block text-lg font-semibold" />
           </div>
           <div className="bg-surface px-3.5 py-3">
             <div className="label">Waiting for {next.replace(" UTC", "")}</div>
@@ -560,7 +563,7 @@ function Zones({ data, myTier }: { data: R; myTier: number }) {
       <PanelHead title="Tier zones">
         Cut by rank among {num(data.ranked)} ranked {data.ranked === 1 ? "creator" : "creators"}. Rank 1 is always {tiers[0]?.name}.
       </PanelHead>
-      <ol className="mt-4 space-y-1">
+      <ol data-fx="rows" className="mt-4 space-y-1">
         {tiers.map((t) => {
           const mine = t.id === myTier;
           return (
@@ -632,7 +635,7 @@ function CircleBoard({ version }: { version: number }) {
           </Empty>
         </Card>
       ) : (
-        <ol className="space-y-3">
+        <ol data-fx="rows" className="space-y-3">
           {list.map((c) => {
             const mine = !!data?.mine && data.mine.rank === c.rank;
             const lead = c.lead.xHandle ? `@${c.lead.xHandle}` : (c.lead.displayName ?? shortAddr(c.lead.address));
@@ -646,7 +649,7 @@ function CircleBoard({ version }: { version: number }) {
                       {mine && <span className="ml-2 text-xs font-normal text-muted">yours</span>}
                     </h3>
                   </div>
-                  <span className="num text-lg font-semibold">{num(c.totalPoints, 1)}</span>
+                  <NumberTicker value={c.totalPoints} format={(n) => num(n, 1)} className="text-lg font-semibold" />
                 </div>
                 <dl className="mt-3 grid grid-cols-3 gap-4 text-sm sm:max-w-md">
                   {(
@@ -662,7 +665,7 @@ function CircleBoard({ version }: { version: number }) {
                     </div>
                   ))}
                 </dl>
-                <ul className="mt-4 flex flex-wrap gap-2">
+                <ul data-fx="seq" className="mt-4 flex flex-wrap gap-2">
                   {c.members.map((m) => {
                     const you = same(m.address, w.address);
                     const name = m.xHandle ? `@${m.xHandle}` : (m.displayName ?? shortAddr(m.address));

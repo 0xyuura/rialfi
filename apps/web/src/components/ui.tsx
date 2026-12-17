@@ -3,6 +3,15 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
+/** The outline a panel draws around itself the first time it comes into view (DESIGN.md, revision 7). */
+export function Trace() {
+  return (
+    <svg aria-hidden className="fx-trace" preserveAspectRatio="none">
+      <rect x="0" y="0" width="100%" height="100%" rx="10" ry="10" pathLength={100} />
+    </svg>
+  );
+}
+
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 export { cx };
 
@@ -15,7 +24,7 @@ const VARIANT: Record<Variant, string> = {
   danger: "text-red ring-1 ring-inset ring-red/30 hover:bg-red-soft",
 };
 const SIZE = { sm: "h-8 px-3 text-[13px]", md: "h-10 px-4 text-sm", lg: "h-12 px-5 text-[15px]" } as const;
-const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] font-medium transition-[opacity,background-color,box-shadow,color] duration-[120ms]";
+const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] font-medium transition-[opacity,background-color,box-shadow,color,transform] duration-[120ms] ease-[var(--ease-out)] active:scale-[0.97]";
 
 /** The arrow on a button that leads somewhere; it moves on hover. */
 export const Arrow = () => (
@@ -57,7 +66,12 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export function Card({ children, className, as: As = "section" }: { children: ReactNode; className?: string; as?: "section" | "div" | "article" }) {
-  return <As className={cx("rounded-[var(--radius-panel)] border border-line bg-surface p-5 sm:p-6", className)}>{children}</As>;
+  return (
+    <As data-fx="frame" className={cx("relative rounded-[var(--radius-panel)] border border-line bg-surface p-5 sm:p-6", className)}>
+      {children}
+      <Trace />
+    </As>
+  );
 }
 
 /** Panel heading: a title, an optional one-line explanation, and an optional action on the right. */
@@ -116,7 +130,7 @@ export function ProgressBar({ value, tone = "cobalt", label }: { value: number; 
   const color = { cobalt: "bg-cobalt", teal: "bg-teal", amber: "bg-amber", red: "bg-red" }[tone];
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)} className="h-1.5 w-full overflow-hidden rounded-[2px] bg-sunken">
-      <div className={cx("h-full rounded-[2px] transition-[width] duration-[600ms] ease-[cubic-bezier(0.2,0,0,1)]", color)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      <div data-fx="bar" className={cx("h-full rounded-[2px]", color)} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
     </div>
   );
 }

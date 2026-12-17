@@ -9,7 +9,8 @@ import type { CampaignCard } from "@/lib/api";
 import { DIFFICULTY, PLATFORM_NAME, dateShort, num, pct, shortAddr, weight } from "@/lib/format";
 import { useWallet } from "@/lib/wallet";
 import { Markdown } from "@/components/markdown";
-import { Badge, ButtonLink, Card, Empty, Notice, PanelHead, Skeleton, Tabs } from "@/components/ui";
+import { Badge, ButtonLink, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
+import { NumberTicker } from "@/components/fx";
 
 interface Detail extends CampaignCard {
   briefMarkdown: string;
@@ -66,7 +67,7 @@ const RUBRIC: Array<{ t: string; d: ReactNode }> = [
 
 function Facts({ items }: { items: Array<[string, ReactNode]> }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap">
+    <dl data-fx="seq" className="grid grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap">
       {items.map(([k, v]) => (
         <div key={k}>
           <dt className="text-xs text-muted">{k}</dt>
@@ -97,7 +98,7 @@ export default function CampaignDetail() {
         </Link>
         <div className="mt-3 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
-            <h1 className="fx-rise text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
+            <h1 data-fx="title" className="text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
             <div className="mt-5">
               <Facts
                 items={[
@@ -181,7 +182,7 @@ export default function CampaignDetail() {
             <div className="grid gap-6 lg:grid-cols-2">
               <Card>
                 <PanelHead title="Before you post" />
-                <ul className="mt-3 space-y-2 text-sm">
+                <ul data-fx="rows" className="mt-3 space-y-2 text-sm">
                   {c.checklist.map((x) => (
                     <li key={x} className="flex gap-2.5">
                       <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-ink/60" aria-hidden />
@@ -198,7 +199,7 @@ export default function CampaignDetail() {
               </Card>
               <Card>
                 <PanelHead title="How the judges score" />
-                <dl className="mt-3 divide-y divide-line">
+                <dl data-fx="rows" className="mt-3 divide-y divide-line">
                   {RUBRIC.map((r) => (
                     <div key={r.t} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4">
                       <dt className="text-sm font-semibold">{r.t}</dt>
@@ -220,23 +221,25 @@ export default function CampaignDetail() {
               {board.data && board.data.length ? (
                 <table className="w-full text-left text-sm">
                   <thead className="bg-sunken/60 text-xs text-muted">
-                    <tr className="border-b border-line">
+                    <tr data-fx="cols" className="border-b border-line">
                       <th className="w-14 px-5 py-2.5 font-medium">Rank</th>
                       <th className="px-5 py-2.5 font-medium">Creator</th>
                       <th className="px-5 py-2.5 text-right font-medium">Points</th>
                       <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">Share of points</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody data-fx="rows" className="divide-y divide-line">
                     {board.data.map((r) => (
-                      <tr key={r.address} className={r.address === w.address ? "bg-teal-soft/50" : undefined}>
+                      <tr key={r.address} className={cx("fx-row", r.address === w.address && "bg-teal-soft/50")}>
                         <td className="num px-5 py-3 text-muted">{r.rank}</td>
                         <td className="px-5 py-3">
                           <span className="font-semibold">{r.displayName ?? <span className="num font-normal">{shortAddr(r.address)}</span>}</span>
                           {r.address === w.address && <span className="ml-2 text-xs text-muted">you</span>}
                           <span className="ml-2 text-xs text-muted">{tierName(r.tier)}</span>
                         </td>
-                        <td className="num px-5 py-3 text-right">{num(r.points, 1)}</td>
+                        <td className="px-5 py-3 text-right">
+                          <NumberTicker value={r.points} format={(n) => num(n, 1)} />
+                        </td>
                         <td className="num hidden px-5 py-3 text-right sm:table-cell">{pct(r.mindshareBps)}</td>
                       </tr>
                     ))}
@@ -267,7 +270,7 @@ function BriefParts({ c }: { c: Detail }) {
   return (
     <Card>
       <PanelHead title="The brief, point by point">The same rules are given to every AI judge.</PanelHead>
-      <dl className="mt-4 divide-y divide-line">
+      <dl data-fx="rows" className="mt-4 divide-y divide-line">
         {groups.map((g) => (
           <div key={g.title} className="grid gap-2 py-4 first:pt-0 last:pb-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-6">
             <dt>

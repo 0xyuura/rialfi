@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import { WalletProvider } from "@/lib/wallet";
 import { Shell } from "@/components/shell";
+import { FxRoot } from "@/components/fx-root";
 
 export const metadata: Metadata = {
   title: "RialFi",
@@ -17,7 +18,8 @@ export const viewport: Viewport = {
 };
 
 // Runs before first paint so the page never flashes the wrong theme. "system" (the default) follows the OS setting.
-const themeBoot = `try{var t=localStorage.getItem('rialfi.theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}`;
+// Entrances (DESIGN.md, revision 7) only hide content when motion is allowed and the script that reveals it runs.
+const themeBoot = `try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('fx')}catch(e){}try{var t=localStorage.getItem('rialfi.theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -28,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <WalletProvider>
           <Shell>{children}</Shell>
+          <FxRoot />
         </WalletProvider>
       </body>
     </html>
