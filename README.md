@@ -109,6 +109,8 @@ pnpm --filter @rialfi/api epoch:close -- --finalize
 | `FARCASTER_HUB_URL`, `DEFAULT_KB` | adapter hub, default knowledge base |
 | `WORKER_INTERVAL_MS`, `DISABLE_WORKER=1` | worker loop |
 | `WALLETCONNECT_PROJECT_ID` | Reown project id; shows the WalletConnect (QR) option. Public value, add the site domain to its allowlist on Reown |
+| `X_CLIENT_ID`, `X_CLIENT_SECRET` | Sign in with X (OAuth 2.0 + PKCE). Client ID of the X app is public; the secret is only for a "Web App" type client, set it in the host's env, never in git. Callback: `<site>/api/v1/identities/x/callback`. Without `X_CLIENT_ID` the button reads "not set up" |
+| `X_REDIRECT_URI`, `APP_ORIGIN`, `API_PATH_PREFIX` | override the callback URL, the site users return to, and the API mount path (`/api` on Vercel) |
 | **Dev-only flags** | `DEMO_MODE` (paste post text instead of fetching), `ALLOW_HEURISTIC_PANEL` (offline deterministic judges), `ALLOW_SIMULATED_RLO`, `DEV_FAUCET` |
 
 Agent browser (optional): `pnpm camofox` starts [camofox-browser](https://github.com/jo-inc/camofox-browser) on
