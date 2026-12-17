@@ -8,6 +8,7 @@ import { listIdentities } from "./identities";
 import { COUNTED } from "./epoch-close";
 import { epochIdAt } from "./epochs";
 import { liveMindshare, standing } from "./tiers";
+import { mediaUrl } from "./media";
 
 async function creatorByAddress(ctx: Ctx, raw: string) {
   if (!isAddress(raw)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
@@ -58,6 +59,8 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
   return {
     address: c.rialo_address,
     displayName: c.display_name,
+    avatarUrl: mediaUrl(c.avatar_media_id),
+    coverUrl: mediaUrl(c.cover_media_id),
     repScore: rep,
     tier,
     tierName: tierName(tier),
@@ -88,9 +91,8 @@ export async function me(ctx: Ctx, s: Session) {
 
 export async function updateMe(ctx: Ctx, s: Session, body: { displayName?: string; referrer?: string }) {
   if (body.displayName !== undefined) {
-    const name = body.displayName.trim();
-    if (name.length > 64) throw new ApiError(400, "INVALID_NAME", "display name can be at most 64 characters");
-    await ctx.db.query("UPDATE creators SET display_name=$2, updated_at=NOW() WHERE id=$1", [s.creatorId, name || null]);
+    const name = cleanDisplayName(body.displayName);
+    await ctx.db.query("UPDATE creators SET display_name=$2, updated_at=NOW() WHERE id=$1", [s.creatorId, name]);
   }
   if (body.referrer) {
     const ref = await creatorByAddress(ctx, body.referrer);
@@ -98,6 +100,50 @@ export async function updateMe(ctx: Ctx, s: Session, body: { displayName?: strin
     await ctx.db.query("UPDATE creators SET referrer_id=$2 WHERE id=$1 AND referrer_id IS NULL", [s.creatorId, ref.id]);
   }
   return { ok: true };
+}
+
+/**
+ * A display name is 2 to 32 letters, digits, spaces and . _ - ' in any script. Empty clears it.
+ * "@" is refused so a name can never pass for someone's X handle.
+ */
+export function cleanDisplayName(raw: unknown): string | null {
+  if (typeof raw !== "string") throw new ApiError(400, "INVALID_NAME", "display name must be text");
+  const name = raw.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!name) return null;
+  if (name.length < 2 || name.length > 32) throw new ApiError(400, "INVALID_NAME", "display name must be 2 to 32 characters");
+  if (!/^[\p{L}\p{M}\p{N} ._'-]+$/u.test(name)) throw new ApiError(400, "INVALID_NAME", "use letters, numbers, spaces and . _ - ' only");
+  return name;
+}
+
+/** Public profile by wallet address or linked X handle (with or without @). */
+export async function publicProfile(ctx: Ctx, key: string) {
+  let address = key;
+  if (!isAddress(key)) {
+    const handle = key.replace(/^@/, "");
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) throw new ApiError(404, "NOT_FOUND", "no creator with that name");
+    const hit = await one<{ address: string }>(
+      ctx.db,
+      `SELECT c.rialo_address AS address FROM social_identities si JOIN creators c ON c.id=si.creator_id
+       WHERE si.platform='x_manual' AND si.is_active AND lower(si.handle)=lower($1) ORDER BY si.verified_at DESC LIMIT 1`,
+      [handle],
+    );
+    if (!hit) throw new ApiError(404, "NOT_FOUND", "no creator with that name");
+    address = hit.address;
+  }
+  const c = await creatorByAddress(ctx, address);
+  if (c.is_suspended) throw new ApiError(404, "NOT_FOUND", "no creator with that name");
+  const p = await profile(ctx, c);
+  const posts = await many(
+    ctx.db,
+    `SELECT s.id, s.canonical_url AS url, left(s.content_text, 180) AS excerpt, s.final_points::float AS points, s.scored_at,
+        cp.slug AS campaign_slug, cp.title AS campaign_title
+     FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id
+     WHERE s.creator_id=$1 AND s.status IN ${COUNTED} ORDER BY s.scored_at DESC NULLS LAST LIMIT 20`,
+    [c.id],
+  );
+  const { identities, ...rest } = p;
+  const x = identities.find((i: { platform: string }) => i.platform === "x_manual") as { handle: string } | undefined;
+  return { ...rest, xHandle: x?.handle ?? null, posts };
 }
 
 export async function publicCreator(ctx: Ctx, address: string) {

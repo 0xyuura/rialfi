@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { shortAddr } from "@/lib/format";
+import { mediaSrc, profileHref } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
 import { ConnectXModal } from "./connect-x";
@@ -188,7 +189,7 @@ function WalletButton() {
       )}
       <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
       <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface pl-1 pr-2.5 text-sm ring-1 ring-inset ring-line transition-colors duration-[120ms] hover:ring-line-strong" aria-expanded={menu}>
-        <Avatar seed={w.address} label={x?.handle ?? w.me?.displayName ?? "R"} size={28} />
+        <Avatar seed={w.address} label={x?.handle ?? w.me?.displayName ?? "R"} src={mediaSrc(w.me?.avatarUrl)} size={28} />
         {w.me && <TierChip tier={w.me.tier} name={w.me.tierName} className="hidden sm:inline-flex" />}
         <span className="code text-[13px] text-muted">{shortAddr(w.address)}</span>
       </button>
@@ -199,6 +200,9 @@ function WalletButton() {
             <div className="code mt-1 break-all text-[13px]">{w.address}</div>
           </div>
           <div className="my-1 border-t border-line" />
+          <Link href={profileHref({ xHandle: x?.handle, address: w.address })} onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
+            Your profile
+          </Link>
           {x ? (
             <div className="flex items-center justify-between px-3 py-2 text-sm">
               <span>

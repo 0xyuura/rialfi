@@ -15,7 +15,7 @@ export const SEED_GATES = [
   // Tiers come from the points ranking, so gates ask for a tier (and the builder gate for mindshare), not a reputation score.
   { gateId: 1, name: "Rialo testnet early access", minTier: 1, minRep: 0, minMindshare: 0, maxClaims: null as number | null },
   { gateId: 2, name: "Ecosystem partner allowlist", minTier: 3, minRep: 0, minMindshare: 0, maxClaims: 100 },
-  { gateId: 3, name: "Builder grant fast track", minTier: 4, minRep: 0, minMindshare: 5000, maxClaims: 20 },
+  { gateId: 3, name: "Builder grant fast track", minTier: 5, minRep: 0, minMindshare: 5000, maxClaims: 20 },
 ];
 
 const REX_KB = `${DEFAULT_KB}
@@ -65,7 +65,7 @@ No code needed. If you can explain what an execution environment does and why SV
     brief: `# Web Calls without an oracle network
 Describe one **real use case** for Web Calls on Rialo and explain the trust model: the request runs inside a TEE, which attests the response.
 
-Strong posts here count toward the partner allowlist gate, which opens at the Conduit tier.`,
+Strong posts here count toward the partner allowlist gate, which opens at the Gold tier.`,
     checklist: ["Mention @RialoHQ", "One concrete use case", "Explain what the TEE attests", "A flow diagram helps a lot"],
     keyPoints: ["One real use case where a contract needs data from the web", "That the call runs inside a TEE and the response comes with an attestation", "What a separate oracle network would have cost or required"],
     mustMention: ["@RialoHQ"],
@@ -85,7 +85,7 @@ Strong posts here count toward the partner allowlist gate, which opens at the Co
     brief: `# Reactive Transactions for builders
 Build or design something that uses Reactive Transactions, then show the code, a diagram, or a working demo.
 
-Open to Signal tier and above.`,
+Open to Silver tier and above.`,
     checklist: ["Mention @RialoHQ", "Include original code, a diagram or a demo", "Explain the trigger condition and what could go wrong"],
     keyPoints: ["What the transaction does and the condition that triggers it", "Code, a diagram or a demo you made", "What happens if the condition never fires or fires twice"],
     mustMention: ["@RialoHQ"],

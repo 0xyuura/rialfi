@@ -21,6 +21,7 @@ import {
   submissionPoints,
   trustScore,
   decayRetention,
+  TIERS,
 } from "../src/scoring";
 
 describe("§3.1 gate multiplier", () => {
@@ -107,22 +108,25 @@ describe("§3.5 reputation", () => {
     expect(reputationTotal(1000, 1000, 1000)).toBe(1000);
     expect(reputationTotal(500, 400, 600)).toBe(Math.round(225 + 160 + 90));
   });
-  it("rank tiers: top 2% Apex, 10% Architect, 30% Conduit, 60% Signal, rest Spark", () => {
+  it("rank tiers: top 2% Legend, 10% Sapphire, 25% Emerald, 45% Gold, 70% Silver, rest Stone", () => {
     // 100 ranked creators
-    expect(rankTier(1, 100)).toBe(5);
-    expect(rankTier(2, 100)).toBe(5);
-    expect(rankTier(3, 100)).toBe(4);
-    expect(rankTier(10, 100)).toBe(4);
-    expect(rankTier(11, 100)).toBe(3);
-    expect(rankTier(30, 100)).toBe(3);
-    expect(rankTier(60, 100)).toBe(2);
-    expect(rankTier(61, 100)).toBe(1);
+    expect(rankTier(1, 100)).toBe(6);
+    expect(rankTier(2, 100)).toBe(6);
+    expect(rankTier(3, 100)).toBe(5);
+    expect(rankTier(10, 100)).toBe(5);
+    expect(rankTier(11, 100)).toBe(4);
+    expect(rankTier(25, 100)).toBe(4);
+    expect(rankTier(26, 100)).toBe(3);
+    expect(rankTier(45, 100)).toBe(3);
+    expect(rankTier(70, 100)).toBe(2);
+    expect(rankTier(71, 100)).toBe(1);
     expect(rankTier(100, 100)).toBe(1);
-    // #1 is always Apex, even alone; no rank is Unranked
-    expect(rankTier(1, 1)).toBe(5);
-    expect(rankTier(2, 3)).toBe(2);
+    // #1 is always Legend, even alone; no rank is Unranked
+    expect(rankTier(1, 1)).toBe(6);
+    expect(rankTier(2, 3)).toBe(3);
     expect(rankTier(0, 10)).toBe(0);
     expect(rankTier(11, 10)).toBe(0);
+    expect(TIERS.map((t) => t.name)).toEqual(["Unranked", "Stone", "Silver", "Gold", "Emerald", "Sapphire", "Legend"]);
   });
   it("competition ranks share ties and skip zero points", () => {
     expect(competitionRanks([50, 80, 80, 0, 10])).toEqual([3, 1, 1, 0, 4]);
@@ -130,11 +134,12 @@ describe("§3.5 reputation", () => {
   it("next-tier target names the rank and the points to match", () => {
     const pts = [900, 700, 500, 300, 100];
     const at = (r: number) => pts[r - 1] ?? null;
-    expect(nextTierTarget({ tier: 2, points: 300, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Conduit", targetRank: 2, pointsNeeded: 400 });
-    expect(nextTierTarget({ tier: 5, points: 900, ranked: 5, pointsAtRank: at }).nextTier).toBeNull();
-    expect(nextTierTarget({ tier: 0, points: 0, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Spark", pointsNeeded: 0 });
+    expect(nextTierTarget({ tier: 2, points: 300, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Gold", targetRank: 3, pointsNeeded: 200 });
+    expect(nextTierTarget({ tier: 6, points: 900, ranked: 5, pointsAtRank: at }).nextTier).toBeNull();
+    expect(nextTierTarget({ tier: 0, points: 0, ranked: 5, pointsAtRank: at })).toMatchObject({ nextName: "Stone", pointsNeeded: 0 });
   });
   it("smart engagement: tier-weighted, quotes over replies, capped per engager", () => {
+    expect(smartEngagementWeight(6, "quote")).toBe(13);
     expect(smartEngagementWeight(5, "quote")).toBe(8);
     expect(smartEngagementWeight(1, "reply")).toBeCloseTo(0.6);
     expect(smartEngagementWeight(0, "quote")).toBe(0);

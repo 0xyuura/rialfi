@@ -240,18 +240,18 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     expect(cfg.json.platforms).toEqual(["x_manual"]);
   });
 
-  it("ranks creators by all-time points; the top is Apex and only scored creators are ranked", async () => {
+  it("ranks creators by all-time points; the top is Legend and only scored creators are ranked", async () => {
     const r = await call(h.app, "GET", "/v1/ranking", { token: bob.token });
     expect(r.status).toBe(200);
     expect(r.json.ranked).toBe(2); // alice and carol have scored posts; bob's only post was a duplicate
     const pts = r.json.entries.map((e: { totalPoints: number }) => e.totalPoints);
     expect(pts).toEqual([...pts].sort((a: number, b: number) => b - a));
-    expect(r.json.entries[0]).toMatchObject({ rank: 1, tier: 5, tierName: "Apex" });
-    expect(r.json.entries[1]).toMatchObject({ rank: 2, tier: 2, tierName: "Signal" }); // 2 ranked: top 60% is rank ≤ 2
+    expect(r.json.entries[0]).toMatchObject({ rank: 1, tier: 6, tierName: "Legend" });
+    expect(r.json.entries[1]).toMatchObject({ rank: 2, tier: 2, tierName: "Silver" }); // 2 ranked: top 70% is rank ≤ 2
     expect(r.json.me).toMatchObject({ rank: 0, tier: 0 });
-    expect(r.json.tiers.find((t: { id: number }) => t.id === 5).topPct).toBe(2);
+    expect(r.json.tiers.find((t: { id: number }) => t.id === 6).topPct).toBe(2);
     const me = await call(h.app, "GET", "/v1/creators/me", { token: r.json.entries[0].address === alice.account.address ? alice.token : carol.token });
-    expect(me.json.tier).toBe(5);
+    expect(me.json.tier).toBe(6);
     expect(me.json.ranking).toMatchObject({ rank: 1, ranked: 2 });
     expect(me.json.ranking.next.nextTier).toBeNull();
   });
@@ -264,7 +264,7 @@ describe("X only, points-ranking tiers, smart engagement", () => {
   it("a ranked creator's quote counts once, weighted by their tier", async () => {
     const r = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
     expect(r.status).toBe(201);
-    expect(r.json).toMatchObject({ kind: "quote", engagerTier: 2, weight: 2 }); // Signal weight 2 × quote 1
+    expect(r.json).toMatchObject({ kind: "quote", engagerTier: 2, weight: 2 }); // Silver weight 2 × quote 1
     const again = await call(h.app, "POST", "/v1/engagements", { token: carol.token, body: { url: "https://x.com/carol/status/190000000003101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
     expect(again.json.error.code).toBe("ALREADY_COUNTED");
   });
@@ -318,7 +318,7 @@ describe("refresh engagement after 72h", () => {
     const r = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: { demoEngagement: { likes: 400, reposts: 60, replies: 40, impressions: 30000 } } });
     expect(r.status).toBe(200);
     expect(r.json.newPoints).toBeGreaterThan(r.json.prevPoints);
-    // alice tops the points ranking (Apex), and refresh is free from Conduit up.
+    // alice tops the points ranking (Legend), and refresh is free from Gold up.
     expect(r.json.feeAtto).toBe("0");
     const again = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: {} });
     expect(again.json.error.code).toBe("ALREADY_REFRESHED");
@@ -345,8 +345,8 @@ describe("AC-05 epoch close, Merkle proofs, AC-08 disputes, finalize", () => {
     expect(lb.json.entries[0].address).toBe(alice.account.address);
     const ms = lb.json.entries.map((e: { mindshare_bps: number }) => e.mindshare_bps);
     expect(ms).toEqual([...ms].sort((x: number, y: number) => y - x));
-    // The leaf tier is the points-ranking tier: alice is #1, so Apex.
-    expect(lb.json.entries[0].tier).toBe(5);
+    // The leaf tier is the points-ranking tier: alice is #1, so Legend.
+    expect(lb.json.entries[0].tier).toBe(6);
 
     const p = await call(h.app, "GET", `/v1/epochs/1/proof/${alice.account.address}`);
     const leaf: LeafData = { ...p.json.leaf, epochPointsScaled: BigInt(p.json.leaf.epochPointsScaled) };
@@ -412,5 +412,48 @@ describe("AC-07 access gates", () => {
     expect(c1.json.claimed).toBe(true);
     const c2 = await call(h.app, "POST", "/v1/gates/1/claim", { token: alice.token, body: {} });
     expect(c2.json.alreadyClaimed).toBe(true);
+  });
+});
+
+describe("profiles", () => {
+  const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 1, 2, 3, 4]);
+  const put = (path: string, token: string, bytes: Uint8Array, type = "image/webp") =>
+    h.app.request(path, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": type }, body: bytes });
+
+  it("sets a display name, refusing names that pass for an X handle", async () => {
+    const bad = await call(h.app, "PATCH", "/v1/creators/me", { token: alice.token, body: { displayName: "@RialoHQ" } });
+    expect(bad.status).toBe(400);
+    const ok = await call(h.app, "PATCH", "/v1/creators/me", { token: alice.token, body: { displayName: "  Alice   Builds " } });
+    expect(ok.status).toBe(200);
+    const me = await call(h.app, "GET", "/v1/creators/me", { token: alice.token });
+    expect(me.json.displayName).toBe("Alice Builds");
+  });
+
+  it("stores an avatar by its real type, serves it, and replaces it on the next upload", async () => {
+    const svg = await put("/v1/creators/me/media/avatar", alice.token, new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/png");
+    expect(svg.status).toBe(415);
+    const big = await put("/v1/creators/me/media/avatar", alice.token, new Uint8Array(400 * 1024));
+    expect(big.status).toBe(413);
+    const up = await put("/v1/creators/me/media/avatar", alice.token, webp);
+    expect(up.status).toBe(200);
+    const { url } = (await up.json()) as { url: string };
+    const img = await h.app.request(url);
+    expect(img.status).toBe(200);
+    expect(img.headers.get("content-type")).toBe("image/webp");
+    expect(new Uint8Array(await img.arrayBuffer())).toEqual(webp);
+    const again = (await (await put("/v1/creators/me/media/avatar", alice.token, webp)).json()) as { url: string };
+    expect(again.url).not.toBe(url);
+    expect((await h.app.request(url)).status).toBe(404);
+  });
+
+  it("opens a public profile by address or X handle", async () => {
+    const byAddr = await call(h.app, "GET", `/v1/profiles/${alice.account.address}`);
+    expect(byAddr.status).toBe(200);
+    expect(byAddr.json).toMatchObject({ displayName: "Alice Builds", xHandle: alice.handle });
+    expect(byAddr.json.avatarUrl).toMatch(/^\/v1\/media\//);
+    expect(byAddr.json.identities).toBeUndefined();
+    const byHandle = await call(h.app, "GET", `/v1/profiles/@${alice.handle}`);
+    expect(byHandle.json.address).toBe(byAddr.json.address);
+    expect((await call(h.app, "GET", "/v1/profiles/nobody_here")).status).toBe(404);
   });
 });

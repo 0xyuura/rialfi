@@ -92,14 +92,14 @@ function faceTexture(font: string) {
     g.fill();
   });
   // tier strip
-  ["Spark", "Signal", "Conduit", "Architect", "Apex"].forEach((t, i) => {
-    const x = 84 + i * 176;
-    g.fillStyle = i < 4 ? "#46cdc2" : "#edf0f3";
+  ["Stone", "Silver", "Gold", "Emerald", "Sapphire", "Legend"].forEach((t, i) => {
+    const x = 84 + i * 146;
+    g.fillStyle = i < 5 ? "#46cdc2" : "#edf0f3";
     g.beginPath();
-    g.roundRect(x, 1040, 156, 12, 6);
+    g.roundRect(x, 1040, 130, 12, 6);
     g.fill();
-    g.fillStyle = i === 4 ? "#edf0f3" : "#6f7883";
-    g.font = `500 30px ${font}`;
+    g.fillStyle = i === 5 ? "#edf0f3" : "#6f7883";
+    g.font = `500 26px ${font}`;
     g.fillText(t, x, 1100);
   });
   g.fillStyle = "#6f7883";
@@ -212,13 +212,13 @@ export class PassportScene {
     });
     this.layers.quality = quality;
 
-    // Tier ladder: five rising columns, Spark to Apex.
+    // Tier ladder: six rising columns, Stone to Legend.
     const tier = new THREE.Group();
     tier.add(new THREE.Mesh(slab(W * 0.92, H * 0.92, 0.1, 0.012, 0.004), glass));
-    for (let i = 0; i < 5; i++) {
-      const h = 0.3 + i * 0.22;
-      const col = new THREE.Mesh(slab(0.2, h, 0.05, 0.12, 0.01), i === 4 ? teal : steel);
-      col.position.set(-0.52 + i * 0.26, -0.7 + h / 2, 0.04);
+    for (let i = 0; i < 6; i++) {
+      const h = 0.3 + i * 0.18;
+      const col = new THREE.Mesh(slab(0.17, h, 0.05, 0.1, 0.01), i === 5 ? teal : steel);
+      col.position.set(-0.55 + i * 0.22, -0.7 + h / 2, 0.04);
       tier.add(col);
     }
     this.layers.tier = tier;

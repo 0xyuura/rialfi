@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from "react";
 import type { Address, Hex } from "viem";
 import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
-import { api, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
+import { api, mediaSrc, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
@@ -84,7 +84,7 @@ function PassportCard() {
       <div className="relative overflow-hidden border-t-2 border-[#4fd1c5] bg-[#0a0d12] p-6 text-[#edf0f3] dark:bg-[#0d1219]">
         <div className="relative flex items-center justify-between gap-4 text-xs text-[#9ba5b0]">
           <span className="flex items-center gap-2.5">
-            <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={30} />
+            <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} src={mediaSrc(me.avatarUrl)} size={30} />
             Reputation Passport
           </span>
           <span className="code">{shortAddr(me.address)}</span>
@@ -101,7 +101,7 @@ function PassportCard() {
             <div className="text-xs text-[#9ba5b0]">total points</div>
           </div>
         </div>
-        <ol className="relative mt-6 grid grid-cols-6 gap-1" aria-label="Tiers">
+        <ol className="relative mt-6 grid grid-cols-7 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
             <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
               <div className={cx("h-1 rounded-[1px]", t.id > 0 && t.id <= me.tier ? "bg-[#4fd1c5]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
@@ -603,7 +603,7 @@ function BlankPassport() {
       <div className="mt-1 text-xs text-[#99a1aa]">Soulbound. Cannot be transferred.</div>
       <div className="mt-12 text-[120px] font-semibold leading-none tracking-[-0.08em] text-white/90">R</div>
       <div className="absolute inset-x-7 bottom-16">
-        <ol className="grid grid-cols-5 gap-1.5">
+        <ol className="grid grid-cols-6 gap-1.5">
           {TIERS.filter((t) => t.id > 0).map((t) => (
             <li key={t.id}>
               <div className="h-1 rounded-[1px] bg-white/15" />

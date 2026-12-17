@@ -121,10 +121,10 @@ export function mindshareBps(points: readonly number[], alpha: number = SCORING.
 /**
  * Smart engagement: public X replies and quotes that verified RialFi creators ("smart accounts")
  * make on another creator's scored post. Likes and reposts are not attributable without the X API,
- * so only replies and quotes count. The engager's tier sets the weight: an Apex quote counts 8× a Spark quote.
+ * so only replies and quotes count. The engager's tier sets the weight: a Legend quote counts 13× a Stone quote.
  */
 export const SMART_ENGAGEMENT = {
-  tierWeight: [0, 1, 2, 3, 5, 8] as readonly number[],
+  tierWeight: [0, 1, 2, 3, 5, 8, 13] as readonly number[],
   kindWeight: { quote: 1, reply: 0.6 },
   /** The same engager counts for at most this many interactions with one creator per epoch, each worth half the previous. */
   perPairCap: 3,
@@ -260,15 +260,16 @@ export function reputationTotal(social: number, chain: number, trust: number): n
 /**
  * Rank tiers: every ranked creator (verified, total points > 0) is ordered by all-time points.
  * A tier holds the top `topPct`% of that ranking, so the most points always means the highest tier
- * and #1 is always Apex. Creators with no scored post yet are tier 0 (Unranked).
+ * and #1 is always Legend. Creators with no scored post yet are tier 0 (Unranked).
  */
 export const TIERS = [
   { id: 0, name: "Unranked", topPct: 0, perks: "Link X and get one post scored to enter the ranking" },
-  { id: 1, name: "Spark", topPct: 100, perks: "Mint the Passport, join public campaigns" },
-  { id: 2, name: "Signal", topPct: 60, perks: "Early testnet access and community role" },
-  { id: 3, name: "Conduit", topPct: 30, perks: "Partner allowlists, free engagement refresh, 1× community vote" },
-  { id: 4, name: "Architect", topPct: 10, perks: "Allocation priority, SDK betas, 2× vote" },
-  { id: 5, name: "Apex", topPct: 2, perks: "Ecosystem council, fast-track grants, 3× vote" },
+  { id: 1, name: "Stone", topPct: 100, perks: "Mint the Passport, join public campaigns" },
+  { id: 2, name: "Silver", topPct: 70, perks: "Early testnet access and community role" },
+  { id: 3, name: "Gold", topPct: 45, perks: "Partner allowlists, free engagement refresh, 1× community vote" },
+  { id: 4, name: "Emerald", topPct: 25, perks: "Tier-gated partner campaigns, 1.5× community vote" },
+  { id: 5, name: "Sapphire", topPct: 10, perks: "Allocation priority, SDK betas, 2× vote" },
+  { id: 6, name: "Legend", topPct: 2, perks: "Ecosystem council, fast-track grants, 3× vote" },
 ] as const;
 
 export const TOP_TIER = TIERS.length - 1;

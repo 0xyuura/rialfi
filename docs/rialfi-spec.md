@@ -98,14 +98,15 @@ Skor Reputasi RialFi (skala `0–1000`) memadukan **3 pilar terverifikasi** deng
 **Skor Reputasi Final & Pemetaan 6 Tier SBT Passport:**
 $$R_{u,e} = \operatorname{round}\!\Big(0.45\,R_{\text{soc}, u, e} + 0.40\,R_{\text{chain}, u, e} + 0.15\,R_{\text{trust}, u, e}\Big) \in [0, 1000]$$
 
-| Tier ID | Nama Tier | Syarat Skor ($R_{u,e}$) atau Persentil | Akses yang Dibuka (`AccessGate`) |
+| Tier ID | Nama Tier | Peringkat poin all-time | Akses yang Dibuka (`AccessGate`) |
 | :---: | :--- | :--- | :--- |
-| `0` | **Unverified** | Belum punya identitas terverifikasi | Read-only, dapat submit verifikasi |
-| `1` | **Spark** | $R \ge 100$ (atau Top 90%) | Hak mint SBT Passport, ikut kampanye publik |
-| `2` | **Signal** | $R \ge 300$ (atau Top 60%) | Akses early testnet & role komunitas Rialo |
-| `3` | **Conduit** | $R \ge 500$ (atau Top 30%) | Akses partner allowlist & bobot suara komunitas `1×` |
-| `4` | **Architect** | $R \ge 700$ (atau Top 10%) | Priority allocation, akses beta SDK/dApp, bobot suara `2×` |
-| `5` | **Apex** | $R \ge 850$ (atau Top 2%) | Direct ecosystem council, grant fast-track, bobot suara `3×` |
+| `0` | **Unranked** | Belum punya post yang dinilai | Read-only, dapat submit verifikasi |
+| `1` | **Stone** | Semua kreator yang masuk ranking | Hak mint SBT Passport, ikut kampanye publik |
+| `2` | **Silver** | Top 70% | Akses early testnet & role komunitas Rialo |
+| `3` | **Gold** | Top 45% | Akses partner allowlist, refresh engagement gratis, bobot suara `1×` |
+| `4` | **Emerald** | Top 25% | Kampanye partner ber-tier, bobot suara `1.5×` |
+| `5` | **Sapphire** | Top 10% | Priority allocation, akses beta SDK/dApp, bobot suara `2×` |
+| `6` | **Legend** | Top 2% (peringkat #1 selalu Legend) | Direct ecosystem council, grant fast-track, bobot suara `3×` |
 
 ---
 

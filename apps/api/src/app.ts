@@ -13,7 +13,8 @@ import { createSubmission, getSubmission, listMySubmissions, preflight, refreshE
 import { currentEpoch } from "./services/epochs";
 import { closeEpoch, finalizeEpoch } from "./services/epoch-close";
 import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, listCampaigns } from "./services/campaigns";
-import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, updateMe } from "./services/creators";
+import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, publicProfile, updateMe } from "./services/creators";
+import { MEDIA_LIMITS, parseKind, readMedia, removeMedia, uploadMedia } from "./services/media";
 import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
 import { circles, leaderboard } from "./services/tiers";
@@ -52,7 +53,7 @@ export function createApp(ctx: Ctx) {
     if (c.req.header("x-admin-token") !== ctx.cfg.adminToken) throw new ApiError(401, "ADMIN_ONLY", "admin token required");
   };
 
-  app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(","), allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "OPTIONS"] }));
+  app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(","), allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.status as 400);
@@ -107,6 +108,25 @@ export function createApp(ctx: Ctx) {
   app.get("/v1/creators/me", async (c) => c.json(await me(ctx, await auth(c))));
   app.patch("/v1/creators/me", async (c) => c.json(await updateMe(ctx, await auth(c), await body(c))));
   app.get("/v1/creators/:address", async (c) => c.json(await publicCreator(ctx, c.req.param("address")!)));
+  app.get("/v1/profiles/:key", async (c) => c.json(await publicProfile(ctx, decodeURIComponent(c.req.param("key")!))));
+  app.put("/v1/creators/me/media/:kind", async (c) => {
+    const s = await auth(c);
+    const kind = parseKind(c.req.param("kind"));
+    const declared = Number(c.req.header("content-length") ?? 0);
+    if (declared > MEDIA_LIMITS[kind]) throw new ApiError(413, "FILE_TOO_LARGE", `the ${kind} can be at most ${Math.round(MEDIA_LIMITS[kind] / 1024)} KB`);
+    return c.json(await uploadMedia(ctx, s, kind, new Uint8Array(await c.req.arrayBuffer())));
+  });
+  app.delete("/v1/creators/me/media/:kind", async (c) => c.json(await removeMedia(ctx, await auth(c), parseKind(c.req.param("kind")))));
+  app.get("/v1/media/:id", async (c) => {
+    const m = await readMedia(ctx, c.req.param("id")!);
+    return c.body(new Uint8Array(m.bytes), 200, {
+      "content-type": m.mime,
+      // A new upload gets a new id, so a given URL never changes.
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+    });
+  });
 
   /* submissions */
   app.post("/v1/submissions/preflight", async (c) => {

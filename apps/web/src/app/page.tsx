@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
+import { RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS, TOP_TIER } from "@rialfi/core/client";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
-import type { CampaignCard as C, Me, RankEntry, Ranking } from "@/lib/api";
+import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking } from "@/lib/api";
 import { dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
 import { CampaignGrid } from "@/components/campaign-card";
 import { Avatar, NumberTicker, SpotlightCard, TierChip, avatarColor, tierTone } from "@/components/fx";
@@ -74,8 +74,8 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
                 <td className="num py-3.5 pl-5 text-muted">{e.rank}</td>
                 <td className="py-3.5">
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <Avatar seed={e.address} label={who(e)} size={26} />
-                    <span className="truncate font-medium">{who(e)}</span>
+                    <Avatar seed={e.address} label={who(e)} src={mediaSrc(e.avatarUrl)} size={26} />
+                    <Link href={profileHref(e)} className="truncate font-medium hover:underline">{who(e)}</Link>
                   </span>
                 </td>
                 <td className="hidden py-3.5 sm:table-cell">
@@ -169,7 +169,7 @@ function HowScoring() {
     },
     {
       k: "Tier",
-      fig: `Top ${TIERS[5].topPct}%`,
+      fig: `Top ${TIERS[TOP_TIER]!.topPct}%`,
       body: (
         <ul className="space-y-1.5">
           {ladder.map((t) => (
@@ -321,7 +321,7 @@ export default function Home() {
     <div className="space-y-6">
       <div className="fx-rise flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-4">
-          <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} size={52} />
+          <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} src={mediaSrc(me.avatarUrl)} size={52} />
           <div>
             <p className="label">{today}</p>
             <h1 className="mt-0.5 text-3xl sm:text-[44px]">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>

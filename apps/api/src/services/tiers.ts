@@ -1,6 +1,6 @@
 /**
  * Points ranking → tiers. Every verified creator with points is ranked by all-time points
- * (ties share a rank); the rank decides the tier (core rankTier: top 2% Apex … rest Spark).
+ * (ties share a rank); the rank decides the tier (core rankTier: top 2% Legend … rest Stone).
  * `refreshTiers` keeps creators.current_tier in step after every score change, so campaign
  * minimums, partner gates and the Passport all read the same tier.
  */
@@ -21,11 +21,13 @@ import type { Ctx } from "../context";
 import { many, type Queryable } from "../db";
 import { epochIdAt } from "./epochs";
 import { COUNTED } from "./epoch-close";
+import { mediaUrl } from "./media";
 
 interface RankRow {
   id: string;
   address: string;
   display_name: string | null;
+  avatar_media_id: string | null;
   x_handle: string | null;
   verified: boolean;
   suspended: boolean;
@@ -37,7 +39,7 @@ interface RankRow {
 async function rankRows(q: Queryable): Promise<RankRow[]> {
   return many<RankRow>(
     q,
-    `SELECT c.id, c.rialo_address AS address, c.display_name, c.current_tier, c.is_suspended AS suspended,
+    `SELECT c.id, c.rialo_address AS address, c.display_name, c.avatar_media_id, c.current_tier, c.is_suspended AS suspended,
        (SELECT si.handle FROM social_identities si WHERE si.creator_id=c.id AND si.platform='x_manual' AND si.is_active ORDER BY si.verified_at DESC LIMIT 1) AS x_handle,
        EXISTS (SELECT 1 FROM social_identities si WHERE si.creator_id=c.id AND si.is_active) AS verified,
        COALESCE(SUM(s.final_points) FILTER (WHERE s.status IN ${COUNTED}), 0)::float8 AS total_points,
@@ -130,6 +132,7 @@ export async function leaderboard(ctx: Ctx, opts: { limit?: number; offset?: num
       address: r.address,
       displayName: r.display_name,
       xHandle: r.x_handle,
+      avatarUrl: mediaUrl(r.avatar_media_id),
       tier: r.tier,
       tierName: tierName(r.tier),
       totalPoints: Math.round(r.total_points * 10) / 10,
@@ -199,6 +202,7 @@ export async function circles(ctx: Ctx, opts: { me?: string | null } = {}) {
       address: m.address,
       displayName: m.display_name,
       xHandle: m.x_handle,
+      avatarUrl: mediaUrl(m.avatar_media_id),
       tier: m.tier,
       tierName: tierName(m.tier),
       totalPoints: Math.round(m.total_points * 10) / 10,

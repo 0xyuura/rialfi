@@ -43,10 +43,10 @@ describe("AC-05 epoch aggregation determinism", () => {
     for (const c of r.creators) if (!input.find((x) => x.address === c.address)!.verified) expect(c.tier).toBe(0);
     expect(r.creators.map((c) => c.rank)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
   });
-  it("tier follows the all-time points ranking: most points is Apex, no points is Unranked", () => {
+  it("tier follows the all-time points ranking: most points is Legend, no points is Unranked", () => {
     const ranked = r.creators.filter((c) => c.tier > 0);
     const top = [...ranked].sort((a, b) => b.totalPoints - a.totalPoints)[0]!;
-    expect(top.tier).toBe(5);
+    expect(top.tier).toBe(6);
     for (const c of r.creators) if (c.totalPoints === 0) expect(c.tier).toBe(0);
     for (const a of ranked) for (const b of ranked) if (a.totalPoints > b.totalPoints) expect(a.tier).toBeGreaterThanOrEqual(b.tier);
   });

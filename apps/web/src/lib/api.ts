@@ -40,6 +40,25 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return json as T;
 }
 
+/** Absolute URL for an image path the API returns (`/v1/media/…`), or null. */
+export const mediaSrc = (path: string | null | undefined) => (path ? `${API_URL}${path}` : null);
+
+/** Uploads a profile image the browser has already resized; the API checks its real type and size. */
+export async function uploadImage(kind: "avatar" | "cover", blob: Blob): Promise<{ kind: string; url: string | null }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/v1/creators/me/media/${kind}`, { method: "PUT", headers: { "content-type": blob.type, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: blob });
+  } catch {
+    throw new ApiErr(0, "NETWORK", "Cannot reach the RialFi server. Check that the API is running.", null);
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = json?.error ?? {};
+    throw new ApiErr(res.status, e.code ?? "HTTP_" + res.status, e.message ?? "Upload failed", e.details ?? null);
+  }
+  return json;
+}
+
 /* ---- response shapes used by the UI ---- */
 
 export interface RuntimeConfig {
@@ -69,6 +88,7 @@ export interface RankEntry {
   address: string;
   displayName: string | null;
   xHandle: string | null;
+  avatarUrl?: string | null;
   tier: number;
   tierName: string;
   totalPoints: number;
@@ -129,6 +149,8 @@ export interface CheckinStatus {
 export interface Me {
   address: string;
   displayName: string | null;
+  avatarUrl?: string | null;
+  coverUrl?: string | null;
   repScore: number;
   tier: number;
   tierName: string;
@@ -196,6 +218,7 @@ export interface CircleMember {
   address: string;
   displayName: string | null;
   xHandle: string | null;
+  avatarUrl?: string | null;
   tier: number;
   tierName: string;
   totalPoints: number;
@@ -216,3 +239,23 @@ export interface Circles {
   mine: Circle | null;
   linkedCreators: number;
 }
+
+/** A creator's public profile: GET /v1/profiles/:address-or-handle. */
+export interface Profile {
+  address: string;
+  displayName: string | null;
+  xHandle: string | null;
+  avatarUrl: string | null;
+  coverUrl: string | null;
+  tier: number;
+  tierName: string;
+  perks: string | null;
+  ranking: { rank: number; ranked: number; totalPoints: number; next: NextTier };
+  pointsFrom?: { quality: number; engagement: number };
+  currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
+  memberSince: string;
+  posts: Array<{ id: string; url: string; excerpt: string; points: number; scored_at: string | null; campaign_slug: string | null; campaign_title: string | null }>;
+}
+
+/** Where a creator's profile lives: their X handle when linked, else their address. */
+export const profileHref = (c: { xHandle?: string | null; address: string }) => `/u/${c.xHandle ?? c.address}`;

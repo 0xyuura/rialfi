@@ -28,6 +28,10 @@
   --c-red-soft: #fbe5e2;
   --c-violet: #6a3fcf;
   --c-violet-soft: #eee8fb;
+  --c-silver: #4a5a6e;
+  --c-silver-soft: #e4e9ef;
+  --c-emerald: #13733c;
+  --c-emerald-soft: #dcf1e3;
   --c-dot: rgb(11 13 16 / 0.1);
   color-scheme: light;
 }
@@ -54,6 +58,10 @@
   --c-red-soft: #351a18;
   --c-violet: #b49dff;
   --c-violet-soft: #231b3d;
+  --c-silver: #b8c4d3;
+  --c-silver-soft: #1d232c;
+  --c-emerald: #63d18f;
+  --c-emerald-soft: #10281a;
   --c-dot: rgb(238 240 242 / 0.08);
   color-scheme: dark;
 }
@@ -77,6 +85,10 @@
   --color-amber: var(--c-amber);
   --color-amber-soft: var(--c-amber-soft);
   --color-red: var(--c-red);
+  --color-silver: var(--c-silver);
+  --color-silver-soft: var(--c-silver-soft);
+  --color-emerald: var(--c-emerald);
+  --color-emerald-soft: var(--c-emerald-soft);
   --color-red-soft: var(--c-red-soft);
   --color-violet: var(--c-violet);
   --color-violet-soft: var(--c-violet-soft);

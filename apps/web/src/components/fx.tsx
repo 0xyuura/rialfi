@@ -1,7 +1,7 @@
 "use client";
 
 /* Board pieces (DESIGN.md, revision 4): NumberTicker for real figures, Avatar generated from the wallet
-   address, and TierChip, which shows the tier as a name and a five-step ladder. */
+   address, and TierChip, which shows the tier as a name and a six-step ladder. */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cx } from "./ui";
@@ -72,8 +72,13 @@ export function avatarColor(seed: string) {
   return `oklch(0.62 0.15 ${hash(seed.toLowerCase()) % 360})`;
 }
 
-/** A square avatar generated from the wallet address, with the creator's initial on it. */
-export function Avatar({ seed, label, size = 36, className }: { seed: string; label: string; size?: number; className?: string }) {
+/** The creator's uploaded picture, or a square generated from the wallet address with their initial on it. */
+export function Avatar({ seed, label, size = 36, className, src }: { seed: string; label: string; size?: number; className?: string; src?: string | null }) {
+  if (src)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt="" aria-hidden width={size} height={size} className={cx("shrink-0 bg-sunken object-cover", className)} style={{ width: size, height: size, borderRadius: Math.max(4, size * 0.22) }} />
+    );
   const h = hash(seed.toLowerCase());
   const a = h % 360;
   const b = (a + 40 + ((h >> 9) % 80)) % 360;
@@ -89,18 +94,19 @@ export function Avatar({ seed, label, size = 36, className }: { seed: string; la
   );
 }
 
-/** One colour per tier, from Spark (quiet) to Apex (cobalt). */
+/** One colour per tier, named by the tier itself: Stone grey up to Legend violet. */
 const TIER_TONE: Record<number, string> = {
   0: "bg-sunken text-faint",
   1: "bg-sunken text-muted",
-  2: "bg-amber-soft text-amber",
-  3: "bg-teal-soft text-teal",
-  4: "bg-violet-soft text-violet",
+  2: "bg-silver-soft text-silver",
+  3: "bg-amber-soft text-amber",
+  4: "bg-emerald-soft text-emerald",
   5: "bg-cobalt-soft text-cobalt",
+  6: "bg-violet-soft text-violet",
 };
 export const tierTone = (tier: number) => TIER_TONE[tier] ?? TIER_TONE[0]!;
 
-/** The tier as the board shows it: a five-step ladder filled to the tier, then its name. */
+/** The tier as the board shows it: a six-step ladder filled to the tier, then its name. */
 export function TierChip({ tier, name, className }: { tier: number; name: string; className?: string }) {
   return (
     <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] py-0.5 pl-1.5 pr-2 text-xs font-medium", tierTone(tier), className)}>
@@ -113,8 +119,8 @@ export function TierChip({ tier, name, className }: { tier: number; name: string
 export function TierLadder({ tier, className }: { tier: number; className?: string }) {
   return (
     <span aria-hidden className={cx("inline-flex h-2.5 items-end gap-[1.5px]", className)}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <span key={i} className={cx("w-[2.5px] rounded-[1px] bg-current", i > tier && "opacity-25")} style={{ height: `${30 + i * 14}%` }} />
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <span key={i} className={cx("w-[2.5px] rounded-[1px] bg-current", i > tier && "opacity-25")} style={{ height: `${25 + i * 12.5}%` }} />
       ))}
     </span>
   );

@@ -7,7 +7,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { SCORING, TIERS } from "@rialfi/core/client";
+import { SCORING, TIERS, TOP_TIER } from "@rialfi/core/client";
 import type { Ranking } from "@/lib/api";
 import { num, shortAddr, timeLeft } from "@/lib/format";
 import { NumberTicker } from "@/components/fx";
@@ -32,7 +32,7 @@ const LABELS: Record<LayerKey, { title: string; detail: string }> = {
   gates: { title: "Four gates", detail: "About Rialo, accurate, rules kept, original" },
   judges: { title: "Three judges", detail: `Median score, 2 more past ${SCORING.escalationSpread} points apart` },
   quality: { title: "Quality out of 5", detail: `Accuracy ${Math.round(SCORING.qualWeights.tq * 100)}%, depth ${Math.round(SCORING.qualWeights.ep * 100)}%, media ${Math.round(SCORING.qualWeights.me * 100)}%` },
-  tier: { title: "Tier by rank", detail: `Top ${TIERS[5].topPct}% are ${TIERS[5].name}` },
+  tier: { title: "Tier by rank", detail: `Top ${TIERS[TOP_TIER]!.topPct}% are ${TIERS[TOP_TIER]!.name}` },
 };
 const LABEL_ORDER: LayerKey[] = ["gates", "judges", "quality", "tier"];
 
@@ -396,9 +396,9 @@ function FallbackCard() {
       <div className="relative h-80 w-56 rotate-[-8deg] rounded-[22px] border border-white/10 bg-[#0d1219] p-6 shadow-[0_40px_80px_-30px_#000] md:h-[26rem] md:w-72">
         <div className="text-xs text-[#9ba5b0]">Reputation Passport</div>
         <div className="mt-10 font-display text-8xl font-bold">R</div>
-        <div className="absolute inset-x-6 bottom-8 grid grid-cols-5 gap-1">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <span key={i} className={cx("h-1 rounded-full", i < 4 ? "bg-[#46cdc2]" : "bg-[#edf0f3]")} />
+        <div className="absolute inset-x-6 bottom-8 grid grid-cols-6 gap-1">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <span key={i} className={cx("h-1 rounded-full", i < 5 ? "bg-[#46cdc2]" : "bg-[#edf0f3]")} />
           ))}
         </div>
       </div>

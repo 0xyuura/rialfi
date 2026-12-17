@@ -106,11 +106,12 @@ contract ReputationPassport is ERC721 {
 
     // ---- Dynamic on-chain metadata ----
     function _tierName(uint8 t) internal pure returns (string memory) {
-        if (t == 5) return "Apex";
-        if (t == 4) return "Architect";
-        if (t == 3) return "Conduit";
-        if (t == 2) return "Signal";
-        if (t == 1) return "Spark";
+        if (t == 6) return "Legend";
+        if (t == 5) return "Sapphire";
+        if (t == 4) return "Emerald";
+        if (t == 3) return "Gold";
+        if (t == 2) return "Silver";
+        if (t == 1) return "Stone";
         return "Unverified";
     }
 

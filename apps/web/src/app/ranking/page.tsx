@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { SMART_ENGAGEMENT, SCORING } from "@rialfi/core/client";
-import type { Circles as C, Ranking as R, RankEntry } from "@/lib/api";
+import { mediaSrc, profileHref, type Circles as C, type Ranking as R, type RankEntry } from "@/lib/api";
 import type { EpochNow } from "@/components/opening/opening";
 import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
@@ -93,7 +93,7 @@ function HowMindshare() {
           {Math.round((1 - SMART_ENGAGEMENT.mindshareWeight) * 100)}% comes from your scored points this epoch, raised to the power {SCORING.alpha} before the shares are taken.
         </li>
         <li>
-          {Math.round(SMART_ENGAGEMENT.mindshareWeight * 100)}% comes from smart engagement: replies and quotes on X from other ranked creators, weighted by their tier ({SMART_ENGAGEMENT.tierWeight.slice(1).join(", ")} from Spark to Apex).
+          {Math.round(SMART_ENGAGEMENT.mindshareWeight * 100)}% comes from smart engagement: replies and quotes on X from other ranked creators, weighted by their tier ({SMART_ENGAGEMENT.tierWeight.slice(1).join(", ")} from Stone to Legend).
         </li>
         <li>Likes, reposts and engagement from unranked accounts are not counted.</li>
       </ul>
@@ -117,9 +117,9 @@ function Podium({ entries, me }: { entries: RankEntry[]; me: string | null }) {
             {e ? (
               <>
                 <div className="mt-auto flex items-center gap-2.5 pt-6">
-                  <Avatar seed={e.address} label={who(e)} size={30} />
+                  <Avatar seed={e.address} label={who(e)} src={mediaSrc(e.avatarUrl)} size={30} />
                   <span className="min-w-0 truncate font-medium">
-                    {who(e)}
+                    <Link href={profileHref(e)} className="hover:underline">{who(e)}</Link>
                     {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
                   </span>
                 </div>
@@ -215,10 +215,10 @@ export default function Ranking() {
                         <td className="num py-3 pl-5 pr-2 text-muted">{e.rank}</td>
                         <td className="w-full max-w-0 px-2 py-2.5">
                           <div className="flex items-center gap-3">
-                            <Avatar seed={e.address} label={who(e)} size={28} />
+                            <Avatar seed={e.address} label={who(e)} src={mediaSrc(e.avatarUrl)} size={28} />
                             <div className="min-w-0">
                               <div className="truncate font-medium">
-                                {who(e)}
+                                <Link href={profileHref(e)} className="hover:underline">{who(e)}</Link>
                                 {mine && <span className="ml-1.5 text-xs font-normal text-muted">you</span>}
                               </div>
                               {e.xHandle && e.displayName && <div className="truncate text-xs text-muted">@{e.xHandle}</div>}
@@ -346,8 +346,8 @@ function CircleBoard() {
                     const name = m.xHandle ? `@${m.xHandle}` : m.displayName ?? shortAddr(m.address);
                     return (
                       <li key={m.address} className="flex items-center gap-2 rounded-[var(--radius-control)] border border-line py-1 pl-1 pr-2.5 text-[13px]">
-                        <Avatar seed={m.address} label={name} size={22} />
-                        <span className="font-medium">{name}</span>
+                        <Avatar seed={m.address} label={name} src={mediaSrc(m.avatarUrl)} size={22} />
+                        <Link href={profileHref(m)} className="font-medium hover:underline">{name}</Link>
                         {you && <span className="text-muted">you</span>}
                         <span className="num text-muted">{num(m.totalPoints, 1)}</span>
                       </li>
