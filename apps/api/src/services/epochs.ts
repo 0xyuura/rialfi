@@ -4,7 +4,7 @@ import { one, type Queryable } from "../db";
 
 const EPOCH_MS = SCORING.epochDays * 86_400_000;
 
-export function epochIdAt(ctx: Ctx, at: Date): number {
+export function epochIdAt(ctx: { cfg: { epochGenesis: Date } }, at: Date): number {
   return Math.max(1, Math.floor((at.getTime() - ctx.cfg.epochGenesis.getTime()) / EPOCH_MS) + 1);
 }
 

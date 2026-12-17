@@ -7,7 +7,7 @@ import { aggregateEpoch, decayRetention, scalePoints, type EpochCreatorInput, ty
 import { ApiError, type Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
 import { epochBounds, ensureEpoch } from "./epochs";
-import { refreshTiers, smartEngagementByCreator } from "./tiers";
+import { smartEngagementByCreator } from "./tiers";
 
 const CHALLENGE_MS = 48 * 3_600_000;
 
@@ -105,8 +105,7 @@ export async function computeAndStoreEpoch(ctx: Ctx, epochId: number, opts: { am
       );
       await c.query("UPDATE creators SET current_rep_score=$2, updated_at=NOW() WHERE id=$1", [creatorId, r.repTotal]);
     }
-    // The live tier is the all-time points ranking (it includes posts scored after this epoch).
-    await refreshTiers(c);
+    // creators.current_tier is left to the 6-hour leaderboard sync; the leaves above carry this epoch's own tier.
     const manifest = {
       epochId,
       pRef95: result.pRef95,

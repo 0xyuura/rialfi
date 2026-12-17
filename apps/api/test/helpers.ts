@@ -40,10 +40,10 @@ export async function setupHarness(start = "2026-12-02T10:00:00Z") {
   const cfg = testConfig();
   const clock = new Clock(new Date(start));
   const db = createDb(cfg.databaseUrl);
-  await seed(db, cfg);
+  await seed(db, cfg, clock.now);
   const { rows } = await db.query(`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('schema_migrations')`);
   await db.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
-  await seed(db, cfg);
+  await seed(db, cfg, clock.now);
   const ctx: Ctx = createContext(cfg, { db, now: clock.now, adapters: undefined });
   const app = createApp(ctx);
   return { cfg, clock, db, ctx, app };

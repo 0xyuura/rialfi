@@ -43,7 +43,7 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
           <span className="text-sm font-semibold">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
           <span className="text-sm text-muted">{epoch ? `Closes ${dateShort(epoch.endsAt)}, ${timeLeft(epoch.endsAt)}` : ""}</span>
         </div>
-        <TextLink href="/ranking">Full ranking</TextLink>
+        <TextLink href="/leaderboard">Full leaderboard</TextLink>
       </div>
       <dl className="grid grid-cols-2 border-b border-line md:grid-cols-4">
         {figs.map(([k, v], i) => (
@@ -56,7 +56,7 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
       {!ranking ? (
         <Skeleton className="m-5 h-48" />
       ) : !top.length ? (
-        <div className="px-5 py-12 text-center text-sm text-muted">Nobody is ranked yet. The first scored post on X opens the ranking.</div>
+        <div className="px-5 py-12 text-center text-sm text-muted">Nobody is ranked yet. The first scored post on X enters the leaderboard at the next sync.</div>
       ) : (
         <table className="w-full text-sm">
           <thead>
@@ -351,7 +351,7 @@ export default function Home() {
             <div className="mt-6 border-t border-line pt-5">
               <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
                 <span>{me.ranking.next.nextName ? <>Next tier: <b>{me.ranking.next.nextName}</b></> : <b>Top tier</b>}</span>
-                <TextLink href="/ranking">Ranking</TextLink>
+                <TextLink href="/leaderboard">Leaderboard</TextLink>
               </div>
               <TierProgress ranking={me.ranking} />
               <p className="mt-3 text-[13px] text-muted">

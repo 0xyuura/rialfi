@@ -7,7 +7,7 @@ import { keccak256, stringToHex } from "viem";
 import { DEFAULT_KB, loadConfig } from "../config";
 import { createDb, type Db } from "../db";
 import { migrate } from "./migrate";
-import { refreshTiers } from "../services/tiers";
+import { syncLeaderboard } from "../services/tiers";
 
 const PARTNER = "0x5A11ce0000000000000000000000000000000001";
 
@@ -94,7 +94,7 @@ Open to Silver tier and above.`,
   },
 ] as const;
 
-export async function seed(db: Db, cfg = loadConfig()) {
+export async function seed(db: Db, cfg = loadConfig(), clock: () => Date = () => new Date()) {
   await migrate(db);
   for (const g of SEED_GATES) {
     await db.query(
@@ -139,8 +139,8 @@ export async function seed(db: Db, cfg = loadConfig()) {
       ],
     );
   }
-  // Tiers used to come from reputation; re-rank everyone by points.
-  await refreshTiers(db);
+  // Take the current 6-hour leaderboard sync if nobody has yet (it also sets every creator's tier).
+  await syncLeaderboard({ db, cfg, now: clock });
   return { campaigns: SEED_CAMPAIGNS.length, gates: SEED_GATES.length };
 }
 

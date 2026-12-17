@@ -34,9 +34,9 @@ of the page explains where that figure came from.
   state. Teal only for the Passport and for "passed". Cobalt, violet and amber are data colours
   (tiers, difficulty, warnings), never buttons.
 - Uppercase `.label` (11.5px, 0.04em) directly above a figure or a table column it names, and nowhere else.
-- Boards instead of cards: campaigns, the epoch top five, the fee schedule and the ranking are rows with
+- Boards instead of cards: campaigns, the epoch top five, the fee schedule and the leaderboard are rows with
   column labels, not grids of equal tiles.
-- Podium of the top three on Ranking; an empty place says it is open instead of inventing a creator.
+- Podium of the top three on the Leaderboard; an empty place says it is open instead of inventing a creator.
 - Tier ladder: five short bars filled up to the tier, inside the tier chip and on the Passport.
 - Number ticker: a real figure counts up once when it scrolls into view; screen readers get the final value.
 - Header: solid, 56px, nav centred in a three-column grid, active item underlined in ink.
@@ -45,7 +45,24 @@ of the page explains where that figure came from.
 - One fade-up entrance (240ms) per page section, once, on load.
 - Four gate lights reporting each gate's real verdict; three quality bars out of 5; a 7-day check-in
   strip; a 3-step onboarding list shown only until done.
-- Five navigation items: Home, Campaigns, Submit, Ranking, Passport.
+- Five navigation items: Home, Campaigns, Submit, Leaderboard, Passport.
+
+## Revision 5 (December 2026): Leaderboard
+
+The owner renamed Ranking to Leaderboard, asked for it to sync every 6 hours, and for a higher-effort
+design. The board is a league table that refreshes at fixed times. Allowed on the Leaderboard:
+
+- Sync rail: one UTC day as a line with the four sync marks (00, 06, 12, 18), the stretch already on the
+  board in ink, the stretch since the last sync lighter, and a "Now" mark. A live countdown to the next
+  sync, with both times also given in the reader's own zone.
+- Movement marks: a small up or down triangle with the places moved since the previous sync (green up,
+  red down), "New" for a creator new to the board, a dash when unchanged. Words for screen readers.
+- Tier zone lines between rows where one tier ends ("Gold ends at rank 13"), like a league table's
+  promotion lines, in the tier's colour. Hidden while a search or filter is on.
+- A thin bar under each row's points, its length that row's points over rank 1's.
+- Search by name, handle or address, and a tier filter showing how many loaded rows hold each tier.
+- Your own row marked with an ink edge, and pinned to the bottom of the table when it is out of view.
+- "On the board" and "Waiting for the next sync" points side by side in Your standing.
 
 ## Revision 3 (December 2026): the opening
 

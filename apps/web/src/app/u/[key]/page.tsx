@@ -29,7 +29,7 @@ export default function ProfilePage() {
     );
   if (error || !p)
     return (
-      <Empty title="No creator here" action={<ButtonLink href="/ranking" variant="secondary">Open the ranking</ButtonLink>}>
+      <Empty title="No creator here" action={<ButtonLink href="/leaderboard" variant="secondary">Open the leaderboard</ButtonLink>}>
         Nobody on RialFi uses this name or address. Profiles live at /u/ followed by an X handle or a wallet address.
       </Empty>
     );
@@ -227,7 +227,7 @@ function EditProfile({ open, profile, onClose, onSaved }: { open: boolean; profi
             void run("name", () => api("/v1/creators/me", { method: "PATCH", body: { displayName: name } }), name.trim() ? "Display name saved." : "Display name cleared.");
           }}
         >
-          <Field label="Display name" hint="2 to 32 characters. Shown on the ranking in place of your X handle. Leave empty to use the handle.">
+          <Field label="Display name" hint="2 to 32 characters. Shown on the leaderboard in place of your X handle. Leave empty to use the handle.">
             <div className="flex gap-2">
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={profile.xHandle ? `@${profile.xHandle}` : "Your name"} className={cx(fieldCls, "h-10")} />
               <Button type="submit" size="md" loading={busy === "name"} disabled={busy !== null || name.trim() === (profile.displayName ?? "")}>

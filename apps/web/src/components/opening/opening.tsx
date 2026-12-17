@@ -246,7 +246,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
 
       <Chapter index={0} active={active} stacked={stacked}>
         <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-          <Link href="/ranking" className="inline-flex w-fit items-center gap-2 rounded-[6px] border border-white/15 bg-[#0a0d12] py-1 pl-1 pr-2.5 text-[13px] text-[#9ba5b0] transition-colors hover:border-white/35">
+          <Link href="/leaderboard" className="inline-flex w-fit items-center gap-2 rounded-[6px] border border-white/15 bg-[#0a0d12] py-1 pl-1 pr-2.5 text-[13px] text-[#9ba5b0] transition-colors hover:border-white/35">
             <span className="rounded-[4px] bg-[#4fd1c5] px-1.5 py-0.5 text-xs font-semibold text-[#0a0d12]">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
             {epoch ? `Open, ${timeLeft(epoch.endsAt)}` : "Loading"}
             <Arrow />

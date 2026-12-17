@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   transpilePackages: ["@rialfi/core", "@rialfi/api"],
   reactStrictMode: true,
+  // The page was called Ranking until December 2026.
+  async redirects() {
+    return [{ source: "/ranking", destination: "/leaderboard", permanent: true }];
+  },
   // Type-checking runs separately via `pnpm typecheck` (TypeScript 7 native compiler).
   typescript: { ignoreBuildErrors: true },
   env: {

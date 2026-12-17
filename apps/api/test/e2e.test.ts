@@ -240,6 +240,24 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     expect(cfg.json.platforms).toEqual(["x_manual"]);
   });
 
+  it("rank and tier wait for the 6-hour sync; points count at once", async () => {
+    // The clock reads 2026-12-03 09:00 UTC, so the board shows the 06:00 sync.
+    const before = await call(h.app, "GET", "/v1/ranking", { token: carol.token });
+    expect(before.json.sync).toMatchObject({ intervalHours: 6, syncedAt: "2026-12-03T06:00:00.000Z", nextSyncAt: "2026-12-03T12:00:00.000Z" });
+    expect(before.json.ranked).toBe(1); // alice's day-1 posts; carol's post was scored after 06:00
+    expect(before.json.me).toBeNull();
+    expect(before.json.pending.livePoints).toBeGreaterThan(0);
+    expect(before.json.pending.syncedPoints).toBe(0);
+    const me = await call(h.app, "GET", "/v1/creators/me", { token: carol.token });
+    expect(me.json.tier).toBe(0);
+    expect(me.json.ranking.totalPoints).toBeGreaterThan(0);
+    const sync = await call(h.app, "POST", "/v1/admin/leaderboard/sync", { admin: "test-admin" });
+    expect(sync.status).toBe(200);
+    const after = await call(h.app, "GET", "/v1/ranking", { token: carol.token });
+    expect(after.json.ranked).toBe(2);
+    expect(after.json.me).toMatchObject({ rank: 2, isNew: true });
+  });
+
   it("ranks creators by all-time points; the top is Legend and only scored creators are ranked", async () => {
     const r = await call(h.app, "GET", "/v1/ranking", { token: bob.token });
     expect(r.status).toBe(200);
@@ -248,7 +266,7 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     expect(pts).toEqual([...pts].sort((a: number, b: number) => b - a));
     expect(r.json.entries[0]).toMatchObject({ rank: 1, tier: 6, tierName: "Legend" });
     expect(r.json.entries[1]).toMatchObject({ rank: 2, tier: 2, tierName: "Silver" }); // 2 ranked: top 70% is rank ≤ 2
-    expect(r.json.me).toMatchObject({ rank: 0, tier: 0 });
+    expect(r.json.me).toBeNull(); // bob is not on the board
     expect(r.json.tiers.find((t: { id: number }) => t.id === 6).topPct).toBe(2);
     const me = await call(h.app, "GET", "/v1/creators/me", { token: r.json.entries[0].address === alice.account.address ? alice.token : carol.token });
     expect(me.json.tier).toBe(6);
@@ -280,7 +298,10 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     expect(notMine.json.error.code).toBe("NOT_YOUR_POST");
   });
 
-  it("smart engagement feeds live mindshare; both sides can see it", async () => {
+  it("smart engagement feeds mindshare at the next sync; both sides can see it at once", async () => {
+    const pre = await call(h.app, "GET", "/v1/ranking");
+    expect(pre.json.entries.find((e: { address: string }) => e.address === alice.account.address).smartEngagement).toBe(0);
+    await call(h.app, "POST", "/v1/admin/leaderboard/sync", { admin: "test-admin" });
     const r = await call(h.app, "GET", "/v1/ranking");
     const a = r.json.entries.find((e: { address: string }) => e.address === alice.account.address);
     expect(a.smartEngagement).toBe(2);
@@ -322,6 +343,16 @@ describe("refresh engagement after 72h", () => {
     expect(r.json.feeAtto).toBe("0");
     const again = await call(h.app, "POST", `/v1/submissions/${ids.s1}/refresh-engagement`, { token: alice.token, body: {} });
     expect(again.json.error.code).toBe("ALREADY_REFRESHED");
+  });
+
+  it("a new 6-hour slot takes a fresh sync and compares it with the slot before", async () => {
+    const r = await call(h.app, "GET", "/v1/ranking");
+    expect(r.json.sync.syncedAt).toBe("2026-12-06T12:00:00.000Z");
+    expect(r.json.movement.compared).toBe(true);
+    const a = r.json.entries.find((e: { address: string }) => e.address === alice.account.address);
+    expect(a).toMatchObject({ rank: 1, change: 0, isNew: false, prevTier: 6 });
+    const syncs = await h.db.query("SELECT slot_at FROM leaderboard_syncs WHERE slot_at >= '2026-12-06' ORDER BY slot_at");
+    expect(syncs.rows.map((x: { slot_at: Date }) => x.slot_at.toISOString())).toEqual(["2026-12-06T06:00:00.000Z", "2026-12-06T12:00:00.000Z"]);
   });
 });
 
@@ -418,7 +449,7 @@ describe("AC-07 access gates", () => {
 describe("profiles", () => {
   const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 1, 2, 3, 4]);
   const put = (path: string, token: string, bytes: Uint8Array, type = "image/webp") =>
-    h.app.request(path, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": type }, body: bytes });
+    h.app.request(path, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": type }, body: bytes as unknown as BodyInit });
 
   it("sets a display name, refusing names that pass for an X handle", async () => {
     const bad = await call(h.app, "PATCH", "/v1/creators/me", { token: alice.token, body: { displayName: "@RialoHQ" } });

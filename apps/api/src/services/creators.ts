@@ -65,7 +65,7 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     tier,
     tierName: tierName(tier),
     perks: TIERS.find((t) => t.id === tier)?.perks ?? null,
-    ranking: { rank: rank.rank, ranked: rank.ranked, totalPoints: rank.totalPoints, next: rank.next },
+    ranking: { rank: rank.rank, ranked: rank.ranked, totalPoints: rank.totalPoints, syncedPoints: rank.syncedPoints, change: rank.change, isNew: rank.isNew, sync: rank.sync, next: rank.next },
     pointsFrom: { quality: Math.round(split.quality * 10) / 10, engagement: Math.round(split.engagement * 10) / 10 },
     pillars: score ? { social: score.rep_social, onchain: score.rep_onchain, trust: score.rep_trust } : { social: 0, onchain: 0, trust: 0 },
     latestEpoch: score

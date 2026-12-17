@@ -10,12 +10,12 @@ import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
 import { ConnectXModal } from "./connect-x";
 
-/** Five navigation items: the blueprint's four plus Ranking, which tiers now follow. */
+/** Five navigation items: the blueprint's four plus Leaderboard, which tiers follow. */
 const NAV = [
   { href: "/", label: "Home", icon: "M4 10.5 12 4l8 6.5V20H14.5v-5.5h-5V20H4z" },
   { href: "/campaigns", label: "Campaigns", icon: "M4 5.5h16M4 12h16M4 18.5h10" },
   { href: "/submit", label: "Submit", icon: "M12 5v14M5 12h14" },
-  { href: "/ranking", label: "Ranking", icon: "M5 20v-6M12 20V5M19 20v-10" },
+  { href: "/leaderboard", label: "Leaderboard", icon: "M5 20v-6M12 20V5M19 20v-10" },
   { href: "/passport", label: "Passport", icon: "M6.5 3.5h11v17h-11zM9.5 16.5h5M12 8a2.25 2.25 0 1 0 0 4.5A2.25 2.25 0 0 0 12 8z" },
 ] as const;
 
@@ -262,7 +262,7 @@ function Mark() {
 
 const FOOT = [
   { title: "Create", links: [["Campaigns", "/campaigns"], ["Submit a post", "/submit"]] },
-  { title: "Standing", links: [["Ranking", "/ranking"], ["Your Passport", "/passport"]] },
+  { title: "Standing", links: [["Leaderboard", "/leaderboard"], ["Your Passport", "/passport"]] },
 ] as const;
 
 export function Shell({ children }: { children: ReactNode }) {

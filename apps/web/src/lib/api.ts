@@ -85,6 +85,10 @@ export interface NextTier {
 
 export interface RankEntry {
   rank: number;
+  /** Places gained (+) or lost (−) since the previous sync; null when there is nothing to compare. */
+  change?: number | null;
+  isNew?: boolean;
+  prevTier?: number | null;
   address: string;
   displayName: string | null;
   xHandle: string | null;
@@ -98,9 +102,34 @@ export interface RankEntry {
   mindshareBps: number;
 }
 
+/** The 6-hour leaderboard sync the board is showing. */
+export interface SyncInfo {
+  intervalHours: number;
+  syncedAt: string;
+  cutoffAt: string;
+  nextSyncAt: string;
+}
+
+/** Rank and tier as of the latest sync; points live. */
+export interface Standing {
+  rank: number;
+  ranked: number;
+  tier?: number;
+  tierName?: string;
+  totalPoints: number;
+  syncedPoints?: number;
+  change?: number | null;
+  isNew?: boolean;
+  sync?: SyncInfo;
+  next: NextTier;
+}
+
 export interface Ranking {
   epochId: number;
   ranked: number;
+  sync: SyncInfo;
+  movement: { compared: boolean; up: number; down: number; new: number; tierUps: number };
+  pending: { livePoints: number; syncedPoints: number } | null;
   tiers: Array<{ id: number; name: string; topPct: number | null; perks: string; cutoffRank: number | null }>;
   smartEngagement: { tierWeight: number[]; kindWeight: { quote: number; reply: number }; mindshareWeight: number };
   entries: RankEntry[];
@@ -155,7 +184,7 @@ export interface Me {
   tier: number;
   tierName: string;
   perks: string | null;
-  ranking: { rank: number; ranked: number; totalPoints: number; next: NextTier };
+  ranking: Standing;
   pointsFrom?: { quality: number; engagement: number };
   pillars: { social: number; onchain: number; trust: number };
   latestEpoch: { epochId: number; mindshareBps: number; rank: number; points: number; finalized: boolean } | null;
@@ -250,7 +279,7 @@ export interface Profile {
   tier: number;
   tierName: string;
   perks: string | null;
-  ranking: { rank: number; ranked: number; totalPoints: number; next: NextTier };
+  ranking: Standing;
   pointsFrom?: { quality: number; engagement: number };
   currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
   memberSince: string;

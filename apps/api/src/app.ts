@@ -17,7 +17,7 @@ import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGate
 import { MEDIA_LIMITS, parseKind, readMedia, removeMedia, uploadMedia } from "./services/media";
 import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
-import { circles, leaderboard } from "./services/tiers";
+import { circles, leaderboard, syncLeaderboard } from "./services/tiers";
 import { logEngagement, myEngagements } from "./services/engagements";
 
 export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
@@ -54,6 +54,12 @@ export function createApp(ctx: Ctx) {
   };
 
   app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(","), allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
+  // Rank and tier move at the 6-hour leaderboard sync: take it on the first request after each boundary,
+  // so tier checks (campaign minimums, gates, smart engagement weights) never read a stale tier.
+  app.use("/v1/*", async (c, next) => {
+    if (!c.req.path.startsWith("/v1/media/")) await syncLeaderboard(ctx);
+    await next();
+  });
 
   app.onError((err, c) => {
     if (err instanceof ApiError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.status as 400);
@@ -216,6 +222,11 @@ export function createApp(ctx: Ctx) {
   app.post("/v1/admin/epochs/:id/finalize", async (c) => {
     admin(c);
     return c.json(await finalizeEpoch(ctx, intParam(c.req.param("id"), "epoch")));
+  });
+  app.post("/v1/admin/leaderboard/sync", async (c) => {
+    admin(c);
+    const slot = await syncLeaderboard(ctx, { force: true });
+    return c.json({ syncedAt: slot.toISOString(), cutoffAt: ctx.now().toISOString() });
   });
   app.post("/v1/admin/worker/run", async (c) => {
     admin(c);

@@ -113,7 +113,7 @@ export default function CampaignDetail() {
           </div>
           {locked ? (
             <Notice tone="amber" title={`Opens at ${tierName(c.minTier)}`} className="md:max-w-xs">
-              Tiers follow the points ranking. Score posts in a beginner campaign to climb it.
+              Tiers follow the leaderboard. Score posts in a beginner campaign to climb it.
             </Notice>
           ) : (
             <ButtonLink href={`/submit?campaign=${c.slug}`} size="lg" arrow className="shrink-0">

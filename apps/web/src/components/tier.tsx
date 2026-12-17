@@ -7,9 +7,12 @@ type Standing = Me["ranking"];
 /** One plain sentence about the next tier: tiers follow the points ranking, so the target is a rank. */
 export function nextTierSentence(r: Standing): string {
   const n = r.next;
-  if (r.rank === 0) return "Get one post scored to enter the ranking at Stone.";
-  if (!n.nextName) return "You hold the top tier. Tiers follow the ranking, so keep posting to stay there.";
-  if (n.pointsNeeded <= 0) return `Match rank #${n.targetRank} to reach ${n.nextName}.`;
+  if (r.rank === 0) return "Get one post scored. It enters the leaderboard at Stone at the next sync.";
+  if (!n.nextName) return "You hold the top tier. Tiers follow the leaderboard, so keep posting to stay there.";
+  if (n.pointsNeeded <= 0) {
+    const at = r.sync ? ` at the ${new Date(r.sync.nextSyncAt).toISOString().slice(11, 16)} UTC sync` : " at the next sync";
+    return `Your points already match rank #${n.targetRank}. If nobody passes you first, you move up to ${n.nextName}${at}.`;
+  }
   return `${num(n.pointsNeeded, 1)} more points puts you level with rank #${n.targetRank}, which is ${n.nextName}.`;
 }
 
