@@ -4,6 +4,12 @@ import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import { COUNTED } from "./epoch-close";
 import { epochIdAt } from "./epochs";
+import { X_OAUTH } from "./identities";
+
+/** Live boards list only creators who signed in with X: the join gives their handle and drops everyone else. */
+const X_SIGNED_IN = `JOIN LATERAL (SELECT si.handle FROM social_identities si
+     WHERE si.creator_id=cr.id AND si.platform='x_manual' AND si.is_active AND si.proof_method='${X_OAUTH}'
+     ORDER BY si.verified_at DESC LIMIT 1) xi ON TRUE`;
 
 /** Markdown line → plain text for one-line teasers (cards never render raw `**`). */
 const plainText = (md: string) =>
@@ -75,20 +81,23 @@ export async function getCampaign(ctx: Ctx, slug: string) {
 export async function campaignLeaderboard(ctx: Ctx, slug: string) {
   const c = await one<{ id: string }>(ctx.db, "SELECT id FROM campaigns WHERE slug=$1", [slug]);
   if (!c) throw new ApiError(404, "NOT_FOUND", "campaign not found");
-  const rows = await many<{ address: string; display_name: string | null; tier: number; points: number[] }>(
+  const rows = await many<BoardRow>(
     ctx.db,
-    `SELECT cr.rialo_address AS address, cr.display_name, cr.current_tier AS tier, array_agg(s.final_points::float8 ORDER BY s.final_points DESC) AS points
-     FROM submissions s JOIN creators cr ON cr.id=s.creator_id WHERE s.campaign_id=$1 AND s.status IN ${COUNTED} GROUP BY cr.id`,
+    `SELECT cr.rialo_address AS address, cr.display_name, xi.handle AS x_handle, cr.current_tier AS tier, array_agg(s.final_points::float8 ORDER BY s.final_points DESC) AS points
+     FROM submissions s JOIN creators cr ON cr.id=s.creator_id ${X_SIGNED_IN}
+     WHERE s.campaign_id=$1 AND s.status IN ${COUNTED} GROUP BY cr.id, xi.handle`,
     [c.id],
   );
   return rankRows(rows);
 }
 
-function rankRows(rows: Array<{ address: string; display_name: string | null; tier: number; points: number[] }>) {
+interface BoardRow { address: string; display_name: string | null; x_handle: string; tier: number; points: number[] }
+
+function rankRows(rows: BoardRow[]) {
   const pts = rows.map((r) => epochPoints(r.points));
   const ms = mindshareBps(pts);
   return rows
-    .map((r, i) => ({ address: r.address, displayName: r.display_name, tier: r.tier, points: Math.round(pts[i]! * 100) / 100, mindshareBps: ms[i]!, posts: r.points.length }))
+    .map((r, i) => ({ address: r.address, displayName: r.display_name, xHandle: r.x_handle, tier: r.tier, points: Math.round(pts[i]! * 100) / 100, mindshareBps: ms[i]!, posts: r.points.length }))
     .sort((a, b) => b.points - a.points || a.address.localeCompare(b.address))
     .map((r, i) => ({ rank: i + 1, ...r }));
 }
@@ -106,10 +115,11 @@ export async function epochLeaderboard(ctx: Ctx, epochId?: number, limit = 50) {
     );
     return { epochId: id, provisional: false, finalized: ep.is_finalized, merkleRoot: ep.merkle_root, entries: rows };
   }
-  const rows = await many<{ address: string; display_name: string | null; tier: number; points: number[] }>(
+  const rows = await many<BoardRow>(
     ctx.db,
-    `SELECT cr.rialo_address AS address, cr.display_name, cr.current_tier AS tier, array_agg(s.final_points::float8 ORDER BY s.final_points DESC) AS points
-     FROM submissions s JOIN creators cr ON cr.id=s.creator_id WHERE s.epoch_id=$1 AND s.status IN ${COUNTED} GROUP BY cr.id`,
+    `SELECT cr.rialo_address AS address, cr.display_name, xi.handle AS x_handle, cr.current_tier AS tier, array_agg(s.final_points::float8 ORDER BY s.final_points DESC) AS points
+     FROM submissions s JOIN creators cr ON cr.id=s.creator_id ${X_SIGNED_IN}
+     WHERE s.epoch_id=$1 AND s.status IN ${COUNTED} GROUP BY cr.id, xi.handle`,
     [id],
   );
   return { epochId: id, provisional: true, finalized: false, merkleRoot: null, entries: rankRows(rows).slice(0, limit) };

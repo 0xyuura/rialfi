@@ -322,6 +322,21 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     expect(me.json.ranking.next.nextTier).toBeNull();
   });
 
+  it("campaign and live epoch boards list only creators signed in with X, by handle", async () => {
+    const board = async () => (await call(h.app, "GET", "/v1/campaigns/meet-rex/leaderboard")).json as Array<{ address: string; xHandle: string }>;
+    const live = async () => (await call(h.app, "GET", "/v1/leaderboard")).json.entries as Array<{ address: string; xHandle: string }>;
+    expect((await board()).map((r) => r.xHandle)).toContain("alice");
+    expect((await live()).find((r) => r.address === alice.account.address)?.xHandle).toBe("alice");
+    // The same posts, but alice's X account linked the old way: she drops off both boards.
+    await h.db.query("UPDATE social_identities SET proof_method='demo' WHERE handle='alice' AND is_active");
+    try {
+      expect((await board()).map((r) => r.address)).not.toContain(alice.account.address);
+      expect((await live()).map((r) => r.address)).not.toContain(alice.account.address);
+    } finally {
+      await h.db.query("UPDATE social_identities SET proof_method='x_oauth2' WHERE handle='alice' AND is_active");
+    }
+  });
+
   it("an unranked creator is not a smart account yet", async () => {
     const r = await call(h.app, "POST", "/v1/engagements", { token: bob.token, body: { url: "https://x.com/bob/status/190000000002101", demoContent: { text: QUOTE, quotes: aliceS1 } } });
     expect(r.json.error.code).toBe("UNRANKED");

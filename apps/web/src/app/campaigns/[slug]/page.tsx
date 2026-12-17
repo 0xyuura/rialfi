@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { SCORING, TIERS } from "@rialfi/core/client";
 import { useApi } from "@/lib/use-api";
 import type { CampaignCard } from "@/lib/api";
-import { DIFFICULTY, PLATFORM_NAME, dateShort, num, pct, shortAddr, weight } from "@/lib/format";
+import { DIFFICULTY, PLATFORM_NAME, dateShort, num, pct, weight } from "@/lib/format";
 import { useWallet } from "@/lib/wallet";
 import { Markdown } from "@/components/markdown";
 import { Badge, ButtonLink, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
@@ -28,6 +28,7 @@ interface Row {
   rank: number;
   address: string;
   displayName: string | null;
+  xHandle: string;
   tier: number;
   points: number;
   mindshareBps: number;
@@ -233,7 +234,10 @@ export default function CampaignDetail() {
                       <tr key={r.address} className={cx("fx-row", r.address === w.address && "bg-teal-soft/50")}>
                         <td className="num px-5 py-3 text-muted">{r.rank}</td>
                         <td className="px-5 py-3">
-                          <span className="font-semibold">{r.displayName ?? <span className="num font-normal">{shortAddr(r.address)}</span>}</span>
+                          <Link href={`/u/${r.xHandle}`} className="font-semibold hover:underline">
+                            {r.displayName ?? `@${r.xHandle}`}
+                          </Link>
+                          {r.displayName && <span className="ml-2 text-xs text-muted">@{r.xHandle}</span>}
                           {r.address === w.address && <span className="ml-2 text-xs text-muted">you</span>}
                           <span className="ml-2 text-xs text-muted">{tierName(r.tier)}</span>
                         </td>
@@ -247,7 +251,7 @@ export default function CampaignDetail() {
                 </table>
               ) : (
                 <div className="px-6">
-                  <Empty title="No passing posts yet">The leaderboard counts each creator&apos;s best {SCORING.topK} posts in the current epoch.</Empty>
+                  <Empty title="No one on this board yet">Creators appear here once they have signed in with X and have a passing post. It counts each creator&apos;s best {SCORING.topK} posts in the current epoch.</Empty>
                 </div>
               )}
               {board.data && board.data.length > 0 && <p className="border-t border-line px-5 py-3 text-xs text-muted">Counts each creator&apos;s best {SCORING.topK} posts in the current epoch.</p>}
