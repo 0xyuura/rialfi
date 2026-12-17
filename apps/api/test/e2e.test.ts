@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "@rialfi/core";
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
-import { StubEvaluator, call, linkX, login, setupHarness, type User } from "./helpers";
+import { StubEvaluator, call, linkX, linkXDemo, login, setupHarness, signInWithX, type User } from "./helpers";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;
@@ -77,13 +77,61 @@ describe("config & campaigns", () => {
   });
 });
 
-describe("AC-01 identity binding", () => {
-  it("refuses to bind the same platform account to a second wallet", async () => {
+describe("AC-01 identity binding: Sign in with X", () => {
+  it("refuses to bind the same X account to a second wallet", async () => {
     const mallory = await login(h.app, "mallory");
-    await call(h.app, "POST", "/v1/identities/challenge", { token: mallory.token, body: { platform: "x_manual" } });
-    const r = await call(h.app, "POST", "/v1/identities/verify", { token: mallory.token, body: { platform: "x_manual", handle: "alice", demo: true } });
-    expect(r.status).toBe(409);
-    expect(r.json.error.code).toBe("ALREADY_CLAIMED");
+    const r = await signInWithX(h.app, mallory, { as: "alice" });
+    expect(r.location).toContain("x=taken");
+    const ids = await call(h.app, "GET", "/v1/identities", { token: mallory.token });
+    expect(ids.json).toEqual([]);
+  });
+
+  it("sends PKCE and the registered callback, reads users/me once and revokes the token", async () => {
+    const dana = await login(h.app, "dana");
+    const before = h.x.calls.length;
+    const r = await signInWithX(h.app, dana);
+    expect(r.authorize!.origin + r.authorize!.pathname).toBe("https://x.test/i/oauth2/authorize");
+    expect(r.authorize!.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(r.authorize!.searchParams.get("scope")).toBe("users.read tweet.read");
+    expect(r.authorize!.searchParams.get("redirect_uri")).toBe("http://localhost/v1/identities/x/callback");
+    expect(r.location).toBe("http://localhost:3000/passport?x=connected");
+    const calls = h.x.calls.slice(before).map((c) => new URL(c.url).pathname);
+    expect(calls).toEqual(["/2/oauth2/token", "/2/users/me", "/2/oauth2/revoke"]);
+    const token = new URLSearchParams(h.x.calls[before]!.body);
+    expect(token.get("client_id")).toBe("test-client");
+    expect(token.get("code_verifier")).toMatch(/^[\w-]{43,128}$/);
+    const me = await call(h.app, "GET", "/v1/creators/me", { token: dana.token });
+    expect(me.json.xAuthorized).toBe(true);
+    expect(me.json.xName).toBe("Dana");
+    expect(me.json.avatarUrl).toBe("https://pbs.twimg.com/profile_images/1/dana_400x400.jpg");
+  });
+
+  it("links nothing without the browser's state cookie, on a used link, on cancel or a refused code", async () => {
+    const erin = await login(h.app, "erin");
+    expect((await signInWithX(h.app, erin, { cookie: null })).location).toContain("x=failed");
+    expect((await signInWithX(h.app, erin, { error: "access_denied" })).location).toContain("x=cancelled");
+    expect((await signInWithX(h.app, erin, { code: "deny-me" })).location).toContain("x=failed");
+    const ok = await signInWithX(h.app, erin);
+    const replay = await h.app.request(`/v1/identities/x/callback?state=${ok.authorize!.searchParams.get("state")}&code=erin`);
+    expect(replay.headers.get("location")).toBe("http://localhost:3000/passport?x=expired");
+    const ids = await call(h.app, "GET", "/v1/identities", { token: erin.token });
+    expect(ids.json.map((i: { handle: string; via_x: boolean }) => [i.handle, i.via_x])).toEqual([["erin", true]]);
+  });
+
+  it("a demo-linked username is on record but not authorized, so it never ranks", async () => {
+    const gil = await login(h.app, "gil");
+    await linkXDemo(h.app, gil);
+    const me = await call(h.app, "GET", "/v1/creators/me", { token: gil.token });
+    expect(me.json.identities[0].via_x).toBe(false);
+    expect(me.json.xAuthorized).toBe(false);
+  });
+
+  it("the old code-and-post route is closed for X", async () => {
+    const fay = await login(h.app, "fay");
+    await call(h.app, "POST", "/v1/identities/challenge", { token: fay.token, body: { platform: "x_manual" } });
+    const r = await call(h.app, "POST", "/v1/identities/verify", { token: fay.token, body: { platform: "x_manual", handle: "fay", proofUrl: "https://x.com/fay/status/1900000000000000001" } });
+    expect(r.status).toBe(410);
+    expect(r.json.error.code).toBe("USE_X_SIGN_IN");
   });
 });
 

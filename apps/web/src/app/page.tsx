@@ -276,7 +276,7 @@ function GettingStarted({ me }: { me: Me }) {
   const [xOpen, setXOpen] = useState(false);
   const steps = [
     { t: "Connect an EVM wallet", done: true, href: null, cta: null },
-    { t: "Connect X", done: me.onboarding.identityLinked, href: null, cta: "Connect X" },
+    { t: "Sign in with X", done: me.xAuthorized, href: null, cta: "Connect X" },
     { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/submit", cta: "Submit, free" },
   ];
   const next = steps.find((s) => !s.done);

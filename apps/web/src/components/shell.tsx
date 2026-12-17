@@ -8,7 +8,7 @@ import { shortAddr } from "@/lib/format";
 import { mediaSrc, profileHref } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
-import { ConnectXModal } from "./connect-x";
+import { ConnectXModal, XReturn } from "./connect-x";
 
 /** Five navigation items: the blueprint's four plus Leaderboard, which tiers follow. */
 const NAV = [
@@ -177,7 +177,8 @@ function WalletButton() {
         <ConnectModal open={open} onClose={() => setOpen(false)} />
       </>
     );
-  const x = w.me?.identities.find((i) => i.platform === "x_manual");
+  // Only an account signed in with X counts as connected; a local demo link still offers Connect X.
+  const x = w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x);
   return (
     <div ref={ref} className="relative flex items-center gap-2">
       {w.me && !x && (
@@ -202,6 +203,9 @@ function WalletButton() {
           <div className="my-1 border-t border-line" />
           <Link href={profileHref({ xHandle: x?.handle, address: w.address })} onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Your profile
+          </Link>
+          <Link href="/flex" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
+            Flex card
           </Link>
           {x ? (
             <div className="flex items-center justify-between px-3 py-2 text-sm">
@@ -298,6 +302,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">{children}</main>
+      <XReturn />
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV.map((n) => (

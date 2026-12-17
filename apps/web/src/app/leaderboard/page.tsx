@@ -80,7 +80,7 @@ export default function Leaderboard() {
         <div className="max-w-2xl">
           <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Leaderboard</h1>
           <p className="mt-4 leading-relaxed text-muted">
-            Every creator with a scored X post, ordered by all-time points. The board syncs every {data?.sync.intervalHours ?? 6} hours, and your place at each sync sets your tier.
+            Every creator who signed in with X and has a scored post, ordered by all-time points. The board syncs every {data?.sync.intervalHours ?? 6} hours, and your place at each sync sets your tier.
           </p>
         </div>
         <dl data-fx="cols" className="grid grid-cols-3 gap-5 sm:gap-10 [&_dd]:text-[28px] sm:[&_dd]:text-4xl">
@@ -297,7 +297,7 @@ function Board({ board, me }: { board: BoardState; me: string | null }) {
     return (
       <Card>
         <Empty title="Nobody is on the board yet">
-          The first scored post on X enters the board at the next sync, {utcTime(data?.sync.nextSyncAt ?? Date.now())}.
+          Creators enter once they have signed in with X and have a scored post. The next sync is at {utcTime(data?.sync.nextSyncAt ?? Date.now())}.
         </Empty>
       </Card>
     );

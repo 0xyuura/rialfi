@@ -6,6 +6,8 @@ import { Shell } from "@/components/shell";
 import { FxRoot } from "@/components/fx-root";
 
 export const metadata: Metadata = {
+  // Absolute base for shared images (the flex card under a profile link).
+  metadataBase: new URL(process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000"),
   title: "RialFi",
   description: "Post about Rialo, get a score with the reasons behind it, and use your reputation to unlock partner access.",
 };

@@ -45,6 +45,11 @@ export default function ProfilePage() {
             <Avatar seed={p.address} label={p.xHandle ?? p.displayName ?? "R"} src={mediaSrc(p.avatarUrl)} size={112} className="ring-4 ring-canvas max-sm:!h-24 max-sm:!w-24" />
             <div className="flex items-center gap-2 pb-1">
               <TierChip tier={p.tier} name={p.tierName} />
+              {mine && p.xAuthorized && (
+                <ButtonLink size="sm" variant="secondary" href="/flex">
+                  Flex card
+                </ButtonLink>
+              )}
               {mine && (
                 <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
                   Edit profile

@@ -165,7 +165,7 @@ function Accounts() {
   return (
     <Card>
       <PanelHead title="Linked accounts" id="accounts">
-        RialFi scores posts from X only, and only from an account you have proved is yours.
+        RialFi scores posts from X only, from the account you signed in with. Only accounts signed in with X are on the leaderboard.
       </PanelHead>
       {ids.length > 0 && (
         <ul data-fx="rows" className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
@@ -174,13 +174,13 @@ function Accounts() {
               <span>
                 <span className="text-muted">{PLATFORM_NAME[i.platform]}</span> <b>@{i.handle}</b>
               </span>
-              <span className="text-xs font-semibold text-teal">Verified</span>
+              {i.via_x ? <span className="text-xs font-semibold text-teal">Signed in with X</span> : <span className="text-xs font-semibold text-amber">Demo, not ranked</span>}
             </li>
           ))}
         </ul>
       )}
       <div className="mt-5">
-        <div className="mb-3 text-sm font-semibold">{ids.length ? "Link another X account" : "Link your X account"}</div>
+        <div className="mb-3 text-sm font-semibold">{ids.some((i) => i.via_x) ? "Switch to another X account" : "Connect your X account"}</div>
         <ConnectX onLinked={() => void w.refreshMe()} />
       </div>
     </Card>

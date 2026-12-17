@@ -22,7 +22,40 @@ export function testConfig(): Config {
     scorerKey: null,
     deployment: null,
     adminToken: "test-admin",
+    allowDemoIdentity: true,
+    x: { clientId: "test-client", clientSecret: null, redirectUri: null, authorizeUrl: "https://x.test/i/oauth2/authorize", apiBase: "https://api.x.test" },
   };
+}
+
+/** The X account id the stub gives a username (stable, numeric like X's). */
+export const xIdFor = (handle: string) => String(1_000_000_000 + ([...handle.toLowerCase()].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 900_000_000, 7)));
+
+/**
+ * Stands in for X's token and users/me endpoints. The authorization code is the username to sign in as;
+ * a code starting with "deny" makes the token call fail. Records every call for assertions.
+ */
+export function xStub() {
+  const calls: Array<{ url: string; body: string; auth: string | null }> = [];
+  const json = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+  const http = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === "string" ? init.body : "";
+    calls.push({ url, body, auth: headers.get("authorization") });
+    if (url.endsWith("/2/oauth2/token")) {
+      const f = new URLSearchParams(body);
+      const code = f.get("code") ?? "";
+      if (code.startsWith("deny") || !f.get("code_verifier")) return json(400, { error: "invalid_request", error_description: "Value passed for the authorization code was invalid." });
+      return json(200, { token_type: "bearer", access_token: `tok:${code}`, scope: "users.read tweet.read", expires_in: 7200 });
+    }
+    if (url.includes("/2/users/me")) {
+      const handle = (headers.get("authorization") ?? "").replace("Bearer tok:", "");
+      return json(200, { data: { id: xIdFor(handle), username: handle, name: `${handle[0]!.toUpperCase()}${handle.slice(1)}`, profile_image_url: `https://pbs.twimg.com/profile_images/1/${handle}_normal.jpg` } });
+    }
+    if (url.endsWith("/2/oauth2/revoke")) return json(200, { revoked: true });
+    return json(404, {});
+  }) as typeof fetch;
+  return { http, calls };
 }
 
 export class Clock {
@@ -44,9 +77,10 @@ export async function setupHarness(start = "2026-12-02T10:00:00Z") {
   const { rows } = await db.query(`SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('schema_migrations')`);
   await db.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
   await seed(db, cfg, clock.now);
-  const ctx: Ctx = createContext(cfg, { db, now: clock.now, adapters: undefined });
+  const x = xStub();
+  const ctx: Ctx = createContext(cfg, { db, now: clock.now, adapters: undefined, http: x.http });
   const app = createApp(ctx);
-  return { cfg, clock, db, ctx, app };
+  return { cfg, clock, db, ctx, app, x };
 }
 
 export type App = ReturnType<typeof createApp>;
@@ -75,7 +109,28 @@ export async function login(app: App, handle: string): Promise<User> {
   return { account, token: v.json.accessToken, handle };
 }
 
+/** Runs Sign in with X end to end against the stub: start → /go (cookie) → callback. Returns where X sent the browser back. */
+export async function signInWithX(app: App, u: User, opts: { as?: string; code?: string; error?: string; cookie?: string | null } = {}) {
+  const start = await call(app, "POST", "/v1/identities/x/start", { token: u.token, body: { returnTo: "/passport" } });
+  if (start.status !== 200) return { start, location: null as string | null, authorize: null as URL | null };
+  const go = await app.request(new URL(start.json.authorizeUrl).pathname + new URL(start.json.authorizeUrl).search);
+  const authorize = new URL(go.headers.get("location")!);
+  const cookie = opts.cookie === undefined ? /rialfi_x_state=[^;]+/.exec(go.headers.get("set-cookie") ?? "")?.[0] ?? "" : opts.cookie ?? "";
+  const q = new URLSearchParams({ state: authorize.searchParams.get("state")! });
+  if (opts.error) q.set("error", opts.error);
+  else q.set("code", opts.code ?? opts.as ?? u.handle);
+  const cb = await app.request(`/v1/identities/x/callback?${q}`, { headers: cookie ? { cookie } : {} });
+  return { start, location: cb.headers.get("location"), authorize };
+}
+
 export async function linkX(app: App, u: User) {
+  const r = await signInWithX(app, u);
+  if (!r.location?.includes("x=connected")) throw new Error(`link failed: ${r.location ?? JSON.stringify(r.start.json)}`);
+  return r;
+}
+
+/** The demo route (local demos only): links a username without X. Such an account never counts on the board. */
+export async function linkXDemo(app: App, u: User) {
   await call(app, "POST", "/v1/identities/challenge", { token: u.token, body: { platform: "x_manual" } });
   const r = await call(app, "POST", "/v1/identities/verify", { token: u.token, body: { platform: "x_manual", handle: u.handle, demo: true } });
   if (r.status !== 200) throw new Error(`link failed: ${JSON.stringify(r.json)}`);

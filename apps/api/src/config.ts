@@ -59,6 +59,22 @@ export interface Config {
   deployment: Deployment | null;
   faucetEnabled: boolean;
   farcasterHubUrl: string | undefined;
+  /** Sign in with X (OAuth 2.0 + PKCE). Without a client id the Connect X button says it is not set up. */
+  x: {
+    clientId: string | null;
+    /** Only for a confidential ("Web App") client; a public ("Native App") client has none. */
+    clientSecret: string | null;
+    /** Must equal the callback URL registered on the X app. Derived from the request when unset. */
+    redirectUri: string | null;
+    authorizeUrl: string;
+    apiBase: string;
+  };
+  /** Where the API is mounted below its origin ("/api" inside the Next app on Vercel, "" locally). */
+  apiPathPrefix: string;
+  /** The web app's origin, for the redirect back after X sign-in. Derived from the request when unset. */
+  appOrigin: string | null;
+  /** Lets local demos link an X username without X; such accounts never count on the board. */
+  allowDemoIdentity: boolean;
   defaultKnowledgeBase: string;
   workerIntervalMs: number;
   models: {
@@ -93,6 +109,16 @@ export function loadConfig(env = process.env): Config {
     deployment: loadDeployment(),
     faucetEnabled: bool(env.DEV_FAUCET, false),
     farcasterHubUrl: env.FARCASTER_HUB_URL,
+    x: {
+      clientId: env.X_CLIENT_ID?.trim() || null,
+      clientSecret: env.X_CLIENT_SECRET?.trim() || null,
+      redirectUri: env.X_REDIRECT_URI?.trim() || null,
+      authorizeUrl: env.X_OAUTH_AUTHORIZE_URL ?? "https://x.com/i/oauth2/authorize",
+      apiBase: env.X_API_BASE ?? "https://api.x.com",
+    },
+    apiPathPrefix: env.API_PATH_PREFIX ?? "",
+    appOrigin: env.APP_ORIGIN?.trim() || null,
+    allowDemoIdentity: bool(env.ALLOW_DEMO_IDENTITY, false),
     defaultKnowledgeBase: env.DEFAULT_KB ?? DEFAULT_KB,
     workerIntervalMs: Number(env.WORKER_INTERVAL_MS ?? 3000),
     models: {

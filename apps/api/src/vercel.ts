@@ -13,7 +13,7 @@ import type { Ctx } from "./context";
 import { resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
 
-const DEMO_DEFAULTS = { DEMO_MODE: "1", ALLOW_HEURISTIC_PANEL: "1", ALLOW_SIMULATED_RLO: "1" };
+const DEMO_DEFAULTS = { DEMO_MODE: "1", ALLOW_HEURISTIC_PANEL: "1", ALLOW_SIMULATED_RLO: "1", API_PATH_PREFIX: "/api" };
 
 type Booted = { ctx: Ctx; app: ReturnType<typeof createApp> };
 let booted: Promise<Booted> | null = null;

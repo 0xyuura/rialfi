@@ -14,6 +14,8 @@ export interface Ctx {
   adapters: Record<SocialPlatform, SocialIngestionAdapter>;
   embed: Embedder;
   now: () => Date;
+  /** Outbound HTTP for X sign-in (token exchange, users/me); tests swap it for a stub. */
+  http: typeof fetch;
 }
 
 export class ApiError extends Error {

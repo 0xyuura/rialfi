@@ -30,7 +30,7 @@ import { createDb } from "../src/db";
 import { seed } from "../src/scripts/seed";
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
-import { call, linkX, testConfig, type User } from "./helpers";
+import { call, linkX, linkXDemo, testConfig, xStub, type User } from "./helpers";
 
 const FOUNDRY = process.env.FOUNDRY_BIN ?? "/root/.foundry/bin";
 const anvilBin = path.join(FOUNDRY, "anvil");
@@ -129,7 +129,7 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
     await db.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
     await seed(db, cfg);
     const state = { offsetMs: chainNow - Date.now() };
-    const ctx = createContext(cfg, { db, now: () => new Date(Date.now() + state.offsetMs) });
+    const ctx = createContext(cfg, { db, now: () => new Date(Date.now() + state.offsetMs), http: xStub().http });
     h = { app: createApp(ctx), ctx, get offsetMs() {
       return state.offsetMs;
     }, set offsetMs(v: number) {
@@ -146,12 +146,14 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
   });
 
   it("AC-01: the API attests the identity and the wallet registers it on-chain", async () => {
-    const r = await linkX(h.app, alice);
+    const r = await linkXDemo(h.app, alice);
     expect(r.onchainCalldata).toMatch(/^0x/);
     const wallet = createWalletClient({ account: alice.account, chain, transport: http(RPC) });
     const hash = await wallet.sendTransaction({ to: d.IdentityRegistry, data: r.onchainCalldata });
     expect((await pub.waitForTransactionReceipt({ hash })).status).toBe("success");
     expect(await read<boolean>(d.IdentityRegistry, IdentityRegistryAbi, "isVerified", [alice.account.address, PLATFORM_ID.x_manual])).toBe(true);
+    // Only accounts authorized on X rank, so alice signs in with X as well (same username, X's own id).
+    await linkX(h.app, alice);
     await linkX(h.app, bob);
   });
 

@@ -56,10 +56,19 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
   );
   const tier = rank.tier;
   const ms = mindshare.get(id);
+  const [identities, joined] = await Promise.all([
+    listIdentities(ctx, id),
+    one<{ n: number }>(
+      ctx.db,
+      "SELECT COUNT(*)::int AS n FROM creators o, creators me WHERE me.id=$1 AND (o.created_at < me.created_at OR (o.created_at = me.created_at AND o.id <= me.id))",
+      [id],
+    ),
+  ]);
+  const x = identities.find((i) => i.platform === "x_manual");
   return {
     address: c.rialo_address,
     displayName: c.display_name,
-    avatarUrl: mediaUrl(c.avatar_media_id),
+    avatarUrl: mediaUrl(c.avatar_media_id as string | null) ?? x?.avatar_url ?? null,
     coverUrl: mediaUrl(c.cover_media_id),
     repScore: rep,
     tier,
@@ -78,7 +87,14 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
       smartEngagement: ms?.smartEngagement ?? 0,
       mindshareBps: ms?.mindshareBps ?? 0,
     },
-    identities: await listIdentities(ctx, id),
+    identities,
+    /** Signed in with X: the only accounts that count on the board. */
+    xAuthorized: Boolean(x?.via_x),
+    xName: x?.display_name ?? null,
+    /** The order this wallet registered in: #1 is the first creator on RialFi. */
+    memberNumber: joined?.n ?? null,
+    /** Scored posts, all time. */
+    scoredPosts: posts.length,
     memberSince: c.created_at,
   };
 }

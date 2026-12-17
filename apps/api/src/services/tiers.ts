@@ -1,5 +1,5 @@
 /**
- * Points ranking → tiers, synced every 6 hours. Every verified creator with points is ranked by
+ * Points ranking → tiers, synced every 6 hours. Every creator who connected X by signing in with X and has points is ranked by
  * all-time points (ties share a rank); the rank decides the tier (core rankTier: top 2% Legend … rest Stone).
  * Points count the moment a post is scored, but rank and tier move only at a sync: 00:00, 06:00, 12:00
  * and 18:00 UTC. Each sync stores the ranking as it stood at that moment (posts scored and engagement
@@ -25,6 +25,7 @@ import { many, one, tx, type Db, type Queryable } from "../db";
 import { epochIdAt } from "./epochs";
 import { COUNTED } from "./epoch-close";
 import { mediaUrl } from "./media";
+import { X_OAUTH } from "./identities";
 
 export const SYNC_HOURS = 6;
 const SLOT_MS = SYNC_HOURS * 3_600_000;
@@ -50,7 +51,7 @@ async function rankRows(q: Queryable, cutoff: Date): Promise<RankRow[]> {
   return many<RankRow>(
     q,
     `SELECT c.id, c.current_tier, c.is_suspended AS suspended,
-       EXISTS (SELECT 1 FROM social_identities si WHERE si.creator_id=c.id AND si.is_active AND si.verified_at <= $1) AS verified,
+       EXISTS (SELECT 1 FROM social_identities si WHERE si.creator_id=c.id AND si.is_active AND si.proof_method='${X_OAUTH}' AND si.verified_at <= $1) AS verified,
        COALESCE(SUM(s.final_points) FILTER (WHERE s.status IN ${COUNTED} AND COALESCE(s.scored_at, s.submitted_at) <= $1), 0)::float8 AS total_points,
        (COUNT(s.id) FILTER (WHERE s.status IN ${COUNTED} AND COALESCE(s.scored_at, s.submitted_at) <= $1))::int AS posts
      FROM creators c LEFT JOIN submissions s ON s.creator_id=c.id
@@ -194,6 +195,7 @@ interface SyncRow {
   display_name: string | null;
   avatar_media_id: string | null;
   x_handle: string | null;
+  x_avatar: string | null;
   prev_rank: number | null;
   prev_tier: number | null;
 }
@@ -207,9 +209,11 @@ async function readSync(q: Queryable, slot: Date) {
     `SELECT r.creator_id, r.rank, r.tier, r.total_points::float8 AS total_points, r.posts, r.epoch_points::float8 AS epoch_points,
        r.smart_engagement::float8 AS smart_engagement, r.mindshare_bps,
        c.rialo_address AS address, c.display_name, c.avatar_media_id,
-       (SELECT si.handle FROM social_identities si WHERE si.creator_id=c.id AND si.platform='x_manual' AND si.is_active ORDER BY si.verified_at DESC LIMIT 1) AS x_handle,
+       xi.handle AS x_handle, xi.avatar_url AS x_avatar,
        p.rank AS prev_rank, p.tier AS prev_tier
      FROM leaderboard_rows r JOIN creators c ON c.id=r.creator_id
+     LEFT JOIN LATERAL (SELECT si.handle, si.avatar_url FROM social_identities si
+       WHERE si.creator_id=c.id AND si.platform='x_manual' AND si.is_active AND si.proof_method='${X_OAUTH}' ORDER BY si.verified_at DESC LIMIT 1) xi ON TRUE
      LEFT JOIN leaderboard_rows p ON p.slot_at=$2 AND p.creator_id=r.creator_id
      WHERE r.slot_at=$1
      ORDER BY r.rank, r.total_points DESC, c.rialo_address`,
@@ -228,7 +232,7 @@ function entryOf(r: SyncRow, hasPrevious: boolean) {
     address: r.address,
     displayName: r.display_name,
     xHandle: r.x_handle,
-    avatarUrl: mediaUrl(r.avatar_media_id),
+    avatarUrl: mediaUrl(r.avatar_media_id) ?? r.x_avatar,
     tier: r.tier,
     tierName: tierName(r.tier),
     totalPoints: Math.round(r.total_points * 10) / 10,
@@ -333,7 +337,7 @@ export async function circles(ctx: Ctx, opts: { me?: string | null } = {}) {
       address: m.address,
       displayName: m.display_name,
       xHandle: m.x_handle,
-      avatarUrl: mediaUrl(m.avatar_media_id),
+      avatarUrl: mediaUrl(m.avatar_media_id) ?? m.x_avatar,
       tier: m.tier,
       tierName: tierName(m.tier),
       totalPoints: Math.round(m.total_points * 10) / 10,

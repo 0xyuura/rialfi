@@ -8,6 +8,7 @@ import { createPanel } from "./evaluators/index";
 import type { Config } from "./config";
 import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth";
 import { assertPlatform, createChallenge, listIdentities, verifyIdentity } from "./services/identities";
+import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
 import { checkinStatus, doCheckin } from "./services/checkin";
 import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions";
 import { currentEpoch } from "./services/epochs";
@@ -29,6 +30,7 @@ export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
     adapters: overrides.adapters ?? defaultAdapters(cfg),
     embed: overrides.embed ?? createEmbedder(),
     now: overrides.now ?? (() => new Date()),
+    http: overrides.http ?? ((input, init) => fetch(input, init)),
   };
 }
 
@@ -79,6 +81,8 @@ export function createApp(ctx: Ctx) {
     c.json({
       demoMode: ctx.cfg.demoMode,
       walletConnectProjectId: ctx.cfg.walletConnectProjectId,
+      xSignIn: Boolean(ctx.cfg.x.clientId),
+      demoIdentity: ctx.cfg.demoMode && ctx.cfg.allowDemoIdentity,
       rloMode: ctx.chain.enabled ? "onchain" : ctx.cfg.allowSimulatedRlo ? "simulated" : "unavailable",
       panelMode: ctx.panel.mode,
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),
@@ -107,6 +111,31 @@ export function createApp(ctx: Ctx) {
     const s = await auth(c);
     const b = await body<{ platform: string; handle: string; proofUrl?: string; accessToken?: string; demo?: boolean }>(c);
     return c.json(await verifyIdentity(ctx, s, { ...b, platform: assertPlatform(b.platform) }));
+  });
+  /* Sign in with X: start (wallet session) → /go (sets the state cookie, sends the browser to X) → callback */
+  app.post("/v1/identities/x/start", async (c) => {
+    const s = await auth(c);
+    const b = await body<{ returnTo?: string }>(c).catch(() => ({}) as { returnTo?: string });
+    return c.json(await startXSignIn(ctx, s, { url: c.req.url, headers: { get: (n) => c.req.header(n) } }, b));
+  });
+  app.get("/v1/identities/x/go", async (c) => {
+    const state = c.req.query("state");
+    const to = await xAuthorizeUrl(ctx, state);
+    const secure = new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
+    c.header("set-cookie", `${STATE_COOKIE}=${state}; Path=${cookiePath(ctx)}; Max-Age=600; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+    c.header("cache-control", "no-store");
+    return c.redirect(to, 302);
+  });
+  app.get("/v1/identities/x/callback", async (c) => {
+    const cookie = /(?:^|;\s*)rialfi_x_state=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1];
+    const to = await finishXSignIn(ctx, { state: c.req.query("state"), code: c.req.query("code"), error: c.req.query("error"), cookie }).catch((e) => {
+      // A used or unknown link (a refresh, a second tab): back to the Passport rather than a JSON error.
+      if (!(e instanceof ApiError)) throw e;
+      return `${appBase(ctx, requestOrigin(c.req.url, { get: (n) => c.req.header(n) }))}/passport?x=expired`;
+    });
+    c.header("set-cookie", `${STATE_COOKIE}=; Path=${cookiePath(ctx)}; Max-Age=0; HttpOnly; SameSite=Lax`);
+    c.header("cache-control", "no-store");
+    return c.redirect(to, 302);
   });
   app.get("/v1/identities", async (c) => c.json(await listIdentities(ctx, (await auth(c)).creatorId)));
 

@@ -263,7 +263,7 @@ export function reputationTotal(social: number, chain: number, trust: number): n
  * and #1 is always Legend. Creators with no scored post yet are tier 0 (Unranked).
  */
 export const TIERS = [
-  { id: 0, name: "Unranked", topPct: 0, perks: "Link X and get one post scored to enter the ranking" },
+  { id: 0, name: "Unranked", topPct: 0, perks: "Sign in with X and get one post scored to enter the ranking" },
   { id: 1, name: "Stone", topPct: 100, perks: "Mint the Passport, join public campaigns" },
   { id: 2, name: "Silver", topPct: 70, perks: "Early testnet access and community role" },
   { id: 3, name: "Gold", topPct: 45, perks: "Partner allowlists, free engagement refresh, 1× community vote" },

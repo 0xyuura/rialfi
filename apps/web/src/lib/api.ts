@@ -40,8 +40,8 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return json as T;
 }
 
-/** Absolute URL for an image path the API returns (`/v1/media/…`), or null. */
-export const mediaSrc = (path: string | null | undefined) => (path ? `${API_URL}${path}` : null);
+/** Absolute URL for an image the API returns: an upload path (`/v1/media/…`) or an X profile picture URL. */
+export const mediaSrc = (path: string | null | undefined) => (!path ? null : /^https:\/\//.test(path) ? path : `${API_URL}${path}`);
 
 /** Uploads a profile image the browser has already resized; the API checks its real type and size. */
 export async function uploadImage(kind: "avatar" | "cover", blob: Blob): Promise<{ kind: string; url: string | null }> {
@@ -64,6 +64,10 @@ export async function uploadImage(kind: "avatar" | "cover", blob: Blob): Promise
 export interface RuntimeConfig {
   demoMode: boolean;
   walletConnectProjectId: string | null;
+  /** Sign in with X is set up (the server has an X client id). */
+  xSignIn: boolean;
+  /** Local demos only: link an X username without X. Such accounts never rank. */
+  demoIdentity: boolean;
   rloMode: "onchain" | "simulated" | "unavailable";
   panelMode: "live" | "heuristic";
   panelModels: Array<{ provider: string; modelId: string }>;
@@ -189,7 +193,13 @@ export interface Me {
   pillars: { social: number; onchain: number; trust: number };
   latestEpoch: { epochId: number; mindshareBps: number; rank: number; points: number; finalized: boolean } | null;
   currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
-  identities: Array<{ id: string; platform: string; handle: string; verified_at: string }>;
+  identities: Array<{ id: string; platform: string; handle: string; verified_at: string; via_x: boolean; display_name: string | null; avatar_url: string | null }>;
+  /** Signed in with X: only these accounts count on the board. */
+  xAuthorized: boolean;
+  xName: string | null;
+  memberNumber: number | null;
+  scoredPosts: number;
+  memberSince: string;
   checkin: CheckinStatus;
   rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string };
   onboarding: { walletConnected: boolean; identityLinked: boolean; firstSubmission: boolean };
@@ -282,6 +292,10 @@ export interface Profile {
   ranking: Standing;
   pointsFrom?: { quality: number; engagement: number };
   currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
+  xAuthorized: boolean;
+  xName: string | null;
+  memberNumber: number | null;
+  scoredPosts: number;
   memberSince: string;
   posts: Array<{ id: string; url: string; excerpt: string; points: number; scored_at: string | null; campaign_slug: string | null; campaign_title: string | null }>;
 }
