@@ -82,10 +82,31 @@ Reputation Passport, the one thing the product mints. Allowed for that opening o
   headline (the current epoch number before anyone is ranked).
 - The development notice is no longer shown in the header; only an unreachable server is reported there.
 
+## Revision 6 (December 2026): the network opening and the mark
+
+The owner found the bar-chart logo and the Passport opening generic, and asked for frames of people
+connected "from one to everyone", with RialFi as the place that holds them. This replaces Revision 3's
+Passport, preloader and background figure. Allowed:
+
+- The mark: two people, head and shoulders, joined head to head, inside the ink tile. Yours in the tile's
+  ground colour, the other in teal (a brighter teal on the dark tile, a deeper one on the light tile).
+  The favicon is the same drawing. The tile is the container: the opening ends by drawing it around
+  everyone.
+- The opening draws people with Canvas 2D in four chapters, scrubbed by scroll: you alone with faint,
+  unconnected people nearby; seven replies and quotes reaching you, each line as wide as its real weight
+  (`SMART_ENGAGEMENT`), three of them labelled with tier, kind and weight; groups closing into Circles
+  (dashed rings, yours in teal); the groups joining, everyone coloured by the tier `rankTier` gives their
+  rank, and the RialFi tile drawn around the whole network.
+- The crowd is an illustration, seeded so it is the same on every visit; no count of it is ever stated.
+  Figures in the copy are real: tier weights and cuts from the scoring code, Circles and creators linked
+  from `/v1/circles`, ranked creators and epoch counts from the API.
+- Motion only on scroll, a one-time entrance after load, and pointer parallax by depth. Nothing moves on
+  its own after that. Strangers are kept off the copy's side of the screen.
+
 ## Not allowed
 
 Gradient text, gradient-filled cards, glass or blurred panels, glows, blobs, pointer spotlights, border
-beams, perpetual animation other than the opening's Passport, decorative status dots, numbered eyebrows,
+beams, perpetual animation, decorative status dots, numbered eyebrows,
 uppercase labels used as section eyebrows, middle-dot runs used as layout, invented figures, fake
 results drawn in divs. Every number shown comes from the API or the scoring code.
 

@@ -247,14 +247,16 @@ function ServerError() {
   );
 }
 
-/** The RialFi mark: three rising bars, the ranking the product is built around. */
+/** The RialFi mark: two people joined head to head, inside the tile that holds them. Yours is ink, the other is teal. */
 function Mark() {
   return (
     <span aria-hidden className="grid size-7 place-items-center rounded-[6px] bg-ink text-canvas">
-      <svg viewBox="0 0 16 16" className="size-4" fill="currentColor">
-        <rect x="2" y="9" width="3" height="5" rx=".6" />
-        <rect x="6.5" y="5.5" width="3" height="8.5" rx=".6" opacity=".75" />
-        <rect x="11" y="2" width="3" height="12" rx=".6" fill="var(--c-teal)" />
+      <svg viewBox="0 0 16 16" className="size-[18px]" fill="currentColor">
+        <circle cx="4.2" cy="6.2" r="2" />
+        <path d="M.8 13.4a3.4 3.2 0 0 1 6.8 0z" />
+        <path d="M6.4 6.2h3.2" stroke="currentColor" strokeWidth="1.2" />
+        <circle cx="11.8" cy="6.2" r="2" className="fill-[#2fb3a7] dark:fill-[#0a8a80]" />
+        <path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" className="fill-[#2fb3a7] dark:fill-[#0a8a80]" />
       </svg>
     </span>
   );
