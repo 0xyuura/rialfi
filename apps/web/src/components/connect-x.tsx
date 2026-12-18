@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Address, Hex } from "viem";
 import { api } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
-import { Button, Modal, Notice, cx, fieldCls } from "./ui";
+import { Button, Modal, Notice, cx } from "./ui";
 
 /** The X mark, drawn from X's brand asset. */
 export function XMark({ className = "size-3.5" }: { className?: string }) {
@@ -15,44 +14,29 @@ export function XMark({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
+/** Starts Sign in with X: the browser leaves for X and comes back to this page with ?x=<outcome>. */
+async function startXSignIn() {
+  const r = await api<{ authorizeUrl: string }>("/v1/identities/x/start", { body: { returnTo: window.location.pathname } });
+  window.location.assign(r.authorizeUrl);
+}
+
 /**
  * Connect X by signing in with X (OAuth 2.0 with PKCE). The browser leaves for X and comes back to the
  * page it started on with ?x=connected (or the reason it did not), which <XReturn> reads.
  */
-export function ConnectX({ onLinked }: { onLinked: () => void }) {
+export function ConnectX({ label = "Sign in with X", hint = true }: { label?: string; hint?: boolean }) {
   const w = useWallet();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [demoHandle, setDemoHandle] = useState("");
   const on = !!w.config?.xSignIn;
 
   const start = async () => {
     setErr(null);
     setBusy(true);
     try {
-      const r = await api<{ authorizeUrl: string }>("/v1/identities/x/start", { body: { returnTo: window.location.pathname } });
-      window.location.assign(r.authorizeUrl);
+      await startXSignIn();
     } catch (e) {
       setErr((e as Error).message);
-      setBusy(false);
-    }
-  };
-
-  // Local demos only: links a username without X. Such an account is not authorized, so it never ranks.
-  const linkDemo = async () => {
-    setErr(null);
-    setBusy(true);
-    try {
-      await api("/v1/identities/challenge", { body: { platform: "x_manual" } });
-      const r = await api<{ onchainCalldata: Hex | null }>("/v1/identities/verify", { body: { platform: "x_manual", handle: demoHandle.trim().replace(/^@/, ""), demo: true } });
-      if (r.onchainCalldata && w.config?.chain && w.config.rloMode === "onchain") {
-        await w.sendTx(w.config.chain.IdentityRegistry as Address, r.onchainCalldata).catch(() => undefined);
-      }
-      setDemoHandle("");
-      onLinked();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
       setBusy(false);
     }
   };
@@ -61,25 +45,12 @@ export function ConnectX({ onLinked }: { onLinked: () => void }) {
     <div className="space-y-3">
       <Button onClick={start} loading={busy} disabled={!on} size="sm" className="gap-2">
         <XMark />
-        Sign in with X
+        {label}
       </Button>
-      {on ? (
-        <p className="text-xs text-muted">
-          X asks you to authorize RialFi. RialFi reads your username and picture once, then hands the access back: it cannot post for you or read your messages.
-        </p>
-      ) : (
+      {!on ? (
         <Notice tone="amber">Sign in with X is not set up on this server yet.</Notice>
-      )}
-      {w.config?.demoIdentity && (
-        <div className="space-y-2 rounded-[var(--radius-control)] border border-dashed border-amber/50 p-3">
-          <div className="text-xs text-amber">Local demo: link a username without X. It will not count on the leaderboard.</div>
-          <div className="flex gap-2">
-            <input value={demoHandle} onChange={(e) => setDemoHandle(e.target.value)} placeholder="X username, without @" className={cx(fieldCls, "h-9 text-sm")} />
-            <Button onClick={linkDemo} disabled={busy || !demoHandle.trim()} variant="secondary" size="sm" className="shrink-0">
-              Link in demo
-            </Button>
-          </div>
-        </div>
+      ) : (
+        hint && <p className="text-xs text-muted">X asks you to authorize RialFi. RialFi reads your username and picture once, then hands the access back: it cannot post for you or read your messages.</p>
       )}
       {err && <Notice tone="red">{err}</Notice>}
     </div>
@@ -87,22 +58,99 @@ export function ConnectX({ onLinked }: { onLinked: () => void }) {
 }
 
 export function ConnectXModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const w = useWallet();
   return (
     <Modal open={open} onClose={onClose} title="Connect X">
       <p className="mb-5 text-sm text-muted">The leaderboard lists creators who signed in with X, and RialFi scores posts from that account.</p>
-      <ConnectX
-        onLinked={() => {
-          void w.refreshMe();
-          onClose();
-        }}
-      />
+      <ConnectX />
+    </Modal>
+  );
+}
+
+/**
+ * Switch to another X account. X signs in whoever is logged in on x.com and has no "pick an account" screen
+ * for apps, so the switch starts on x.com.
+ */
+export function SwitchXModal({ open, onClose, handle }: { open: boolean; onClose: () => void; handle: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setErr(null);
+    setBusy(true);
+    try {
+      await startXSignIn();
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title="Switch X account">
+      <ol className="space-y-3 text-sm">
+        <li className="flex gap-3">
+          <span className="code grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-xs">1</span>
+          <span>
+            X signs in the account that is open on x.com, now <b>@{handle}</b>. Open x.com and switch to the other account (or log out) in this browser.
+          </span>
+        </li>
+        <li className="flex gap-3">
+          <span className="code grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-xs">2</span>
+          <span>Come back and continue. The new account replaces @{handle} on this wallet, and @{handle} is free for another wallet.</span>
+        </li>
+      </ol>
+      <div className="mt-6 flex flex-wrap gap-2">
+        <a href="https://x.com" target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-2 rounded-[var(--radius-control)] px-3 text-[13px] font-medium ring-1 ring-inset ring-line-strong hover:ring-ink/40">
+          <XMark /> Open x.com
+        </a>
+        <Button size="sm" onClick={go} loading={busy}>
+          Continue with X
+        </Button>
+      </div>
+      {err && <Notice tone="red" className="mt-4">{err}</Notice>}
+    </Modal>
+  );
+}
+
+/** Disconnect X: the account leaves this wallet and the leaderboard (at the next sync); its scored posts stay on record. */
+export function DisconnectXModal({ open, onClose, handle }: { open: boolean; onClose: () => void; handle: string }) {
+  const w = useWallet();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const go = async () => {
+    setErr(null);
+    setBusy(true);
+    try {
+      await api("/v1/identities/x", { method: "DELETE" });
+      await w.refreshMe();
+      onClose();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onClose={onClose} title={`Disconnect @${handle}?`}>
+      <ul className="list-disc space-y-2 pl-5 text-sm text-muted">
+        <li>Your scored posts and points stay on record.</li>
+        <li>You leave the leaderboard at the next sync, and new posts are not scored until you sign in with X again.</li>
+        <li>Any wallet can then sign in with @{handle}, this one included.</li>
+      </ul>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Keep it
+        </Button>
+        <Button size="sm" variant="danger" onClick={go} loading={busy}>
+          Disconnect X
+        </Button>
+      </div>
+      {err && <Notice tone="red" className="mt-4">{err}</Notice>}
     </Modal>
   );
 }
 
 const RETURN_TEXT: Record<string, { tone: "teal" | "amber" | "red"; text: string }> = {
   connected: { tone: "teal", text: "X is connected. Your scored posts count from the next leaderboard sync." },
+  same: { tone: "amber", text: "X sent back the same account. To use another one, switch accounts on x.com first, then try again." },
   cancelled: { tone: "amber", text: "You cancelled on X, so nothing was connected." },
   taken: { tone: "red", text: "That X account is already connected to another wallet." },
   expired: { tone: "amber", text: "That sign-in had expired. Start again with Connect X." },
@@ -123,7 +171,7 @@ export function XReturn() {
     window.history.replaceState(null, "", u.pathname + u.search + u.hash);
   }, []);
   useEffect(() => {
-    if (status === "connected" && w.address) void w.refreshMe();
+    if ((status === "connected" || status === "same") && w.address) void w.refreshMe();
     // refresh once the session is back after the page load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, w.address]);
@@ -134,12 +182,16 @@ export function XReturn() {
   }, [status]);
   if (!status) return null;
   const m = RETURN_TEXT[status]!;
-  const handle = status === "connected" ? w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x)?.handle : null;
+  const handle = status === "connected" || status === "same" ? w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x)?.handle : null;
   return (
     <div role="status" className="fx-rise fixed inset-x-0 bottom-5 z-50 mx-auto flex w-[min(92vw,30rem)] items-start gap-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
       <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", m.tone === "teal" ? "bg-teal" : m.tone === "amber" ? "bg-amber" : "bg-red")} />
       <p className="flex-1">
-        {handle ? (
+        {handle && status === "same" ? (
+          <>
+            X sent back <b>@{handle}</b> again. To use another account, switch accounts on x.com first, then try again.
+          </>
+        ) : handle ? (
           <>
             Signed in as <b>@{handle}</b>. {m.text.replace("X is connected. ", "")}
           </>

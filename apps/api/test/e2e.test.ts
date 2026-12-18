@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "@rialfi/core";
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
-import { StubEvaluator, call, linkX, linkXDemo, login, setupHarness, signInWithX, type User } from "./helpers";
+import { StubEvaluator, call, linkX, login, setupHarness, signInWithX, type User } from "./helpers";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;
@@ -118,20 +118,68 @@ describe("AC-01 identity binding: Sign in with X", () => {
     expect(ids.json.map((i: { handle: string; via_x: boolean }) => [i.handle, i.via_x])).toEqual([["erin", true]]);
   });
 
-  it("a demo-linked username is on record but not authorized, so it never ranks", async () => {
+  it("an X account on record without X sign-in is not authorized, so it never ranks", async () => {
     const gil = await login(h.app, "gil");
-    await linkXDemo(h.app, gil);
+    const c = await h.db.query("SELECT id FROM creators WHERE lower(rialo_address)=lower($1)", [gil.account.address]);
+    await h.db.query(
+      "INSERT INTO social_identities(creator_id, platform, platform_user_id, handle, proof_method, proof_hash, verified_at) VALUES ($1,'x_manual','legacy:gil','gil','post_code',$2,NOW())",
+      [c.rows[0].id, "0x" + "11".repeat(32)],
+    );
     const me = await call(h.app, "GET", "/v1/creators/me", { token: gil.token });
     expect(me.json.identities[0].via_x).toBe(false);
     expect(me.json.xAuthorized).toBe(false);
+    // Signing in with X replaces it with the authorized account.
+    await linkX(h.app, gil);
+    const after = await call(h.app, "GET", "/v1/creators/me", { token: gil.token });
+    expect(after.json.identities.map((i: { handle: string; via_x: boolean }) => [i.handle, i.via_x])).toEqual([["gil", true]]);
   });
 
-  it("the old code-and-post route is closed for X", async () => {
+  it("the code-and-post routes are gone: X links by signing in with X only", async () => {
     const fay = await login(h.app, "fay");
-    await call(h.app, "POST", "/v1/identities/challenge", { token: fay.token, body: { platform: "x_manual" } });
+    const ch = await call(h.app, "POST", "/v1/identities/challenge", { token: fay.token, body: { platform: "x_manual" } });
+    expect(ch.status).toBe(404);
     const r = await call(h.app, "POST", "/v1/identities/verify", { token: fay.token, body: { platform: "x_manual", handle: "fay", proofUrl: "https://x.com/fay/status/1900000000000000001" } });
-    expect(r.status).toBe(410);
-    expect(r.json.error.code).toBe("USE_X_SIGN_IN");
+    expect(r.status).toBe(404);
+    const cfg = await call(h.app, "GET", "/v1/config");
+    expect(cfg.json).not.toHaveProperty("demoIdentity");
+  });
+
+  it("disconnects X, frees the account for another wallet, and says when a switch came back as the same account", async () => {
+    const hal = await login(h.app, "hal");
+    await linkX(h.app, hal);
+    expect((await signInWithX(h.app, hal)).location).toContain("x=same");
+    // Switching to another X account retires the first one.
+    expect((await signInWithX(h.app, hal, { as: "hal2" })).location).toContain("x=connected");
+    let ids = await call(h.app, "GET", "/v1/identities", { token: hal.token });
+    expect(ids.json.map((i: { handle: string }) => i.handle)).toEqual(["hal2"]);
+    // Another wallet cannot take hal2 while it is connected...
+    const ivy = await login(h.app, "ivy");
+    expect((await signInWithX(h.app, ivy, { as: "hal2" })).location).toContain("x=taken");
+    const anon = await call(h.app, "DELETE", "/v1/identities/x");
+    expect(anon.status).toBe(401);
+    const off = await call(h.app, "DELETE", "/v1/identities/x", { token: hal.token });
+    expect(off.json).toEqual({ disconnected: true, handle: "hal2" });
+    ids = await call(h.app, "GET", "/v1/identities", { token: hal.token });
+    expect(ids.json).toEqual([]);
+    expect((await call(h.app, "GET", "/v1/creators/me", { token: hal.token })).json.xAuthorized).toBe(false);
+    expect((await call(h.app, "DELETE", "/v1/identities/x", { token: hal.token })).status).toBe(404);
+    // ...but can once it is disconnected.
+    expect((await signInWithX(h.app, ivy, { as: "hal2" })).location).toContain("x=connected");
+    expect((await call(h.app, "GET", "/v1/profiles/hal2")).json.address.toLowerCase()).toBe(ivy.account.address.toLowerCase());
+  });
+
+  it("searches creators signed in with X by username or display name", async () => {
+    await call(h.app, "PATCH", "/v1/creators/me", { token: (await login(h.app, "x")).token, body: { displayName: "Nobody" } });
+    const byHandle = await call(h.app, "GET", "/v1/creators/search?q=@ERI");
+    expect(byHandle.json.results.map((r: { handle: string }) => r.handle)).toEqual(["erin"]);
+    expect(byHandle.json.results[0]).toMatchObject({ displayName: "Erin", tier: 0, tierName: expect.any(String) });
+    const byName = await call(h.app, "GET", "/v1/creators/search?q=dan");
+    expect(byName.json.results[0].handle).toBe("dana");
+    // Wallets without X never show up, and LIKE wildcards in the query are taken literally.
+    expect((await call(h.app, "GET", "/v1/creators/search?q=Nobody")).json.results).toEqual([]);
+    expect((await call(h.app, "GET", "/v1/creators/search?q=%25")).json.results).toEqual([]);
+    expect((await call(h.app, "GET", "/v1/creators/search?q=_")).json.results).toEqual([]);
+    expect((await call(h.app, "GET", "/v1/creators/search?q=")).json.results).toEqual([]);
   });
 });
 
@@ -282,8 +330,6 @@ describe("X only, points-ranking tiers, smart engagement", () => {
     const pf = await call(h.app, "POST", "/v1/submissions/preflight", { token: carol.token, body: { url: "https://bsky.app/profile/carol.bsky.social/post/3kxyzabc2def", demoContent: demo(CAROL_POST) } });
     expect(pf.status).toBe(400);
     expect(pf.json.error.message).toMatch(/X only/);
-    const ch = await call(h.app, "POST", "/v1/identities/challenge", { token: carol.token, body: { platform: "bluesky" } });
-    expect(ch.json.error.code).toBe("INVALID_PLATFORM");
     const cfg = await call(h.app, "GET", "/v1/config");
     expect(cfg.json.platforms).toEqual(["x_manual"]);
   });

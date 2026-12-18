@@ -10,7 +10,7 @@ import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, pct, rlo, shortAddr, 
 import { ScoreExplainer } from "@/components/explainer";
 import { ConnectModal } from "@/components/shell";
 import { nextTierSentence } from "@/components/tier";
-import { ConnectX } from "@/components/connect-x";
+import { ConnectedAccounts } from "@/components/accounts";
 import { Avatar, NumberTicker } from "@/components/fx";
 import { Badge, Button, Card, Empty, Modal, Notice, PanelHead, ProgressBar, Skeleton, Spinner, cx, fieldCls } from "@/components/ui";
 
@@ -152,36 +152,6 @@ function PassportCard() {
           </Button>
         )}
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-      </div>
-    </Card>
-  );
-}
-
-/* ------------------------------------------------------------ accounts */
-
-function Accounts() {
-  const w = useWallet();
-  const ids = w.me!.identities;
-  return (
-    <Card>
-      <PanelHead title="Linked accounts" id="accounts">
-        RialFi scores posts from X only, from the account you signed in with. Only accounts signed in with X are on the leaderboard.
-      </PanelHead>
-      {ids.length > 0 && (
-        <ul data-fx="rows" className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
-          {ids.map((i) => (
-            <li key={i.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm">
-              <span>
-                <span className="text-muted">{PLATFORM_NAME[i.platform]}</span> <b>@{i.handle}</b>
-              </span>
-              {i.via_x ? <span className="text-xs font-semibold text-teal">Signed in with X</span> : <span className="text-xs font-semibold text-amber">Demo, not ranked</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-5">
-        <div className="mb-3 text-sm font-semibold">{ids.some((i) => i.via_x) ? "Switch to another X account" : "Connect your X account"}</div>
-        <ConnectX onLinked={() => void w.refreshMe()} />
       </div>
     </Card>
   );
@@ -664,7 +634,7 @@ export default function Passport() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.45fr)]">
         <div className="min-w-0 space-y-6">
           <PassportCard />
-          <Accounts />
+          <ConnectedAccounts />
           <SmartEngagement />
           <RloPanel />
         </div>

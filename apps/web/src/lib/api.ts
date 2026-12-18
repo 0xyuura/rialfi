@@ -67,7 +67,6 @@ export interface RuntimeConfig {
   /** Sign in with X is set up (the server has an X client id). */
   xSignIn: boolean;
   /** Local demos only: link an X username without X. Such accounts never rank. */
-  demoIdentity: boolean;
   rloMode: "onchain" | "simulated" | "unavailable";
   panelMode: "live" | "heuristic";
   panelModels: Array<{ provider: string; modelId: string }>;

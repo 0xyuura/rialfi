@@ -144,6 +144,12 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
   try {
     const token = await exchange(ctx, q.code, st.code_verifier, st.redirect_uri);
     const user = await whoAmI(ctx, token).finally(() => revoke(ctx, token));
+    // X signs in whoever is logged in on x.com, so a switch can come back as the same account.
+    const same = await one(ctx.db, "SELECT 1 FROM social_identities WHERE creator_id=$1 AND platform='x_manual' AND platform_user_id=$2 AND is_active AND proof_method=$3", [
+      st.creator_id,
+      user.id,
+      X_OAUTH,
+    ]);
     await linkIdentity(ctx, st.creator_id, st.address, "x_manual", {
       platformUserId: user.id,
       handle: user.username,
@@ -152,7 +158,7 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
       displayName: user.name?.slice(0, 64) ?? null,
       avatarUrl: largeAvatar(user.profile_image_url),
     });
-    return back("connected");
+    return back(same ? "same" : "connected");
   } catch (e) {
     if (e instanceof ApiError) return back(e.code === "ALREADY_CLAIMED" ? "taken" : "failed");
     throw e;

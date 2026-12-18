@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, mediaSrc, uploadImage, type Profile } from "@/lib/api";
+import { api, mediaSrc, profileHref, uploadImage, type Profile } from "@/lib/api";
+import { ConnectedAccounts } from "@/components/accounts";
 import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
 import { IMAGE_ACCEPT, prepareImage } from "@/lib/image";
@@ -19,6 +20,15 @@ export default function ProfilePage() {
   const { data: p, error, loading, reload } = useApi<Profile>(key ? `/v1/profiles/${encodeURIComponent(decodeURIComponent(key))}` : null);
   const [editing, setEditing] = useState(false);
   const mine = Boolean(p && w.address && p.address.toLowerCase() === w.address.toLowerCase());
+  const router = useRouter();
+  const path = usePathname();
+  // After you switch or disconnect X here, the old handle no longer leads to you: follow your account.
+  const myHandle = w.me?.identities.find((i) => i.platform === "x_manual")?.handle ?? null;
+  useEffect(() => {
+    if (!mine || !w.me || !p || myHandle === p.xHandle) return;
+    const to = profileHref({ xHandle: myHandle, address: p.address });
+    if (to !== path) router.replace(to);
+  }, [mine, w.me, myHandle, p, path, router]);
 
   if (loading && !p)
     return (
@@ -88,6 +98,8 @@ export default function ProfilePage() {
           </p>
         )}
       </Card>
+
+      {mine && w.me && <ConnectedAccounts />}
 
       <Card>
         <PanelHead title="Scored posts">Every post on X that the panel scored, newest first. Points are all-time.</PanelHead>

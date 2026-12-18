@@ -9,7 +9,7 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPublicClient, createWalletClient, defineChain, http, type Hex as VHex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, keccak256, toHex, type Hex as VHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   AccessGateAbi,
@@ -30,7 +30,8 @@ import { createDb } from "../src/db";
 import { seed } from "../src/scripts/seed";
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
-import { call, linkX, linkXDemo, testConfig, xStub, type User } from "./helpers";
+import { X_OAUTH, linkIdentity } from "../src/services/identities";
+import { call, linkX, testConfig, xIdFor, xStub, type User } from "./helpers";
 
 const FOUNDRY = process.env.FOUNDRY_BIN ?? "/root/.foundry/bin";
 const anvilBin = path.join(FOUNDRY, "anvil");
@@ -146,14 +147,19 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
   });
 
   it("AC-01: the API attests the identity and the wallet registers it on-chain", async () => {
-    const r = await linkXDemo(h.app, alice);
+    // The callback attests the account it links; the wallet then registers that attestation itself.
+    const c = await h.ctx.db.query("SELECT id FROM creators WHERE lower(rialo_address)=lower($1)", [alice.account.address]);
+    const r = await linkIdentity(h.ctx, c.rows[0].id, alice.account.address, "x_manual", {
+      platformUserId: xIdFor("alice"),
+      handle: "alice",
+      proofMethod: X_OAUTH,
+      evidenceHash: keccak256(toHex("x_oauth2:test")),
+    });
     expect(r.onchainCalldata).toMatch(/^0x/);
     const wallet = createWalletClient({ account: alice.account, chain, transport: http(RPC) });
-    const hash = await wallet.sendTransaction({ to: d.IdentityRegistry, data: r.onchainCalldata });
+    const hash = await wallet.sendTransaction({ to: d.IdentityRegistry, data: r.onchainCalldata! });
     expect((await pub.waitForTransactionReceipt({ hash })).status).toBe("success");
     expect(await read<boolean>(d.IdentityRegistry, IdentityRegistryAbi, "isVerified", [alice.account.address, PLATFORM_ID.x_manual])).toBe(true);
-    // Only accounts authorized on X rank, so alice signs in with X as well (same username, X's own id).
-    await linkX(h.app, alice);
     await linkX(h.app, bob);
   });
 

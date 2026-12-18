@@ -22,7 +22,6 @@ export function testConfig(): Config {
     scorerKey: null,
     deployment: null,
     adminToken: "test-admin",
-    allowDemoIdentity: true,
     x: { clientId: "test-client", clientSecret: null, redirectUri: null, authorizeUrl: "https://x.test/i/oauth2/authorize", apiBase: "https://api.x.test" },
   };
 }
@@ -127,14 +126,6 @@ export async function linkX(app: App, u: User) {
   const r = await signInWithX(app, u);
   if (!r.location?.includes("x=connected")) throw new Error(`link failed: ${r.location ?? JSON.stringify(r.start.json)}`);
   return r;
-}
-
-/** The demo route (local demos only): links a username without X. Such an account never counts on the board. */
-export async function linkXDemo(app: App, u: User) {
-  await call(app, "POST", "/v1/identities/challenge", { token: u.token, body: { platform: "x_manual" } });
-  const r = await call(app, "POST", "/v1/identities/verify", { token: u.token, body: { platform: "x_manual", handle: u.handle, demo: true } });
-  if (r.status !== 200) throw new Error(`link failed: ${JSON.stringify(r.json)}`);
-  return r.json;
 }
 
 /** Deterministic panel member for escalation tests. */

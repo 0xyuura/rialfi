@@ -60,7 +60,7 @@ export default function FlexPage() {
         <Card className="max-w-xl">
           <PanelHead title="Sign in with X first">The card carries your X name and picture, and only accounts signed in with X are on the board.</PanelHead>
           <div className="mt-5">
-            <ConnectX onLinked={() => void w.refreshMe()} />
+            <ConnectX />
           </div>
         </Card>
       </div>

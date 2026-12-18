@@ -7,7 +7,8 @@ import { createDb } from "./db";
 import { createPanel } from "./evaluators/index";
 import type { Config } from "./config";
 import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth";
-import { assertPlatform, createChallenge, listIdentities, verifyIdentity } from "./services/identities";
+import { disconnectX, listIdentities } from "./services/identities";
+import { searchCreators } from "./services/search";
 import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
 import { checkinStatus, doCheckin } from "./services/checkin";
 import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions";
@@ -82,7 +83,6 @@ export function createApp(ctx: Ctx) {
       demoMode: ctx.cfg.demoMode,
       walletConnectProjectId: ctx.cfg.walletConnectProjectId,
       xSignIn: Boolean(ctx.cfg.x.clientId),
-      demoIdentity: ctx.cfg.demoMode && ctx.cfg.allowDemoIdentity,
       rloMode: ctx.chain.enabled ? "onchain" : ctx.cfg.allowSimulatedRlo ? "simulated" : "unavailable",
       panelMode: ctx.panel.mode,
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),
@@ -103,15 +103,6 @@ export function createApp(ctx: Ctx) {
   });
 
   /* identities */
-  app.post("/v1/identities/challenge", async (c) => {
-    const s = await auth(c);
-    return c.json(await createChallenge(ctx, s, assertPlatform(String((await body(c)).platform))));
-  });
-  app.post("/v1/identities/verify", async (c) => {
-    const s = await auth(c);
-    const b = await body<{ platform: string; handle: string; proofUrl?: string; accessToken?: string; demo?: boolean }>(c);
-    return c.json(await verifyIdentity(ctx, s, { ...b, platform: assertPlatform(b.platform) }));
-  });
   /* Sign in with X: start (wallet session) → /go (sets the state cookie, sends the browser to X) → callback */
   app.post("/v1/identities/x/start", async (c) => {
     const s = await auth(c);
@@ -138,10 +129,12 @@ export function createApp(ctx: Ctx) {
     return c.redirect(to, 302);
   });
   app.get("/v1/identities", async (c) => c.json(await listIdentities(ctx, (await auth(c)).creatorId)));
+  app.delete("/v1/identities/x", async (c) => c.json(await disconnectX(ctx, await auth(c))));
 
   /* creators */
   app.get("/v1/creators/me", async (c) => c.json(await me(ctx, await auth(c))));
   app.patch("/v1/creators/me", async (c) => c.json(await updateMe(ctx, await auth(c), await body(c))));
+  app.get("/v1/creators/search", async (c) => c.json(await searchCreators(ctx, c.req.query("q") ?? "", Number(c.req.query("limit")) || undefined)));
   app.get("/v1/creators/:address", async (c) => c.json(await publicCreator(ctx, c.req.param("address")!)));
   app.get("/v1/profiles/:key", async (c) => c.json(await publicProfile(ctx, decodeURIComponent(c.req.param("key")!))));
   app.put("/v1/creators/me/media/:kind", async (c) => {

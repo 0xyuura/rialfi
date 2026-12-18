@@ -74,7 +74,6 @@ export interface Config {
   /** The web app's origin, for the redirect back after X sign-in. Derived from the request when unset. */
   appOrigin: string | null;
   /** Lets local demos link an X username without X; such accounts never count on the board. */
-  allowDemoIdentity: boolean;
   defaultKnowledgeBase: string;
   workerIntervalMs: number;
   models: {
@@ -118,7 +117,6 @@ export function loadConfig(env = process.env): Config {
     },
     apiPathPrefix: env.API_PATH_PREFIX ?? "",
     appOrigin: env.APP_ORIGIN?.trim() || null,
-    allowDemoIdentity: bool(env.ALLOW_DEMO_IDENTITY, false),
     defaultKnowledgeBase: env.DEFAULT_KB ?? DEFAULT_KB,
     workerIntervalMs: Number(env.WORKER_INTERVAL_MS ?? 3000),
     models: {

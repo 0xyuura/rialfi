@@ -102,7 +102,8 @@ interface WalletCtx {
   /** WalletConnect (QR / mobile wallets) is offered only when the server has a project id. */
   walletConnect: boolean;
   /** For "injected", pass the rdns of the wallet chosen from browserWallets. */
-  connect(kind: Kind, rdns?: string): Promise<void>;
+  /** Signs in with a wallet. `pick` asks the wallet to choose the account again (Switch wallet). */
+  connect(kind: Kind, rdns?: string, opts?: { pick?: boolean }): Promise<void>;
   disconnect(): void;
   signMessage(message: string): Promise<Hex>;
   write(req: WriteReq): Promise<Hex>;
@@ -196,7 +197,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const walletClient = useCallback(
-    async (kind: Kind, needChain: boolean, rdns?: string, connecting = false) => {
+    async (kind: Kind, needChain: boolean, rdns?: string, connecting = false, pick = false) => {
       if (kind === "burner") {
         const account = privateKeyToAccount(burnerKey());
         // Pass the LocalAccount object (not its address) so viem signs locally instead of calling eth_sign on the RPC.
@@ -206,12 +207,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (kind === "walletconnect") {
         if (!config?.walletConnectProjectId) throw new Error("WalletConnect is not set up on this server.");
         const wc = await walletConnectProvider(config.walletConnectProjectId, chain?.id ?? null);
-        if (!wc.session) {
+        // A switch pairs a new session, so the phone wallet can offer another account.
+        if (wc.session && pick) await wc.disconnect().catch(() => undefined);
+        if (!wc.session || pick) {
           if (!connecting) throw new Error("The WalletConnect session ended. Connect your wallet again.");
           await wc.connect();
         }
         provider = wc;
-      } else provider = providerFor(rdns);
+      } else {
+        provider = providerFor(rdns);
+        // Without this an approved site gets the same account back; wallets that support it reopen their account picker.
+        if (pick)
+          await provider.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }).catch((e: { code?: number }) => {
+            if (e?.code === 4001) throw e;
+          });
+      }
       const client = createWalletClient({ chain: chain ?? undefined, transport: custom(provider) });
       const [account] = await client.requestAddresses();
       if (!account) throw new Error("No account selected in the wallet.");
@@ -228,8 +238,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const connect = useCallback(
-    async (kind: Kind, rdns?: string) => {
-      const { client, account, address } = await walletClient(kind, false, rdns, true);
+    async (kind: Kind, rdns?: string, opts?: { pick?: boolean }) => {
+      const { client, account, address } = await walletClient(kind, false, rdns, true, opts?.pick);
       const nonce = await api<{ nonce: string; message: string }>("/v1/auth/nonce", { body: { address }, auth: false });
       const signature = await client.signMessage({ account, message: nonce.message });
       const res = await api<{ accessToken: string }>("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature }, auth: false });

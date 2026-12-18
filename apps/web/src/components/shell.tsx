@@ -8,7 +8,9 @@ import { shortAddr } from "@/lib/format";
 import { mediaSrc, profileHref } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
-import { ConnectXModal, XReturn } from "./connect-x";
+import { ConnectXModal, XMark, XReturn } from "./connect-x";
+import { CreatorSearch } from "./creator-search";
+import { WALLET_DIALOG_EVENT, openWalletDialog, type WalletDialogMode } from "@/lib/dialogs";
 
 /** Five navigation items: the blueprint's four plus Leaderboard, which tiers follow. */
 const NAV = [
@@ -80,7 +82,7 @@ function ThemeSwitch() {
   );
 }
 
-export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onClose: () => void; switchFrom?: string | null }) {
   const w = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
     setBusy(rdns ?? kind);
     setErr(null);
     try {
-      await w.connect(kind, rdns);
+      await w.connect(kind, rdns, { pick: !!switchFrom });
       onClose();
     } catch (e) {
       const m = (e as Error).message.split("\n")[0] ?? "Could not connect";
@@ -100,8 +102,14 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   const option = "flex w-full items-center gap-3 rounded-[var(--radius-control)] border border-line p-3.5 text-left transition-[border-color,background-color] hover:border-ink/50 hover:bg-sunken/60 disabled:pointer-events-none disabled:opacity-50";
   const connecting = <span className="font-normal text-muted"> connecting…</span>;
   return (
-    <Modal open={open} onClose={onClose} title="Connect a wallet">
-      <p className="text-sm text-muted">Your EVM wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
+    <Modal open={open} onClose={onClose} title={switchFrom ? "Switch wallet" : "Connect a wallet"}>
+      {switchFrom ? (
+        <p className="text-sm text-muted">
+          Pick the wallet, then the account in it. Each wallet is its own RialFi account: your X account, points and tier stay with <span className="code text-ink">{shortAddr(switchFrom)}</span>. One signature, no transaction.
+        </p>
+      ) : (
+        <p className="text-sm text-muted">Your EVM wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
+      )}
       <div className="mt-5 space-y-2">
         {w.browserWallets.map((b) => (
           <button key={b.rdns} onClick={() => go("injected", b.rdns)} disabled={!!busy} className={option}>
@@ -146,7 +154,7 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
               Demo wallet
               {busy === "burner" && connecting}
             </span>
-            <span className="block text-[13px] text-muted">A key created for you and kept in this browser only.</span>
+            <span className="block text-[13px] text-muted">{switchFrom && w.kind === "burner" ? "The same demo key as now: this browser keeps one." : "A key created for you and kept in this browser only."}</span>
           </span>
         </button>
       </div>
@@ -155,9 +163,22 @@ export function ConnectModal({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
+/** The wallet dialog every page opens through openWalletDialog(). It lives in the shell, so a switch that signs the old wallet out midway keeps it open. */
+function WalletDialog() {
+  const w = useWallet();
+  const [mode, setMode] = useState<{ switchFrom: string | null } | null>(null);
+  const addr = useRef(w.address);
+  addr.current = w.address;
+  useEffect(() => {
+    const on = (e: Event) => setMode({ switchFrom: (e as CustomEvent<WalletDialogMode>).detail === "switch" ? addr.current : null });
+    window.addEventListener(WALLET_DIALOG_EVENT, on);
+    return () => window.removeEventListener(WALLET_DIALOG_EVENT, on);
+  }, []);
+  return <ConnectModal open={!!mode} switchFrom={mode?.switchFrom} onClose={() => setMode(null)} />;
+}
+
 function WalletButton() {
   const w = useWallet();
-  const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [xOpen, setXOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -171,32 +192,34 @@ function WalletButton() {
   if (!w.address)
     return (
       <>
-        <Button size="sm" onClick={() => setOpen(true)}>
+        <Button size="sm" onClick={() => openWalletDialog()}>
           Connect wallet
         </Button>
-        <ConnectModal open={open} onClose={() => setOpen(false)} />
       </>
     );
-  // Only an account signed in with X counts as connected; a local demo link still offers Connect X.
+  // Only an account signed in with X counts as connected; an older link without X sign-in still offers Connect X.
   const x = w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x);
   return (
     <div ref={ref} className="relative flex items-center gap-2">
       {w.me && !x && (
-        <span className="hidden sm:block">
-          <Button size="sm" variant="secondary" onClick={() => setXOpen(true)}>
-            Connect X
-          </Button>
-        </span>
+        <button
+          onClick={() => setXOpen(true)}
+          aria-label="Connect X"
+          title="Connect X"
+          className="hidden size-9 place-items-center rounded-[var(--radius-control)] bg-surface text-ink ring-1 ring-inset ring-line-strong transition-colors duration-[120ms] hover:ring-ink/40 sm:grid"
+        >
+          <XMark className="size-3.5" />
+        </button>
       )}
       <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
-      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface pl-1 pr-2.5 text-sm ring-1 ring-inset ring-line transition-colors duration-[120ms] hover:ring-line-strong" aria-expanded={menu}>
+      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface pl-1 pr-1 text-sm sm:pr-2.5 lg:pr-1 xl:pr-2.5 ring-1 ring-inset ring-line transition-colors duration-[120ms] hover:ring-line-strong" aria-expanded={menu}>
         <Avatar seed={w.address} label={x?.handle ?? w.me?.displayName ?? "R"} src={mediaSrc(w.me?.avatarUrl)} size={28} />
-        {w.me && <TierChip tier={w.me.tier} name={w.me.tierName} className="hidden sm:inline-flex" />}
-        <span className="code text-[13px] text-muted">{shortAddr(w.address)}</span>
+        <span className="code hidden whitespace-nowrap text-[13px] text-muted sm:inline lg:hidden xl:inline">{shortAddr(w.address)}</span>
       </button>
       {menu && (
         <div className="fx-rise absolute right-0 top-11 z-40 w-72 rounded-[var(--radius-panel)] border border-line bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
           <div className="px-3 py-2.5">
+            {w.me && <TierChip tier={w.me.tier} name={w.me.tierName} className="mb-2" />}
             <div className="text-xs text-muted">{w.kind === "burner" ? "Demo wallet, stored in this browser" : (w.walletName ?? "Browser wallet")}</div>
             <div className="code mt-1 break-all text-[13px]">{w.address}</div>
           </div>
@@ -207,32 +230,44 @@ function WalletButton() {
           <Link href="/flex" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Flex card
           </Link>
+          <div className="my-1 border-t border-line" />
           {x ? (
-            <div className="flex items-center justify-between px-3 py-2 text-sm">
-              <span>
-                <span className="text-muted">X</span> <b>@{x.handle}</b>
+            <Link href="/passport#accounts" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm hover:bg-sunken">
+              <span className="flex min-w-0 items-center gap-2">
+                <XMark className="size-3.5 shrink-0" />
+                <b className="truncate">@{x.handle}</b>
               </span>
-              <span className="text-xs font-semibold text-teal">Connected</span>
-            </div>
+              <span className="shrink-0 text-xs text-muted">Switch or disconnect</span>
+            </Link>
           ) : (
             <button
               onClick={() => {
                 setMenu(false);
                 setXOpen(true);
               }}
-              className="w-full rounded-[var(--radius-control)] px-3 py-2 text-left text-sm font-medium hover:bg-sunken"
+              className="flex w-full items-center gap-2 rounded-[var(--radius-control)] px-3 py-2 text-left text-sm font-medium hover:bg-sunken"
             >
-              Connect X
+              <XMark className="size-3.5" />
+              Sign in with X
             </button>
           )}
           <button
             onClick={() => {
               setMenu(false);
-              w.disconnect();
+              openWalletDialog("switch");
             }}
             className="w-full rounded-[var(--radius-control)] px-3 py-2 text-left text-sm hover:bg-sunken"
           >
-            Disconnect
+            Switch wallet
+          </button>
+          <button
+            onClick={() => {
+              setMenu(false);
+              w.disconnect();
+            }}
+            className="w-full rounded-[var(--radius-control)] px-3 py-2 text-left text-sm text-red hover:bg-sunken"
+          >
+            Disconnect wallet
           </button>
         </div>
       )}
@@ -275,15 +310,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-clip pb-20 md:pb-0">
+    <div className="flex min-h-dvh flex-col overflow-x-clip pb-20 lg:pb-0">
       <ServerError />
       <header className="sticky top-0 z-40 border-b border-line bg-canvas">
-        <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-4 sm:px-6 md:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
           <Link href="/" className="flex w-fit items-center gap-2 text-[17px] font-semibold tracking-[-0.03em]">
             <Mark />
             RialFi
           </Link>
-          <nav aria-label="Main" className="hidden h-14 items-stretch gap-6 md:flex">
+          <nav aria-label="Main" className="hidden h-14 items-stretch gap-6 lg:flex">
             {NAV.map((n) => (
               <Link
                 key={n.href}
@@ -296,6 +331,7 @@ export function Shell({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="flex items-center justify-end gap-2">
+            <CreatorSearch />
             <ThemeSwitch />
             <WalletButton />
           </div>
@@ -303,7 +339,8 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">{children}</main>
       <XReturn />
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] md:hidden">
+      <WalletDialog />
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV.map((n) => (
             <Link
