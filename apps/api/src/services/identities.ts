@@ -12,6 +12,9 @@ export interface LinkProof {
   evidenceHash: Hex;
   displayName?: string | null;
   avatarUrl?: string | null;
+  /** From X: the bio and the banner, shown on the RialFi profile. */
+  bio?: string | null;
+  bannerUrl?: string | null;
 }
 
 /** The proof method of an X account authorized on X. Only these accounts count on the board. */
@@ -70,14 +73,31 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
     const idHash = platformIdHash(platform, proof.platformUserId);
     const row = await one<{ id: string }>(
       c,
-      `INSERT INTO social_identities(creator_id, platform, platform_user_id, handle, proof_method, proof_hash, verified_at, display_name, avatar_url)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      `INSERT INTO social_identities(creator_id, platform, platform_user_id, handle, proof_method, proof_hash, verified_at, display_name, avatar_url, bio, banner_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        ON CONFLICT (platform, platform_user_id) DO UPDATE SET handle=EXCLUDED.handle, proof_method=EXCLUDED.proof_method, proof_hash=EXCLUDED.proof_hash,
-         verified_at=EXCLUDED.verified_at, display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, is_active=TRUE
+         verified_at=EXCLUDED.verified_at, display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, bio=EXCLUDED.bio, banner_url=EXCLUDED.banner_url, is_active=TRUE
        WHERE social_identities.creator_id=EXCLUDED.creator_id
        RETURNING id`,
-      [creatorId, platform, proof.platformUserId, proof.handle, proof.proofMethod, proof.evidenceHash, ctx.now(), proof.displayName ?? null, proof.avatarUrl ?? null],
+      [
+        creatorId,
+        platform,
+        proof.platformUserId,
+        proof.handle,
+        proof.proofMethod,
+        proof.evidenceHash,
+        ctx.now(),
+        proof.displayName ?? null,
+        proof.avatarUrl ?? null,
+        proof.bio ?? null,
+        proof.bannerUrl ?? null,
+      ],
     );
+
+    // Signed in with X: the profile follows X. Its name replaces the RialFi one, and X's picture and banner
+    // show in place of any uploaded earlier (the uploads stay stored, only unlinked from the profile).
+    if (row && proof.proofMethod === X_OAUTH)
+      await c.query("UPDATE creators SET display_name=$2, avatar_media_id=NULL, cover_media_id=NULL, updated_at=NOW() WHERE id=$1", [creatorId, proof.displayName ?? null]);
 
     if (movedFrom)
       await c.query("INSERT INTO identity_wallet_moves(platform, platform_user_id, from_creator_id, to_creator_id, moved_at) VALUES ($1,$2,$3,$4,$5)", [
@@ -117,9 +137,20 @@ export async function disconnectX(ctx: Ctx, s: Session) {
 }
 
 export async function listIdentities(ctx: Ctx, creatorId: string) {
-  return many<{ id: string; platform: SocialPlatform; handle: string; platform_user_id: string; verified_at: Date; via_x: boolean; display_name: string | null; avatar_url: string | null }>(
+  return many<{
+    id: string;
+    platform: SocialPlatform;
+    handle: string;
+    platform_user_id: string;
+    verified_at: Date;
+    via_x: boolean;
+    display_name: string | null;
+    avatar_url: string | null;
+    bio: string | null;
+    banner_url: string | null;
+  }>(
     ctx.db,
-    `SELECT id, platform, handle, platform_user_id, verified_at, proof_method='${X_OAUTH}' AS via_x, display_name, avatar_url
+    `SELECT id, platform, handle, platform_user_id, verified_at, proof_method='${X_OAUTH}' AS via_x, display_name, avatar_url, bio, banner_url
      FROM social_identities WHERE creator_id=$1 AND is_active ORDER BY verified_at`,
     [creatorId],
   );

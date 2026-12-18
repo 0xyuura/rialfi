@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SCORING, TIERS } from "@rialfi/core/client";
 import { useApi } from "@/lib/use-api";
 import type { CampaignCard } from "@/lib/api";
 import { DIFFICULTY, PLATFORM_NAME, dateShort, num, pct, weight } from "@/lib/format";
 import { useWallet } from "@/lib/wallet";
 import { Markdown } from "@/components/markdown";
-import { Badge, ButtonLink, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
+import { Badge, Button, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
+import { SubmitFlow } from "@/components/submit-flow";
 import { NumberTicker } from "@/components/fx";
 import { CampaignCover } from "@/components/campaign-cover";
 
@@ -85,7 +86,17 @@ export default function CampaignDetail() {
   const w = useWallet();
   const { data: c, error } = useApi<Detail>(`/v1/campaigns/${slug}`);
   const board = useApi<Row[]>(`/v1/campaigns/${slug}/leaderboard`);
-  const [tab, setTab] = useState<"brief" | "rubric" | "rank">("brief");
+  const [tab, setTab] = useState<"brief" | "rubric" | "rank" | "submit">("brief");
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // /campaigns/<slug>#submit opens the submit tab (links from the home page and old /submit links).
+  useEffect(() => {
+    if (window.location.hash === "#submit") setTab("submit");
+  }, []);
+  const openSubmit = () => {
+    setTab("submit");
+    window.history.replaceState(null, "", "#submit");
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   if (error)
     return (
@@ -125,19 +136,20 @@ export default function CampaignDetail() {
               Tiers follow the leaderboard. Score posts in a beginner campaign to climb it.
             </Notice>
           ) : (
-            <ButtonLink href={`/submit?campaign=${c.slug}`} size="lg" arrow className="shrink-0">
+            <Button onClick={openSubmit} size="lg" arrow className="shrink-0">
               Submit a post
-            </ButtonLink>
+            </Button>
           )}
         </div>
       </div>
 
-      <div>
+      <div ref={tabsRef} className="scroll-mt-20">
         <Tabs
           tabs={[
             { id: "brief", label: "Brief" },
             { id: "rubric", label: "How it is scored" },
             { id: "rank", label: "Leaderboard" },
+            ...(locked ? [] : [{ id: "submit" as const, label: "Submit a post" }]),
           ]}
           value={tab}
           onChange={setTab}
@@ -160,9 +172,13 @@ export default function CampaignDetail() {
                     <li>Copy the link to the post.</li>
                     <li>
                       Paste it in{" "}
-                      <Link href={`/submit?campaign=${c.slug}`} className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
-                        Submit
-                      </Link>
+                      {locked ? (
+                        "Submit a post"
+                      ) : (
+                        <button onClick={openSubmit} className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+                          Submit a post
+                        </button>
+                      )}
                       . Automatic checks run before anything is charged.
                     </li>
                   </ol>
@@ -179,12 +195,20 @@ export default function CampaignDetail() {
                         </>
                       )}
                     </p>
-                    <p className="mt-2 text-[13px] text-muted">Claim it from your Passport once an epoch with your score is final.</p>
+                    <p className="mt-2 text-[13px] text-muted">
+                      Claim it in{" "}
+                      <Link href="/rewards#access" className="underline">
+                        Rewards
+                      </Link>{" "}
+                      once an epoch with your score is final.
+                    </p>
                   </Card>
                 )}
               </div>
             </div>
           )}
+
+          {tab === "submit" && !locked && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention }} />}
 
           {tab === "rubric" && (
             <div className="grid gap-6 lg:grid-cols-2">

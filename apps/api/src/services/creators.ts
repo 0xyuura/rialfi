@@ -70,7 +70,9 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     address: c.rialo_address,
     displayName: c.display_name,
     avatarUrl: mediaUrl(c.avatar_media_id as string | null) ?? x?.avatar_url ?? null,
-    coverUrl: mediaUrl(c.cover_media_id),
+    coverUrl: mediaUrl(c.cover_media_id as string | null) ?? x?.banner_url ?? null,
+    /** From X, refreshed at each Sign in with X. */
+    bio: x?.bio ?? null,
     repScore: rep,
     tier,
     tierName: tierName(tier),

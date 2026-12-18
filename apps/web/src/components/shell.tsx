@@ -5,20 +5,20 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { dateFull, rlo, shortAddr } from "@/lib/format";
-import { mediaSrc, profileHref } from "@/lib/api";
+import { mediaSrc } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
 import { ConnectXModal, XMark, XReturn } from "./connect-x";
 import { CreatorSearch } from "./creator-search";
 import { WALLET_DIALOG_EVENT, openWalletDialog, type WalletDialogMode } from "@/lib/dialogs";
 
-/** Five navigation items: the blueprint's four plus Leaderboard, which tiers follow. */
+/** Five navigation items. Posts are submitted from their campaign page, so there is no Submit item. */
 const NAV = [
   { href: "/", label: "Home", icon: "M4 10.5 12 4l8 6.5V20H14.5v-5.5h-5V20H4z" },
   { href: "/campaigns", label: "Campaigns", icon: "M4 5.5h16M4 12h16M4 18.5h10" },
-  { href: "/submit", label: "Submit", icon: "M12 5v14M5 12h14" },
   { href: "/leaderboard", label: "Leaderboard", icon: "M5 20v-6M12 20V5M19 20v-10" },
-  { href: "/passport", label: "Passport", icon: "M6.5 3.5h11v17h-11zM9.5 16.5h5M12 8a2.25 2.25 0 1 0 0 4.5A2.25 2.25 0 0 0 12 8z" },
+  { href: "/rewards", label: "Rewards", icon: "M4 9h16v4H4zM5.5 13v7h13v-7M12 9v11M12 9c-1.5-.2-4.5-1-4.5-3a1.8 1.8 0 0 1 3.2-1.1L12 9l1.3-4.1A1.8 1.8 0 0 1 16.5 6c0 2-3 2.8-4.5 3z" },
+  { href: "/profile", label: "Profile", icon: "M12 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM5 20a7 7 0 0 1 14 0" },
 ] as const;
 
 function Icon({ d, className = "size-5" }: { d: string; className?: string }) {
@@ -241,21 +241,21 @@ function WalletButton() {
             <div className="code mt-1 break-all text-[13px]">{w.address}</div>
           </div>
           <div className="my-1 border-t border-line" />
-          <Link href={profileHref({ xHandle: x?.handle, address: w.address })} onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
+          <Link href="/profile" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Your profile
           </Link>
           <Link href="/flex" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Flex card
           </Link>
           {w.me?.rlo.balanceAtto != null && (
-            <Link href="/passport#rlo" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
+            <Link href="/rewards#rlo" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
               <span>$RLO balance</span>
               <span className="num text-[13px]">{rlo(w.me.rlo.balanceAtto)}</span>
             </Link>
           )}
           <div className="my-1 border-t border-line" />
           {x ? (
-            <Link href="/passport#accounts" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm hover:bg-sunken">
+            <Link href="/profile#accounts" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm hover:bg-sunken">
               <span className="flex min-w-0 items-center gap-2">
                 <XMark className="size-3.5 shrink-0" />
                 <b className="truncate">@{x.handle}</b>
@@ -325,8 +325,8 @@ function Mark() {
 }
 
 const FOOT = [
-  { title: "Create", links: [["Campaigns", "/campaigns"], ["Submit a post", "/submit"]] },
-  { title: "Standing", links: [["Leaderboard", "/leaderboard"], ["Your Passport", "/passport"]] },
+  { title: "Create", links: [["Campaigns", "/campaigns"], ["Leaderboard", "/leaderboard"]] },
+  { title: "You", links: [["Your profile", "/profile"], ["Rewards", "/rewards"]] },
 ] as const;
 
 export function Shell({ children }: { children: ReactNode }) {

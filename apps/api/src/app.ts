@@ -142,7 +142,7 @@ export function createApp(ctx: Ctx) {
     const to = await finishXSignIn(ctx, { state: c.req.query("state"), code: c.req.query("code"), error: c.req.query("error"), cookie }).catch((e) => {
       // A used or unknown link (a refresh, a second tab): back to the Passport rather than a JSON error.
       if (!(e instanceof ApiError)) throw e;
-      return `${appBase(ctx, requestOrigin(c.req.url, { get: (n) => c.req.header(n) }))}/passport?x=expired`;
+      return `${appBase(ctx, requestOrigin(c.req.url, { get: (n) => c.req.header(n) }))}/profile?x=expired`;
     });
     c.header("set-cookie", `${STATE_COOKIE}=; Path=${cookiePath(ctx)}; Max-Age=0; HttpOnly; SameSite=Lax`);
     c.header("cache-control", "no-store");

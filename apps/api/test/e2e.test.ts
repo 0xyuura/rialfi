@@ -97,7 +97,7 @@ describe("AC-01 identity binding: Sign in with X", () => {
     expect(r.authorize!.searchParams.get("code_challenge_method")).toBe("S256");
     expect(r.authorize!.searchParams.get("scope")).toBe("users.read tweet.read");
     expect(r.authorize!.searchParams.get("redirect_uri")).toBe("http://localhost/v1/identities/x/callback");
-    expect(r.location).toBe("http://localhost:3000/passport?x=connected&welcome=500");
+    expect(r.location).toBe("http://localhost:3000/profile?x=connected&welcome=500");
     const calls = h.x.calls.slice(before).map((c) => new URL(c.url).pathname);
     expect(calls).toEqual(["/2/oauth2/token", "/2/users/me", "/2/oauth2/revoke"]);
     const token = new URLSearchParams(h.x.calls[before]!.body);
@@ -107,6 +107,10 @@ describe("AC-01 identity binding: Sign in with X", () => {
     expect(me.json.xAuthorized).toBe(true);
     expect(me.json.xName).toBe("Dana");
     expect(me.json.avatarUrl).toBe("https://pbs.twimg.com/profile_images/1/dana_400x400.jpg");
+    // The profile follows X: its name, banner and bio.
+    expect(me.json.displayName).toBe("Dana");
+    expect(me.json.bio).toBe("Writing about Rialo as dana.");
+    expect(me.json.coverUrl).toMatch(/^https:\/\/pbs\.twimg\.com\/profile_banners\/\d+\/1700000000\/1500x500$/);
   });
 
   it("links nothing without the browser's state cookie, on a used link, on cancel or a refused code", async () => {
@@ -116,7 +120,7 @@ describe("AC-01 identity binding: Sign in with X", () => {
     expect((await signInWithX(h.app, erin, { code: "deny-me" })).location).toContain("x=failed");
     const ok = await signInWithX(h.app, erin);
     const replay = await h.app.request(`/v1/identities/x/callback?state=${ok.authorize!.searchParams.get("state")}&code=erin`);
-    expect(replay.headers.get("location")).toBe("http://localhost:3000/passport?x=expired");
+    expect(replay.headers.get("location")).toBe("http://localhost:3000/profile?x=expired");
     const ids = await call(h.app, "GET", "/v1/identities", { token: erin.token });
     expect(ids.json.map((i: { handle: string; via_x: boolean }) => [i.handle, i.via_x])).toEqual([["erin", true]]);
   });
@@ -648,6 +652,15 @@ describe("profiles", () => {
     const byHandle = await call(h.app, "GET", `/v1/profiles/@${alice.handle}`);
     expect(byHandle.json.address).toBe(byAddr.json.address);
     expect((await call(h.app, "GET", "/v1/profiles/nobody_here")).status).toBe(404);
+  });
+
+  it("signing in with X again puts X's name, picture, banner and bio back on the profile", async () => {
+    await signInWithX(h.app, alice);
+    const p = await call(h.app, "GET", `/v1/profiles/@${alice.handle}`);
+    expect(p.json.displayName).not.toBe("Alice Builds");
+    expect(p.json.avatarUrl).toMatch(/^https:\/\/pbs\.twimg\.com\/profile_images\//);
+    expect(p.json.coverUrl).toMatch(/\/1500x500$/);
+    expect(p.json.bio).toBe(`Writing about Rialo as ${alice.handle}.`);
   });
 });
 

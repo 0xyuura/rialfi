@@ -49,7 +49,7 @@ export function xStub() {
     }
     if (url.includes("/2/users/me")) {
       const handle = (headers.get("authorization") ?? "").replace("Bearer tok:", "");
-      return json(200, { data: { id: xIdFor(handle), username: handle, name: `${handle[0]!.toUpperCase()}${handle.slice(1)}`, profile_image_url: `https://pbs.twimg.com/profile_images/1/${handle}_normal.jpg` } });
+      return json(200, { data: { id: xIdFor(handle), username: handle, name: `${handle[0]!.toUpperCase()}${handle.slice(1)}`, profile_image_url: `https://pbs.twimg.com/profile_images/1/${handle}_normal.jpg`, description: `Writing about Rialo as ${handle}.`, profile_banner_url: `https://pbs.twimg.com/profile_banners/${xIdFor(handle)}/1700000000` } });
     }
     if (url.endsWith("/2/oauth2/revoke")) return json(200, { revoked: true });
     return json(404, {});
@@ -110,7 +110,7 @@ export async function login(app: App, handle: string): Promise<User> {
 
 /** Runs Sign in with X end to end against the stub: start → /go (cookie) → callback. Returns where X sent the browser back. */
 export async function signInWithX(app: App, u: User, opts: { as?: string; code?: string; error?: string; cookie?: string | null } = {}) {
-  const start = await call(app, "POST", "/v1/identities/x/start", { token: u.token, body: { returnTo: "/passport" } });
+  const start = await call(app, "POST", "/v1/identities/x/start", { token: u.token, body: { returnTo: "/profile" } });
   if (start.status !== 200) return { start, location: null as string | null, authorize: null as URL | null };
   const go = await app.request(new URL(start.json.authorizeUrl).pathname + new URL(start.json.authorizeUrl).search);
   const authorize = new URL(go.headers.get("location")!);

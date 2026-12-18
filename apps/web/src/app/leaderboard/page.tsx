@@ -504,7 +504,7 @@ function Standing({ data }: { data: R | null }) {
   const next = data ? utcTime(data.sync.nextSyncAt) : r.sync ? utcTime(r.sync.nextSyncAt) : "the next sync";
   return (
     <Card>
-      <PanelHead title="Your standing" action={<TextLink href="/submit">Submit a post</TextLink>} />
+      <PanelHead title="Your standing" action={<TextLink href="/campaigns">Pick a campaign</TextLink>} />
       {r.rank > 0 ? (
         <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-8 gap-y-5">
           <div>
@@ -631,7 +631,7 @@ function CircleBoard({ version }: { version: number }) {
       {list.length === 0 ? (
         <Card>
           <Empty title="No circles yet">
-            The first one forms when a ranked creator replies to or quotes another creator&apos;s scored post, and logs it under Smart engagement in their Passport.
+            The first one forms when a ranked creator replies to or quotes another creator&apos;s scored post, and logs it under Smart engagement on their profile.
           </Empty>
         </Card>
       ) : (

@@ -1,7 +1,7 @@
 /**
  * Sign in with X: OAuth 2.0 authorization code flow with PKCE (S256).
  * The wallet starts it, X sends the browser back to /v1/identities/x/callback with a code and the state,
- * the server swaps the code for a token, reads GET /2/users/me once, links that account and forgets the token.
+ * the server swaps the code for a token, reads GET /2/users/me once (name, picture, banner and bio), links that account and forgets the token.
  * Scopes are the two users/me needs: users.read and tweet.read. RialFi never posts or reads a timeline.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -39,7 +39,7 @@ export function xRedirectUri(ctx: Ctx, origin: string) {
 
 /** Only a path on our own web app may be the page to come back to. */
 function safeReturn(path: unknown) {
-  return typeof path === "string" && /^\/(?!\/)[\w\-/?=&.%]*$/.test(path) && !/(^|\/)\.\.(\/|$)|\/\//.test(path) ? path : "/passport";
+  return typeof path === "string" && /^\/(?!\/)[\w\-/?=&.%]*$/.test(path) && !/(^|\/)\.\.(\/|$)|\/\//.test(path) ? path : "/profile";
 }
 
 export async function startXSignIn(ctx: Ctx, s: Session, req: { url: string; headers: { get(name: string): string | null | undefined } }, body: { returnTo?: unknown }) {
@@ -91,6 +91,8 @@ interface XUser {
   username: string;
   name?: string;
   profile_image_url?: string;
+  description?: string;
+  profile_banner_url?: string;
 }
 
 async function exchange(ctx: Ctx, code: string, verifier: string, redirectUri: string): Promise<string> {
@@ -104,7 +106,7 @@ async function exchange(ctx: Ctx, code: string, verifier: string, redirectUri: s
 }
 
 async function whoAmI(ctx: Ctx, token: string): Promise<XUser> {
-  const res = await ctx.http(`${ctx.cfg.x.apiBase}/2/users/me?user.fields=profile_image_url,name`, { headers: { authorization: `Bearer ${token}` } });
+  const res = await ctx.http(`${ctx.cfg.x.apiBase}/2/users/me?user.fields=profile_image_url,name,description,profile_banner_url`, { headers: { authorization: `Bearer ${token}` } });
   const json = (await res.json().catch(() => ({}))) as { data?: XUser; detail?: string; title?: string };
   if (!res.ok || !json.data?.id || !json.data.username) throw new ApiError(502, "X_PROFILE_FAILED", json.detail ?? json.title ?? `X did not return the account (${res.status})`);
   return json.data;
@@ -119,6 +121,10 @@ async function revoke(ctx: Ctx, token: string) {
 
 /** X's default avatar URL is 48px ("_normal"); the 400px one fits the board and the flex card. */
 const largeAvatar = (url?: string) => (url && /^https:\/\/pbs\.twimg\.com\//.test(url) ? url.replace(/_normal(\.\w+)$/, "_400x400$1") : null);
+/** X serves the banner at several sizes under its base URL; 1500x500 is the full one. */
+const bannerOf = (url?: string) => (url && /^https:\/\/pbs\.twimg\.com\/profile_banners\/\d+\/\d+$/.test(url) ? `${url}/1500x500` : null);
+/** The bio as X shows it, without stray blank lines. X caps it at 160 characters. */
+const bioOf = (text?: string) => (text ? text.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 320) || null : null);
 
 /**
  * Finishes the sign-in and returns where to send the browser: the page it came from, with ?x=connected,
@@ -160,6 +166,8 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
       evidenceHash: keccak256(toHex(`x_oauth2:${user.id}:${q.state}`)),
       displayName: user.name?.slice(0, 64) ?? null,
       avatarUrl: largeAvatar(user.profile_image_url),
+      bio: bioOf(user.description),
+      bannerUrl: bannerOf(user.profile_banner_url),
     });
     const welcome = BigInt(linked.welcomeAtto) > 0n ? formatRlo(BigInt(linked.welcomeAtto)) : undefined;
     return back(same ? "same" : "connected", undefined, welcome);

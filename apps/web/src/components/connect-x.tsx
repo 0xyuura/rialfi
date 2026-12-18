@@ -15,9 +15,13 @@ export function XMark({ className = "size-3.5" }: { className?: string }) {
   );
 }
 
-/** Starts Sign in with X: the browser leaves for X and comes back to this page with ?x=<outcome>. */
-async function startXSignIn() {
-  const r = await api<{ authorizeUrl: string }>("/v1/identities/x/start", { body: { returnTo: window.location.pathname } });
+/**
+ * Starts Sign in with X: the browser leaves for X and comes back to this page with ?x=<outcome>.
+ * From a /u/<handle> page it comes back to /profile, as the handle may change with the account.
+ */
+export async function startXSignIn() {
+  const here = window.location.pathname;
+  const r = await api<{ authorizeUrl: string }>("/v1/identities/x/start", { body: { returnTo: here.startsWith("/u/") ? "/profile" : here } });
   window.location.assign(r.authorizeUrl);
 }
 
@@ -51,7 +55,7 @@ export function ConnectX({ label = "Sign in with X", hint = true }: { label?: st
       {!on ? (
         <Notice tone="amber">Sign in with X is not set up on this server yet.</Notice>
       ) : (
-        hint && <p className="text-xs text-muted">X asks you to authorize RialFi. RialFi reads your username and picture once, then hands the access back: it cannot post for you or read your messages.</p>
+        hint && <p className="text-xs text-muted">X asks you to authorize RialFi. RialFi reads your name, username, picture, banner and bio once for your profile, then hands the access back: it cannot post for you or read your messages.</p>
       )}
       {err && <Notice tone="red">{err}</Notice>}
     </div>

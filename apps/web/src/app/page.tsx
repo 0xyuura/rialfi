@@ -281,7 +281,7 @@ function GettingStarted({ me }: { me: Me }) {
   const steps = [
     { t: "Connect an EVM wallet", done: true, href: null, cta: null },
     { t: "Sign in with X", done: me.xAuthorized, href: null, cta: "Connect X" },
-    { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/submit", cta: "Submit a post" },
+    { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/campaigns", cta: "Pick a campaign" },
   ];
   const next = steps.find((s) => !s.done);
   return (
@@ -334,8 +334,8 @@ export default function Home() {
             <h1 data-fx="title" className="mt-0.5 text-3xl sm:text-[44px]">{me.displayName ? `Today, ${me.displayName}` : "Today"}</h1>
           </div>
         </div>
-        <ButtonLink href="/submit" size="lg" arrow>
-          Submit a post
+        <ButtonLink href="/campaigns" size="lg" arrow>
+          Pick a campaign
         </ButtonLink>
       </div>
 
@@ -379,7 +379,7 @@ export default function Home() {
                 <h3 className="mt-4 text-lg leading-snug">{mission.title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">{mission.teaser}</p>
                 <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
-                  <ButtonLink href={`/submit?campaign=${mission.slug}`} arrow>
+                  <ButtonLink href={`/campaigns/${mission.slug}#submit`} arrow>
                     Submit for this
                   </ButtonLink>
                   <TextLink href={`/campaigns/${mission.slug}`}>How it is scored</TextLink>
@@ -393,7 +393,7 @@ export default function Home() {
             <Card>
               <PanelHead title={`What ${me.tierName} gives you`} />
               <p className="mt-2 text-sm text-muted">{me.perks}.</p>
-              <TextLink href="/passport" className="mt-3 inline-block">
+              <TextLink href="/rewards#access" className="mt-3 inline-block">
                 Partner access
               </TextLink>
             </Card>

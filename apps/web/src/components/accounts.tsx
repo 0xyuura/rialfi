@@ -28,7 +28,7 @@ function Row({ icon, title, sub, status, children }: { icon: ReactNode; title: R
 const tile = "grid size-9 place-items-center rounded-[var(--radius-control)] bg-sunken text-ink";
 
 /**
- * Connected accounts: the X account and the wallet behind this Passport, each with its own switch and
+ * Connected accounts: the X account and the wallet behind this profile, each with its own switch and
  * disconnect. The X account belongs to the wallet, so switching wallets opens another RialFi account.
  */
 export function ConnectedAccounts() {

@@ -187,6 +187,8 @@ export interface Me {
   displayName: string | null;
   avatarUrl?: string | null;
   coverUrl?: string | null;
+  /** From X, refreshed at each Sign in with X. */
+  bio?: string | null;
   repScore: number;
   tier: number;
   tierName: string;
@@ -291,6 +293,8 @@ export interface Profile {
   xHandle: string | null;
   avatarUrl: string | null;
   coverUrl: string | null;
+  /** From X, refreshed at each Sign in with X. */
+  bio?: string | null;
   tier: number;
   tierName: string;
   perks: string | null;
