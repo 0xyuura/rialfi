@@ -48,12 +48,21 @@ export function CreatorSearch() {
     setHits(null);
   };
 
-  // Shortcuts open it from anywhere that is not a text field.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+
+  // Shortcuts open it from anywhere that is not a text field, and never over an open dialog.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (e.key === "Escape" && openRef.current) {
+        close();
+      } else if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        setOpen((o) => !o);
+        if (openRef.current) close();
+        else setOpen(true);
       } else if (e.key === "/" && !typing(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         setOpen(true);

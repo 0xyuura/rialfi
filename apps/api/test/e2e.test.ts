@@ -1,7 +1,7 @@
 /**
  * End-to-end API flow over one simulated epoch (demo snapshots, heuristic panel, simulated $RLO):
- * check-in → pre-flight → free voucher → deposit → AC-02 quota → AC-03 duplicate → scoring →
- * 80% refund / slash → AC-04 escalation → refresh → AC-05 epoch close + proofs → AC-08 dispute → finalize → gates.
+ * welcome $RLO → check-in reward → pre-flight → 120 $RLO fee → AC-02 quota → AC-03 duplicate → scoring →
+ * AC-04 escalation → refresh → AC-05 epoch close + proofs → AC-08 dispute → finalize → gates.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "@rialfi/core";
@@ -43,7 +43,8 @@ afterAll(async () => {
 describe("config & campaigns", () => {
   it("exposes runtime modes for the UI", async () => {
     const r = await call(h.app, "GET", "/v1/config");
-    expect(r.json.rloMode).toBe("simulated");
+    expect(r.json.rloMode).toBe("balance");
+    expect(r.json.rloBalance).toMatchObject({ welcomeGrant: (500n * ONE_RLO).toString(), submitFee: (120n * ONE_RLO).toString(), checkinRewardMin: 1, checkinRewardMax: 10 });
     expect(r.json.panelMode).toBe("heuristic");
     expect(r.json.rlo.passRefundBps).toBe("8000");
   });
@@ -94,7 +95,7 @@ describe("AC-01 identity binding: Sign in with X", () => {
     expect(r.authorize!.searchParams.get("code_challenge_method")).toBe("S256");
     expect(r.authorize!.searchParams.get("scope")).toBe("users.read tweet.read");
     expect(r.authorize!.searchParams.get("redirect_uri")).toBe("http://localhost/v1/identities/x/callback");
-    expect(r.location).toBe("http://localhost:3000/passport?x=connected");
+    expect(r.location).toBe("http://localhost:3000/passport?x=connected&welcome=500");
     const calls = h.x.calls.slice(before).map((c) => new URL(c.url).pathname);
     expect(calls).toEqual(["/2/oauth2/token", "/2/users/me", "/2/oauth2/revoke"]);
     const token = new URLSearchParams(h.x.calls[before]!.body);
@@ -199,29 +200,56 @@ describe("AC-01 identity binding: Sign in with X", () => {
   });
 });
 
-describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", () => {
-  it("free signature check-in starts a streak and is once per day", async () => {
+const ledgerOf = async (u: User) => (await call(h.app, "GET", "/v1/rlo/ledger", { token: u.token })).json as { summary: Record<string, string>; entries: Array<{ tx_type: string; amount_atto: string }> };
+const balanceOf = async (u: User) => BigInt((await ledgerOf(u)).summary.balanceAtto!);
+const rewards: Record<string, bigint> = {};
+
+describe("day 1 — welcome $RLO, check-in reward, pre-flight, 120 $RLO fee, quota, duplicate", () => {
+  it("wallet + X gets the 500 $RLO welcome grant once", async () => {
+    for (const u of [alice, bob, carol]) {
+      const led = await ledgerOf(u);
+      expect(led.entries.map((e) => [e.tx_type, e.amount_atto])).toEqual([["welcome_grant", (500n * ONE_RLO).toString()]]);
+      expect(led.summary.balanceAtto).toBe((500n * ONE_RLO).toString());
+    }
+    // Loading the profile again does not grant it again.
+    await call(h.app, "GET", "/v1/me", { token: alice.token });
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO);
+  });
+
+  it("free signature check-in starts a streak, pays 1 to 10 $RLO, and is once per day", async () => {
     const st = await call(h.app, "GET", "/v1/checkin/status", { token: alice.token });
     expect(st.json.checkedInToday).toBe(false);
-    expect(st.json.freeSubmitVouchers).toBe(1);
+    expect(st.json.freeSubmitVouchers).toBe(0);
+    expect(st.json.reward).toMatchObject({ enabled: true, eligible: true, minRlo: 1, maxRlo: 10, todayAtto: "0" });
     const signature = await alice.account.signMessage({ message: st.json.signMessage });
     const r = await call(h.app, "POST", "/v1/checkin", { token: alice.token, body: { mode: "free_sig", signature } });
     expect(r.status).toBe(200);
     expect(r.json.streakDayCount).toBe(1);
+    const reward = BigInt(r.json.rewardAtto);
+    expect(reward % ONE_RLO).toBe(0n);
+    expect(reward / ONE_RLO >= 1n && reward / ONE_RLO <= 10n).toBe(true);
+    rewards.alice1 = reward;
+    expect((await call(h.app, "GET", "/v1/checkin/status", { token: alice.token })).json.reward.todayAtto).toBe(reward.toString());
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + reward);
     const again = await call(h.app, "POST", "/v1/checkin", { token: alice.token, body: { mode: "free_sig", signature } });
     expect(again.status).toBe(409);
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + reward);
   });
 
-  it("pre-flight runs every check before any $RLO is spent (free first-submission voucher)", async () => {
+  it("pre-flight runs every check, including the 120 $RLO fee against the balance, before any $RLO is spent", async () => {
     const r = await call(h.app, "POST", "/v1/submissions/preflight", {
       token: alice.token,
       body: { url: "https://x.com/alice/status/190000000001001", campaignSlug: "meet-rex", demoContent: demo(REX_POST, { mediaDescriptions: ["diagram arsitektur alur compile RISC-V ke REX"] }) },
     });
     expect(r.status).toBe(200);
     expect(r.json.eligible).toBe(true);
-    expect(r.json.usesFreeVoucher).toBe(true);
+    expect(r.json.usesFreeVoucher).toBe(false);
     expect(r.json.requiresRloDepositAtto).toBe("0");
+    expect(r.json.feeAtto).toBe((120n * ONE_RLO).toString());
+    expect(r.json.balanceAtto).toBe((500n * ONE_RLO + rewards.alice1!).toString());
+    expect(r.json.checks.find((c: { key: string }) => c.key === "balance")).toMatchObject({ ok: true });
     expect(r.json.checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + rewards.alice1!);
   });
 
   it("pre-flight blocks posts by someone else and posts without @RialoHQ", async () => {
@@ -232,7 +260,7 @@ describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", (
     expect(noMention.json.blockReason).toBe("mention");
   });
 
-  it("first submission uses the voucher; the second requires a 5 $RLO deposit", async () => {
+  it("every submission pays a flat 120 $RLO fee from the balance", async () => {
     const s1 = await call(h.app, "POST", "/v1/submissions", {
       token: alice.token,
       body: { url: "https://x.com/alice/status/190000000001001", campaignSlug: "meet-rex", demoContent: demo(REX_POST, { mediaDescriptions: ["diagram arsitektur alur compile RISC-V ke REX"] }) },
@@ -240,6 +268,7 @@ describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", (
     expect(s1.status).toBe(202);
     expect(s1.json.status).toBe("evaluating");
     expect(s1.json.depositAtto).toBe("0");
+    expect(s1.json.feeAtto).toBe((120n * ONE_RLO).toString());
     ids.s1 = s1.json.submissionId;
 
     const s2 = await call(h.app, "POST", "/v1/submissions", {
@@ -247,14 +276,18 @@ describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", (
       body: { url: "https://x.com/alice/status/190000000001002", campaignSlug: "web-calls-without-oracles", demoContent: demo(WEBCALL_POST, { mediaDescriptions: ["screenshot alur request HTTPS di TEE"] }) },
     });
     expect(s2.status).toBe(202);
-    expect(s2.json.depositAtto).toBe((5n * ONE_RLO).toString());
+    expect(s2.json.feeAtto).toBe((120n * ONE_RLO).toString());
     ids.s2 = s2.json.submissionId;
+    const led = await ledgerOf(alice);
+    expect(led.entries.filter((e) => e.tx_type === "submission_fee").map((e) => e.amount_atto)).toEqual([(-120n * ONE_RLO).toString(), (-120n * ONE_RLO).toString()]);
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + rewards.alice1! - 240n * ONE_RLO);
   });
 
   it("AC-02: the 3rd submission in a UTC day is recorded as rate_limited", async () => {
     const s3 = await call(h.app, "POST", "/v1/submissions", { token: alice.token, body: { url: "https://x.com/alice/status/190000000001003", demoContent: demo(CAROL_POST) } });
     expect(s3.json.status).toBe("rate_limited");
-    expect(s3.json.depositAtto).toBe("0");
+    expect(s3.json.feeAtto).toBe("0");
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + rewards.alice1! - 240n * ONE_RLO);
   });
 
   it("AC-03: a ≥0.88 duplicate is rejected before any LLM call and before any $RLO spend", async () => {
@@ -263,13 +296,12 @@ describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", (
     expect(d.json.duplicateSimilarity).toBeGreaterThanOrEqual(0.88);
     const evals = await h.db.query("SELECT COUNT(*)::int AS n FROM ai_evaluations WHERE submission_id=$1", [d.json.submissionId]);
     expect(evals.rows[0].n).toBe(0);
-    const st = await call(h.app, "GET", "/v1/checkin/status", { token: bob.token });
-    expect(st.json.freeSubmitVouchers).toBe(1); // voucher untouched
-    const led = await call(h.app, "GET", "/v1/rlo/ledger", { token: bob.token });
-    expect(led.json.entries).toHaveLength(0);
+    const led = await ledgerOf(bob);
+    expect(led.entries.map((e) => e.tx_type)).toEqual(["welcome_grant"]); // no fee, no check-in reward
+    expect(await balanceOf(bob)).toBe(500n * ONE_RLO);
   });
 
-  it("the 3-model panel scores both posts; the passing deposit gets an 80% refund", async () => {
+  it("the 3-model panel scores both posts; the fee is not refunded", async () => {
     const out = await runWorkerOnce(h.ctx);
     expect(out.filter(Boolean)).toHaveLength(2);
     const s1 = await call(h.app, "GET", `/v1/submissions/${ids.s1}`);
@@ -281,28 +313,27 @@ describe("day 1 — check-in, pre-flight, voucher, deposit, quota, duplicate", (
 
     const s2 = await call(h.app, "GET", `/v1/submissions/${ids.s2}`);
     expect(s2.json.status).toBe("scored");
-    expect(s2.json.deposit.status).toBe("refunded");
-    const led = await call(h.app, "GET", "/v1/rlo/ledger", { token: alice.token });
-    const types = led.json.entries.map((e: { tx_type: string; amount_atto: string }) => [e.tx_type, e.amount_atto]);
-    expect(types).toContainEqual(["submission_deposit", (-5n * ONE_RLO).toString()]);
-    expect(types).toContainEqual(["submission_pass_refund", (4n * ONE_RLO).toString()]);
+    expect(s2.json.deposit.status).toBe("none");
+    const led = await ledgerOf(alice);
+    expect(led.entries.map((e) => e.tx_type)).not.toContain("submission_pass_refund");
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + rewards.alice1! - 240n * ONE_RLO);
   });
 
 });
 
-describe("day 2 — boosted check-in discount, slop slash, AC-04 escalation", () => {
-  it("boosted $RLO check-in halves the submission deposit", async () => {
+describe("day 2 — check-in through a submission, slop keeps the fee, AC-04 escalation", () => {
+  it("boosted check-in is off with the in-app balance; the fee has no discount", async () => {
     h.clock.set("2026-12-03T09:00:00Z");
     const r = await call(h.app, "POST", "/v1/checkin", { token: alice.token, body: { mode: "rlo_boosted" } });
-    expect(r.status).toBe(200);
-    expect(r.json.streakDayCount).toBe(2);
+    expect(r.status).toBe(400);
+    expect(r.json.error.code).toBe("BOOSTED_OFF");
     const pf = await call(h.app, "POST", "/v1/submissions/preflight", { token: alice.token, body: { url: "https://x.com/alice/status/190000000001004", demoContent: demo(INJECTION_POST) } });
-    expect(pf.json.discountAppliedPct).toBe(50);
-    expect(pf.json.requiresRloDepositAtto).toBe(((5n * ONE_RLO) / 2n).toString());
+    expect(pf.json.discountAppliedPct).toBe(0);
+    expect(pf.json.feeAtto).toBe((120n * ONE_RLO).toString());
     expect(pf.json.warnings.some((w: string) => /instruction to an AI/.test(w))).toBe(true);
   });
 
-  it("a prompt-injection post fails the gates and its deposit is slashed (50% burn / 50% pool)", async () => {
+  it("a prompt-injection post fails the gates and keeps its fee; the submission is the day's check-in and pays its reward", async () => {
     const s = await call(h.app, "POST", "/v1/submissions", { token: alice.token, body: { url: "https://x.com/alice/status/190000000001004", demoContent: demo(INJECTION_POST) } });
     ids.slop = s.json.submissionId;
     await runWorkerOnce(h.ctx);
@@ -310,10 +341,14 @@ describe("day 2 — boosted check-in discount, slop slash, AC-04 escalation", ()
     expect(r.json.status).toBe("gate_failed");
     expect(r.json.finalPoints).toBe(0);
     expect(r.json.slopFlags).toContain("PROMPT_INJECTION");
-    expect(r.json.deposit.status).toBe("slashed");
-    const led = await call(h.app, "GET", "/v1/rlo/ledger", { token: alice.token });
-    expect(led.json.summary.slashedCount).toBe(1);
-    expect(led.json.summary.slashedAtto).toBe(((5n * ONE_RLO) / 2n).toString());
+    expect(r.json.deposit.status).toBe("none");
+    const led = await ledgerOf(alice);
+    const day2 = led.entries.filter((e) => e.tx_type === "checkin_reward");
+    expect(day2).toHaveLength(2);
+    const reward2 = BigInt(day2[0]!.amount_atto);
+    expect(reward2 >= ONE_RLO && reward2 <= 10n * ONE_RLO).toBe(true);
+    expect(await balanceOf(alice)).toBe(500n * ONE_RLO + rewards.alice1! + reward2 - 360n * ONE_RLO);
+    expect(led.summary.spentAtto).toBe((360n * ONE_RLO).toString());
   });
 
   it("AC-04: quality spread > 1.5 escalates to a 5-model median", async () => {
@@ -611,5 +646,111 @@ describe("profiles", () => {
     const byHandle = await call(h.app, "GET", `/v1/profiles/@${alice.handle}`);
     expect(byHandle.json.address).toBe(byAddr.json.address);
     expect((await call(h.app, "GET", "/v1/profiles/nobody_here")).status).toBe(404);
+  });
+});
+
+describe("$RLO balance rules", () => {
+  it("the welcome grant is once per wallet and once per X account; no X, no check-in reward", async () => {
+    const kim = await login(h.app, "kim");
+    // A wallet without X: the check-in counts for the streak but pays nothing.
+    const st = await call(h.app, "GET", "/v1/checkin/status", { token: kim.token });
+    expect(st.json.reward.eligible).toBe(false);
+    const signature = await kim.account.signMessage({ message: st.json.signMessage });
+    const c = await call(h.app, "POST", "/v1/checkin", { token: kim.token, body: { mode: "free_sig", signature } });
+    expect(c.json.rewardAtto).toBe("0");
+    expect(await balanceOf(kim)).toBe(0n);
+
+    const first = await signInWithX(h.app, kim);
+    expect(first.location).toContain("x=connected");
+    expect(first.location).toContain("welcome=500");
+    expect(await balanceOf(kim)).toBe(500n * ONE_RLO);
+    // Disconnect and sign in again, or switch to another X account: the same wallet gets nothing more.
+    await call(h.app, "DELETE", "/v1/identities/x", { token: kim.token });
+    expect((await signInWithX(h.app, kim)).location).not.toContain("welcome=");
+    expect((await signInWithX(h.app, kim, { as: "kim2" })).location).not.toContain("welcome=");
+    expect(await balanceOf(kim)).toBe(500n * ONE_RLO);
+
+    // The kim X account (granted) moving to a new wallet brings no second grant either.
+    const lea = await login(h.app, "lea");
+    const moved = await signInWithX(h.app, lea, { as: "kim" });
+    expect(moved.location).toContain("x=connected");
+    expect(moved.location).not.toContain("welcome=");
+    expect(await balanceOf(lea)).toBe(0n);
+  });
+
+  it("a short balance blocks the submission with 402 and charges nothing", async () => {
+    const max = await login(h.app, "max");
+    await linkX(h.app, max);
+    const me = await h.db.query("SELECT creator_id FROM rlo_welcome_grants WHERE platform_user_id=$1", [xIdFor("max")]);
+    await h.db.query("INSERT INTO rlo_ledger(creator_id, tx_type, amount_atto) VALUES ($1,'submission_fee',$2)", [me.rows[0].creator_id, (-450n * ONE_RLO).toString()]);
+    const body = { url: "https://x.com/max/status/190000000009001", demoContent: demo(CAROL_POST.replace("Reactive", "Scheduled reactive"), { mediaDescriptions: ["diagram"] }) };
+    const pf = await call(h.app, "POST", "/v1/submissions/preflight", { token: max.token, body });
+    expect(pf.json.blockReason).toBe("balance");
+    expect(pf.json.balanceAtto).toBe((50n * ONE_RLO).toString());
+    const s = await call(h.app, "POST", "/v1/submissions", { token: max.token, body });
+    expect(s.status).toBe(402);
+    expect(s.json.error.code).toBe("INSUFFICIENT_RLO");
+    const rows = await h.db.query("SELECT COUNT(*)::int AS n FROM submissions WHERE creator_id=$1", [me.rows[0].creator_id]);
+    expect(rows.rows[0].n).toBe(0);
+    expect(await balanceOf(max)).toBe(50n * ONE_RLO);
+  });
+});
+
+describe("hardening from the QA audit", () => {
+  const topics = [
+    "REX runs programs compiled to RISC-V, so existing Rust crates work without a new VM language",
+    "Web Calls let a contract fetch an HTTPS API inside a TEE and keep the attested response",
+    "Stake for service pays validators to run off-chain jobs that contracts schedule themselves",
+    "Native timers remove keeper bots because the chain wakes a contract at the block it asked for",
+  ];
+  const post = (u: string, i: number) => ({
+    url: `https://x.com/${u}/status/19000000007${String(i).padStart(4, "0")}`,
+    demoContent: demo(`@RialoHQ ${topics[i % topics.length]}. Notes ${i} ${u}.`, { mediaDescriptions: ["diagram"] }),
+  });
+
+  it("parallel submissions cannot pass the daily limit, and the same post twice at once is a 409", async () => {
+    const nia = await login(h.app, "nia");
+    await linkX(h.app, nia);
+    const rs = await Promise.all([0, 1, 2, 3].map((i) => call(h.app, "POST", "/v1/submissions", { token: nia.token, body: post("nia", i) })));
+    const accepted = rs.filter((r) => r.status === 202 && r.json.status === "evaluating");
+    expect(accepted).toHaveLength(2);
+    expect(rs.every((r) => r.status !== 500)).toBe(true);
+    expect(await balanceOf(nia)).toBe(500n * ONE_RLO - 240n * ONE_RLO + BigInt((await call(h.app, "GET", "/v1/checkin/status", { token: nia.token })).json.reward.todayAtto));
+
+    const oli = await login(h.app, "oli");
+    await linkX(h.app, oli);
+    // Its own text, so the near-duplicate check against nia's posts never decides the result.
+    const own = {
+      url: "https://x.com/oli/status/1900000009990001",
+      demoContent: demo("@RialoHQ Oracle-free price reads: a contract asks an exchange API itself and stores the signed answer, no relayer in between.", { mediaDescriptions: ["chart"] }),
+    };
+    const twice = await Promise.all([0, 1].map(() => call(h.app, "POST", "/v1/submissions", { token: oli.token, body: own })));
+    expect(twice.map((r) => r.status).sort()).toEqual([202, 409]);
+    expect(await balanceOf(oli)).toBeLessThan(500n * ONE_RLO); // one fee, not two
+    expect(await balanceOf(oli)).toBeGreaterThan(500n * ONE_RLO - 240n * ONE_RLO);
+  });
+
+  it("rejects bad input with 4xx, not 500", async () => {
+    const r1 = await h.app.request("/v1/checkin", { method: "POST", headers: { authorization: `Bearer ${alice.token}`, "content-type": "application/json" }, body: "null" });
+    expect(r1.status).toBe(400);
+    expect((await call(h.app, "GET", "/v1/disputes/abc")).status).toBe(404);
+    expect((await call(h.app, "POST", "/v1/disputes", { token: carol.token, body: { submissionId: ids.s1, reasonCode: "constructor", evidence: "a reason long enough" } })).status).toBe(400);
+    expect((await call(h.app, "POST", "/v1/disputes", { token: carol.token, body: { submissionId: "abc", reasonCode: "MISSCORED_AI", evidence: "a reason long enough" } })).status).toBe(404);
+    expect((await call(h.app, "GET", "/v1/gates/abc/check?address=0x0000000000000000000000000000000000000001")).status).toBe(404);
+    expect((await call(h.app, "GET", "/v1/creators/search?q=%00abc")).status).toBe(400);
+    expect((await call(h.app, "GET", "/v1/campaigns?status=bogus")).status).toBe(400);
+    expect((await call(h.app, "GET", "/v1/epochs/99999999999/leaderboard")).status).toBe(400);
+    expect((await call(h.app, "GET", "/v1/profiles/%25")).status).toBe(404);
+  });
+
+  it("a suspended creator cannot write and leaves public boards", async () => {
+    const pia = await login(h.app, "pia");
+    await linkX(h.app, pia);
+    await h.db.query("UPDATE creators SET is_suspended=TRUE WHERE rialo_address=$1", [pia.account.address]);
+    const st = await call(h.app, "GET", "/v1/checkin/status", { token: pia.token });
+    expect(st.status).toBe(200);
+    const signature = await pia.account.signMessage({ message: st.json.signMessage });
+    expect((await call(h.app, "POST", "/v1/checkin", { token: pia.token, body: { mode: "free_sig", signature } })).status).toBe(403);
+    expect((await call(h.app, "GET", `/v1/creators/${pia.account.address}`)).status).toBe(404);
   });
 });

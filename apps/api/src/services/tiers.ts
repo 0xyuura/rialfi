@@ -215,7 +215,7 @@ async function readSync(q: Queryable, slot: Date) {
      LEFT JOIN LATERAL (SELECT si.handle, si.avatar_url FROM social_identities si
        WHERE si.creator_id=c.id AND si.platform='x_manual' AND si.is_active AND si.proof_method='${X_OAUTH}' ORDER BY si.verified_at DESC LIMIT 1) xi ON TRUE
      LEFT JOIN leaderboard_rows p ON p.slot_at=$2 AND p.creator_id=r.creator_id
-     WHERE r.slot_at=$1
+     WHERE r.slot_at=$1 AND NOT c.is_suspended
      ORDER BY r.rank, r.total_points DESC, c.rialo_address`,
     [slot, prevSlot?.slot_at ?? null],
   );

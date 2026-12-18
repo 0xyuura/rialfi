@@ -53,7 +53,7 @@ export default function ProfilePage() {
           {/* Only the picture overlaps the cover; the name sits on the page ground so it stays readable over any image. */}
           <div className="-mt-12 flex items-end justify-between gap-3 sm:-mt-14">
             <Avatar seed={p.address} label={p.xHandle ?? p.displayName ?? "R"} src={mediaSrc(p.avatarUrl)} size={112} className="ring-4 ring-canvas max-sm:!h-24 max-sm:!w-24" />
-            <div className="flex items-center gap-2 pb-1">
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 pb-1">
               <TierChip tier={p.tier} name={p.tierName} />
               {mine && p.xAuthorized && (
                 <ButtonLink size="sm" variant="secondary" href="/flex">
@@ -87,7 +87,7 @@ export default function ProfilePage() {
 
       <Card>
         <dl data-fx="cols" className="grid grid-cols-2 gap-6 lg:grid-cols-4">
-          <Metric label="Rank" text={p.ranking.rank === 0} value={p.ranking.rank > 0 ? <NumberTicker value={p.ranking.rank} format={(n) => `#${num(n)}`} /> : "None"} hint={p.ranking.rank > 0 ? `of ${num(p.ranking.ranked)} ranked` : "No scored post yet"} />
+          <Metric label="Rank" text={p.ranking.rank === 0} value={p.ranking.rank > 0 ? <NumberTicker value={p.ranking.rank} format={(n) => `#${num(n)}`} /> : "None"} hint={p.ranking.rank > 0 ? `of ${num(p.ranking.ranked)} ranked` : total > 0 ? "Ranked at the next sync" : "No scored post yet"} />
           <Metric label="Total points" value={<NumberTicker value={total} format={(n) => num(n, 1)} />} hint={`${num(p.posts.length)} scored ${p.posts.length === 1 ? "post" : "posts"}`} />
           <Metric label="From quality" value={<NumberTicker value={p.pointsFrom?.quality ?? 0} format={(n) => num(n, 1)} />} hint={total > 0 ? `${weight((p.pointsFrom?.quality ?? 0) / total)} of the total` : "Judged by the panel"} />
           <Metric label="From engagement" value={<NumberTicker value={p.pointsFrom?.engagement ?? 0} format={(n) => num(n, 1)} />} hint={total > 0 ? `${weight((p.pointsFrom?.engagement ?? 0) / total)} of the total` : "Replies, quotes, reach"} />

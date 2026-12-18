@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
-import { AccessGateAbi, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
+import { AccessGateAbi, RLO_BALANCE, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { api, mediaSrc, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
@@ -445,7 +445,11 @@ function HistoryItem({ s }: { s: MySubmission }) {
                 <a href={detail.canonicalUrl} target="_blank" rel="noreferrer" className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink">
                   Open the post ↗
                 </a>
-                {detail.deposit.usedFreeVoucher ? (
+                {detail.deposit.feeAtto && detail.deposit.feeAtto !== "0" ? (
+                  <span>
+                    Fee <span className="tabular-nums">{rlo(detail.deposit.feeAtto)}</span>
+                  </span>
+                ) : detail.deposit.usedFreeVoucher ? (
                   <span>Free first post</span>
                 ) : (
                   detail.deposit.atto !== "0" && (
@@ -491,6 +495,9 @@ const LEDGER: Record<string, string> = {
   engagement_refresh_fee: "Engagement refresh",
   dispute_bond: "Appeal bond",
   dispute_refund: "Appeal bond returned",
+  welcome_grant: "Welcome: wallet + X",
+  checkin_reward: "Daily check-in",
+  submission_fee: "Submission fee",
 };
 
 function RloPanel() {
@@ -511,22 +518,50 @@ function RloPanel() {
     }
   };
   const s = ledger.data?.summary;
+  const points = w.config?.rloMode !== "onchain";
+  const rules = w.config?.rloBalance;
+  // The header balance and this panel read the same ledger: reload when the profile reloads.
+  const meBalance = w.me?.rlo.balanceAtto;
+  const reloadLedger = ledger.reload;
+  useEffect(() => {
+    if (meBalance !== undefined) void reloadLedger();
+  }, [meBalance, reloadLedger]);
   return (
     <Card>
       <PanelHead
         title="$RLO"
+        id="rlo"
         action={
-          w.config?.faucet && (
+          !points && w.config?.faucet && (
             <Button size="sm" variant="secondary" onClick={faucet} loading={busy}>
               Get test $RLO
             </Button>
           )
         }
       >
-        Deposits, refunds and bonds for this wallet.
+        {points && rules
+          ? `In-app balance for this wallet. ${rlo(rules.welcomeGrant)} on your first Sign in with X, ${rules.checkinRewardMin} to ${rules.checkinRewardMax} $RLO for each daily check-in, ${rlo(rules.submitFee)} per submitted post.`
+          : "Deposits, refunds and bonds for this wallet."}
       </PanelHead>
       {msg && <p className="mt-3 text-[13px] text-muted">{msg}</p>}
-      {s && (
+      {s && points && (
+        <div className="mt-4">
+          <p className="text-xs text-muted">Balance</p>
+          <p className="num mt-1 text-3xl font-semibold tracking-tight">{rlo(s.balanceAtto ?? s.netAtto)}</p>
+          <dl data-fx="rows" className="mt-3 divide-y divide-line text-sm">
+            {[
+              ["Earned", s.earnedAtto ?? "0"],
+              ["Spent on fees and bonds", s.spentAtto ?? "0"],
+            ].map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-3 py-2">
+                <dt className="text-muted">{k}</dt>
+                <dd className="num">{rlo(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+      {s && !points && (
         <dl data-fx="rows" className="mt-4 divide-y divide-line text-sm">
           {[
             ["Held in escrow", s.heldAtto],
@@ -558,7 +593,7 @@ function RloPanel() {
           {ledger.data?.entries.length === 0 && <li className="py-2 text-muted">No $RLO movements yet.</li>}
         </ul>
       </details>
-      {w.config?.rloMode === "simulated" && <p className="mt-3 text-xs text-muted">Simulated mode: amounts are recorded in a ledger without on-chain transactions.</p>}
+      {points && <p className="mt-3 text-xs text-muted">$RLO here is a balance kept by RialFi, not a token on a chain yet. It cannot be withdrawn or sent.</p>}
     </Card>
   );
 }
@@ -651,7 +686,9 @@ export default function Passport() {
               ) : subs.data?.length ? (
                 subs.data.map((s) => <HistoryItem key={s.id} s={s} />)
               ) : (
-                <Empty title="No posts yet">Your first submission is free.</Empty>
+                <li className="list-none">
+                  <Empty title="No posts yet">{w.config?.rloMode === "onchain" ? "Your first submission is free." : `Each post costs ${rlo(RLO_BALANCE.submitFee)} from your balance.`}</Empty>
+                </li>
               )}
             </ul>
           </Card>

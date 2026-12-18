@@ -7,8 +7,9 @@ import { epochIdAt } from "./epochs";
 import { X_OAUTH } from "./identities";
 
 /** Live boards list only creators who signed in with X: the join gives their handle and drops everyone else. */
+// Signed in with X and not suspended: the lateral returns no row otherwise, so the inner join drops the creator.
 const X_SIGNED_IN = `JOIN LATERAL (SELECT si.handle FROM social_identities si
-     WHERE si.creator_id=cr.id AND si.platform='x_manual' AND si.is_active AND si.proof_method='${X_OAUTH}'
+     WHERE si.creator_id=cr.id AND si.platform='x_manual' AND si.is_active AND si.proof_method='${X_OAUTH}' AND NOT cr.is_suspended
      ORDER BY si.verified_at DESC LIMIT 1) xi ON TRUE`;
 
 /** Markdown line → plain text for one-line teasers (cards never render raw `**`). */
@@ -47,6 +48,7 @@ export async function listCampaigns(ctx: Ctx, q: { status?: string; difficulty?:
   const where: string[] = [];
   const params: unknown[] = [];
   if (q.status && q.status !== "all") {
+    if (!["draft", "active", "settling", "finalized", "archived"].includes(q.status)) throw new ApiError(400, "INVALID_PARAM", "status is not valid");
     params.push(q.status);
     where.push(`c.status = $${params.length}`);
   } else if (!q.status) where.push("c.status IN ('active','settling')");

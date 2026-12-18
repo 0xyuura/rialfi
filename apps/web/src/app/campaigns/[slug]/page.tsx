@@ -86,7 +86,12 @@ export default function CampaignDetail() {
   const board = useApi<Row[]>(`/v1/campaigns/${slug}/leaderboard`);
   const [tab, setTab] = useState<"brief" | "rubric" | "rank">("brief");
 
-  if (error) return <Notice tone="red" title="Campaign not found">{error}</Notice>;
+  if (error)
+    return (
+      <Notice tone="red" title={/not found|404/i.test(error) ? "Campaign not found" : "Could not load this campaign"}>
+        {error}
+      </Notice>
+    );
   if (!c) return <Skeleton className="h-96" />;
   const diff = DIFFICULTY[c.difficulty] ?? DIFFICULTY.beginner!;
   const locked = (w.me?.tier ?? 0) < c.minTier;

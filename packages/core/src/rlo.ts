@@ -19,6 +19,20 @@ export const RLO_CONFIG = {
   disputeBond: 10n * ONE_RLO,
 } as const;
 
+/**
+ * In-app $RLO balance (used whenever no chain is connected, which is how RialFi runs today).
+ * The balance is the sum of the creator's rlo_ledger entries.
+ */
+export const RLO_BALANCE = {
+  /** Once per X account and once per wallet, on the first Sign in with X. */
+  welcomeGrant: 500n * ONE_RLO,
+  /** Daily check-in reward, a whole number of $RLO drawn uniformly from this range (inclusive). */
+  checkinRewardMin: 1,
+  checkinRewardMax: 10,
+  /** Flat fee per scored submission. Not refunded. */
+  submitFee: 120n * ONE_RLO,
+} as const;
+
 const BPS = 10_000n;
 
 export interface SubmissionQuote {

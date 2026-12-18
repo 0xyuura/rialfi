@@ -6,6 +6,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { keccak256, toHex, type Hex } from "viem";
+import { formatRlo } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { one } from "../db";
 import type { Session } from "./auth";
@@ -38,7 +39,7 @@ export function xRedirectUri(ctx: Ctx, origin: string) {
 
 /** Only a path on our own web app may be the page to come back to. */
 function safeReturn(path: unknown) {
-  return typeof path === "string" && /^\/(?!\/)[\w\-/?=&.%]*$/.test(path) ? path : "/passport";
+  return typeof path === "string" && /^\/(?!\/)[\w\-/?=&.%]*$/.test(path) && !/(^|\/)\.\.(\/|$)|\/\//.test(path) ? path : "/passport";
 }
 
 export async function startXSignIn(ctx: Ctx, s: Session, req: { url: string; headers: { get(name: string): string | null | undefined } }, body: { returnTo?: unknown }) {
@@ -132,10 +133,11 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
     [q.state],
   );
   if (!st) throw new ApiError(400, "STATE_UNKNOWN", "this sign-in link was already used or never started here");
-  const back = (status: string, until?: string) => {
+  const back = (status: string, until?: string, welcome?: string) => {
     const u = new URL(st.return_to);
     u.searchParams.set("x", status);
     if (until) u.searchParams.set("until", until);
+    if (welcome) u.searchParams.set("welcome", welcome);
     return u.toString();
   };
   if (st.expires_at < ctx.now()) return back("expired");
@@ -151,7 +153,7 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
       user.id,
       X_OAUTH,
     ]);
-    await linkIdentity(ctx, st.creator_id, st.address, "x_manual", {
+    const linked = await linkIdentity(ctx, st.creator_id, st.address, "x_manual", {
       platformUserId: user.id,
       handle: user.username,
       proofMethod: X_OAUTH,
@@ -159,7 +161,8 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
       displayName: user.name?.slice(0, 64) ?? null,
       avatarUrl: largeAvatar(user.profile_image_url),
     });
-    return back(same ? "same" : "connected");
+    const welcome = BigInt(linked.welcomeAtto) > 0n ? formatRlo(BigInt(linked.welcomeAtto)) : undefined;
+    return back(same ? "same" : "connected", undefined, welcome);
   } catch (e) {
     if (e instanceof ApiError && e.code === "WALLET_COOLDOWN") return back("cooldown", String(e.details?.nextMoveAt ?? ""));
     if (e instanceof ApiError) return back(e.code === "ALREADY_CLAIMED" ? "taken" : "failed");

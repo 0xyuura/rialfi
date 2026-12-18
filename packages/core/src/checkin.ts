@@ -94,12 +94,14 @@ export function liveStreak(state: StreakState, today: string): number {
   return 0;
 }
 
-export type CalendarStatus = "checked" | "boosted" | "rest" | "missed" | "today" | "upcoming";
+export type CalendarStatus = "checked" | "boosted" | "rest" | "missed" | "today" | "upcoming" | "before";
 
 export function calendar7d(
   history: ReadonlyArray<{ day: string; mode: CheckinMode; usedRestDay: boolean }>,
   today: string,
   restDayUsedAt: string | null,
+  /** The account's first UTC day: earlier days were never missable. */
+  since?: string,
 ): Array<{ day: string; status: CalendarStatus }> {
   const byDay = new Map(history.map((h) => [h.day, h]));
   const out: Array<{ day: string; status: CalendarStatus }> = [];
@@ -110,6 +112,7 @@ export function calendar7d(
     if (h) status = h.mode === "rlo_boosted" ? "boosted" : "checked";
     else if (day === restDayUsedAt) status = "rest";
     else if (day === today) status = "today";
+    else if (since && day < since) status = "before";
     else status = "missed";
     out.push({ day, status });
   }

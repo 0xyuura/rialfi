@@ -13,7 +13,7 @@ function Row({ icon, title, sub, status, children }: { icon: ReactNode; title: R
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-3 px-4 py-3.5">
       <span className="shrink-0">{icon}</span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-[11rem]">
         <span className="flex items-center gap-2 text-sm font-semibold">
           <span className="truncate">{title}</span>
           {status}
@@ -52,7 +52,7 @@ export function ConnectedAccounts() {
             icon={<Avatar seed={me.address} label={x.handle} src={mediaSrc(x.avatar_url)} size={36} />}
             title={x.display_name ?? `@${x.handle}`}
             sub={`@${x.handle}`}
-            status={<span className="size-1.5 shrink-0 rounded-full bg-teal" title="Signed in with X" aria-label="Signed in with X" />}
+            status={<span className="size-1.5 shrink-0 rounded-full bg-teal" title="Signed in with X" role="img" aria-label="Signed in with X" />}
           >
             <Button size="sm" variant="secondary" onClick={() => setDialog("switch-x")}>
               Switch
@@ -93,7 +93,7 @@ export function ConnectedAccounts() {
               {shortAddr(me.address)}
             </span>
           }
-          status={<span className="size-1.5 shrink-0 rounded-full bg-teal" title="Connected" aria-label="Connected" />}
+          status={<span className="size-1.5 shrink-0 rounded-full bg-teal" title="Connected" role="img" aria-label="Connected" />}
         >
           <Button size="sm" variant="secondary" onClick={() => openWalletDialog("switch")}>
             Switch

@@ -66,8 +66,10 @@ export interface RuntimeConfig {
   walletConnectProjectId: string | null;
   /** Sign in with X is set up (the server has an X client id). */
   xSignIn: boolean;
-  /** Local demos only: link an X username without X. Such accounts never rank. */
-  rloMode: "onchain" | "simulated" | "unavailable";
+  /** "balance": $RLO is the in-app balance (no chain). "onchain": the $RLO token on a connected chain. */
+  rloMode: "onchain" | "balance";
+  /** In-app balance rules: amounts in atto-$RLO, check-in reward range in whole $RLO. */
+  rloBalance?: { welcomeGrant: string; checkinRewardMin: number; checkinRewardMax: number; submitFee: string };
   panelMode: "live" | "heuristic";
   panelModels: Array<{ provider: string; modelId: string }>;
   faucet: boolean;
@@ -171,11 +173,13 @@ export interface CheckinStatus {
   restDayAvailable: boolean;
   todayDiscountPct: number;
   freeSubmitVouchers: number;
-  calendar7d: Array<{ day: string; status: "checked" | "boosted" | "rest" | "missed" | "today" | "upcoming" }>;
+  calendar7d: Array<{ day: string; status: "checked" | "boosted" | "rest" | "missed" | "today" | "upcoming" | "before" }>;
   utcDay: string;
   utcDayIndex: number;
   signMessage: string;
   boostedStakeAtto: string;
+  /** Daily $RLO reward (in-app balance only; needs wallet + X). */
+  reward?: { enabled: boolean; eligible: boolean; minRlo: number; maxRlo: number; todayAtto: string };
 }
 
 export interface Me {
@@ -202,7 +206,7 @@ export interface Me {
   scoredPosts: number;
   memberSince: string;
   checkin: CheckinStatus;
-  rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string };
+  rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string; balanceAtto?: string; earnedAtto?: string; spentAtto?: string };
   onboarding: { walletConnected: boolean; identityLinked: boolean; firstSubmission: boolean };
 }
 
@@ -245,7 +249,7 @@ export interface SubmissionDetail {
   submittedAt: string;
   scoredAt: string | null;
   finalPoints: number;
-  deposit: { atto: string; status: string; usedFreeVoucher: boolean; depositTx: string | null; settleTx: string | null };
+  deposit: { atto: string; feeAtto?: string; status: string; usedFreeVoucher: boolean; depositTx: string | null; settleTx: string | null };
   engagement: { likes: number; reposts: number; replies: number; impressions: number; refreshed: boolean };
   dispute: { id: string; status: string; resolution_notes: string | null } | null;
   disputeDeadline: string | null;

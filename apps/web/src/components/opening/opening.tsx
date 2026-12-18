@@ -87,9 +87,23 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
       scene = null;
     }
 
+    // Size the bitmap to the canvas's own box. The stacked (reduced motion) canvas is one screen tall,
+    // never the whole section, and it is drawn once, so redraw it after every resize.
+    let lastSize = "";
     const resize = () => {
       setHeight();
-      scene?.resize(canvas.clientWidth || section.clientWidth, canvas.clientHeight || section.clientHeight);
+      if (!scene) return;
+      const r = canvas.getBoundingClientRect();
+      const w = r.width || section.clientWidth;
+      const h = reduced ? Math.min(r.height || window.innerHeight, window.innerHeight) : r.height || section.clientHeight;
+      const key = `${Math.round(w)}x${Math.round(h)}`;
+      if (key === lastSize) return;
+      lastSize = key;
+      scene.resize(Math.round(w), Math.round(h));
+      if (reduced) {
+        scene.render();
+        placeLabels();
+      }
     };
 
     const placeLabels = () => {
@@ -166,6 +180,8 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
       tl.fromTo("[data-ch4-tier]", { opacity: 0 }, { opacity: 1, duration: 0.12, stagger: 0.03 }, 2.66);
     }, section);
 
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(canvas);
     const io = new IntersectionObserver(([e]) => (visible = !!e?.isIntersecting), { threshold: 0 });
     io.observe(section);
     window.addEventListener("resize", resize);
@@ -176,6 +192,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
       alive = false;
       cancelAnimationFrame(raf);
       io.disconnect();
+      ro.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointer);
       triggerRef.current = null;
@@ -293,7 +310,7 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
           <div data-ch4 className="flex h-full max-w-xl flex-col justify-end pb-32 md:justify-center md:pb-0">
             <h2 className="text-[2rem] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">One board for everyone.</h2>
             <p className="mt-4 hidden max-w-md text-[#9ba5b0] sm:block md:text-[17px] md:leading-relaxed">
-              Every ranked creator sits on the same leaderboard, synced every 6 hours. Your rank sets your tier. Connect a wallet with one signature and no fee, then link X by posting a one-time code.
+              Every ranked creator sits on the same leaderboard, synced every 6 hours. Your rank sets your tier. Connect a wallet with one signature and no fee, then sign in with X.
             </p>
             <ul className="mt-6 flex max-w-md flex-wrap gap-x-4 gap-y-2 text-sm">
               {[...LADDER].reverse().map((t) => (

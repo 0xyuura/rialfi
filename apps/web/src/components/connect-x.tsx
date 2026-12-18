@@ -165,6 +165,7 @@ export function XReturn() {
   const w = useWallet();
   const [status, setStatus] = useState<string | null>(null);
   const [until, setUntil] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState<string | null>(null);
   useEffect(() => {
     const u = new URL(window.location.href);
     const x = u.searchParams.get("x");
@@ -172,8 +173,11 @@ export function XReturn() {
     setStatus(x);
     const t = u.searchParams.get("until");
     setUntil(t && !Number.isNaN(Date.parse(t)) ? t : null);
+    const wg = u.searchParams.get("welcome");
+    setWelcome(wg && /^\d{1,6}$/.test(wg) ? wg : null);
     u.searchParams.delete("x");
     u.searchParams.delete("until");
+    u.searchParams.delete("welcome");
     window.history.replaceState(null, "", u.pathname + u.search + u.hash);
   }, []);
   useEffect(() => {
@@ -190,7 +194,7 @@ export function XReturn() {
   const m = RETURN_TEXT[status]!;
   const handle = status === "connected" || status === "same" ? w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x)?.handle : null;
   return (
-    <div role="status" className="fx-rise fixed inset-x-0 bottom-5 z-50 mx-auto flex w-[min(92vw,30rem)] items-start gap-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
+    <div role="status" className="fx-rise fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[45] lg:bottom-5 mx-auto flex w-[min(92vw,30rem)] items-start gap-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
       <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", m.tone === "teal" ? "bg-teal" : m.tone === "amber" ? "bg-amber" : "bg-red")} />
       <p className="flex-1">
         {status === "cooldown" && until ? (
@@ -204,12 +208,18 @@ export function XReturn() {
         ) : handle ? (
           <>
             Signed in as <b>@{handle}</b>. {m.text.replace("X is connected. ", "")}
+            {welcome && status === "connected" && (
+              <>
+                {" "}
+                Welcome: <b className="num">+{welcome} $RLO</b> is in your balance.
+              </>
+            )}
           </>
         ) : (
           m.text
         )}
       </p>
-      <button onClick={() => setStatus(null)} className="text-muted hover:text-ink" aria-label="Dismiss">
+      <button onClick={() => setStatus(null)} className="-m-2.5 grid size-10 shrink-0 place-items-center text-muted hover:text-ink" aria-label="Dismiss">
         ✕
       </button>
     </div>

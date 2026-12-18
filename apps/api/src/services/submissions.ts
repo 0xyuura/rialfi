@@ -2,7 +2,9 @@ import {
   AdapterError,
   PLATFORM_LABEL,
   RIALO_MENTION,
+  RLO_BALANCE,
   RLO_CONFIG,
+  formatRlo,
   TIERS,
   detectPlatform,
   finalize,
@@ -23,6 +25,7 @@ import { many, one, toVector, tx } from "../db";
 import { submissionHashFor } from "../chain";
 import type { Session } from "./auth";
 import { applyCheckinTx, boostedToday } from "./checkin";
+import { balanceMode, rloBalance, spendRlo } from "./rlo";
 import { ensureEpoch, epochIdAt } from "./epochs";
 import { buildExplainer } from "./explainer";
 
@@ -144,8 +147,14 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   );
   const duplicateSimilarity = Math.max(0, Number(nearest?.sim ?? 0));
 
-  const streak = await one<{ free_submit_vouchers: number }>(ctx.db, "SELECT free_submit_vouchers FROM creator_streaks WHERE creator_id=$1", [s.creatorId]);
-  const quote = quoteSubmission({ freeVouchers: streak?.free_submit_vouchers ?? 0, boostedToday: await boostedToday(ctx.db, s.creatorId, today) });
+  // In-app balance: a flat fee from the balance, no vouchers, no deposit. On-chain: the escrow deposit.
+  const points = balanceMode(ctx);
+  const feeAtto = points ? RLO_BALANCE.submitFee : 0n;
+  const balanceAtto = points ? await rloBalance(ctx.db, s.creatorId) : null;
+  const streak = points ? null : await one<{ free_submit_vouchers: number }>(ctx.db, "SELECT free_submit_vouchers FROM creator_streaks WHERE creator_id=$1", [s.creatorId]);
+  const quote = points
+    ? { depositAtto: 0n, usesFreeVoucher: false, discountAppliedPct: 0 }
+    : quoteSubmission({ freeVouchers: streak?.free_submit_vouchers ?? 0, boostedToday: await boostedToday(ctx.db, s.creatorId, today) });
   const ageDays = (ctx.now().getTime() - post.postedAt.getTime()) / 86_400_000;
 
   const checks: Check[] = [
@@ -173,13 +182,22 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
     checks.push({ key: "platform", label: `The campaign accepts ${PLATFORM_LABEL[platform]} posts`, ok: campaign.allowed_platforms.includes(platform) });
   }
 
+  if (points) {
+    checks.push({
+      key: "balance",
+      label: `Your balance covers the ${formatRlo(feeAtto)} $RLO fee`,
+      ok: balanceAtto! >= feeAtto,
+      detail: `balance ${formatRlo(balanceAtto!)} $RLO`,
+    });
+  }
+
   const warnings: string[] = [];
-  if (looksLikePromptInjection(post.text)) warnings.push("The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the deposit can be lost.");
+  if (looksLikePromptInjection(post.text)) warnings.push(`The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the ${points ? "fee is not refunded" : "deposit can be lost"}.`);
   if (!post.hasOriginalMedia) warnings.push("Without an original image or diagram, the original media score will be 0. A screenshot of something you built or a diagram you drew helps.");
   if (post.text.split(/\s+/).length < 25) warnings.push("The post is very short. Concrete technical explanations usually score higher on depth.");
 
   const failed = checks.find((c) => !c.ok);
-  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today };
+  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today, points, feeAtto, balanceAtto };
 }
 
 export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
@@ -194,6 +212,8 @@ export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
     usesFreeVoucher: r.quote.usesFreeVoucher,
     discountAppliedPct: r.quote.discountAppliedPct,
     passRefundAtto: ((r.quote.depositAtto * RLO_CONFIG.passRefundBps) / 10_000n).toString(),
+    feeAtto: r.feeAtto.toString(),
+    balanceAtto: r.balanceAtto?.toString() ?? null,
     warnings: r.warnings,
     checks: r.checks,
     submissionHash,
@@ -241,7 +261,7 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
         [...baseCols, r.identity!.id, terminal, r.duplicateSimilarity.toFixed(4), input.demoContent ? "demo" : "live", ctx.now()],
       );
     });
-    return { submissionId: row!.id, status: terminal, duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 0, depositAtto: "0" };
+    return { submissionId: row!.id, status: terminal, duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 0, depositAtto: "0", feeAtto: "0" };
   }
 
   // $RLO deposit (skipped for the free voucher).
@@ -260,6 +280,14 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
   }
 
   const id = await tx(ctx.db, async (c) => {
+    // One submission at a time per creator, so parallel requests cannot slip past the daily and weekly limits.
+    await c.query("SELECT 1 FROM creators WHERE id=$1 FOR UPDATE", [s.creatorId]);
+    const recount = await many<{ d: string }>(
+      c,
+      `SELECT to_char(submitted_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS d FROM submissions WHERE creator_id=$1 AND submitted_at >= $2 AND status IN ${ACTIVE_STATUSES}`,
+      [s.creatorId, new Date(ctx.now().getTime() - 8 * 86_400_000)],
+    );
+    if (!quotaStatus(recount.map((x) => x.d), r.today).allowed) throw new ApiError(429, "CHECK_QUOTA", "you reached the submission limit; try again tomorrow");
     await ensureEpoch(ctx, c, r.epochId);
     if (r.quote.usesFreeVoucher) {
       const v = await one(c, "UPDATE creator_streaks SET free_submit_vouchers = free_submit_vouchers - 1 WHERE creator_id=$1 AND free_submit_vouchers > 0 RETURNING 1", [s.creatorId]);
@@ -307,10 +335,18 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
       ]);
     }
     // Check-in & submit are merged for beginners (blueprint §2.1).
-    await applyCheckinTx(c, s.creatorId, r.today, "auto_via_submit", 0n, null);
+    if (r.points) {
+      await spendRlo(c, s.creatorId, r.feeAtto, "submission_fee", row!.id);
+      await c.query("UPDATE submissions SET fee_atto=$2 WHERE id=$1", [row!.id, r.feeAtto.toString()]);
+    }
+    await applyCheckinTx(c, s.creatorId, r.today, "auto_via_submit", 0n, null, { balance: r.points });
     return row!.id;
+  }).catch((e) => {
+    // The same post submitted twice at once: the second insert hits the unique key.
+    if ((e as { code?: string }).code === "23505") throw new ApiError(409, "CHECK_NEW", "this post was already submitted");
+    throw e;
   });
-  return { submissionId: id, status: "evaluating", duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 20, depositAtto: deposit.toString() };
+  return { submissionId: id, status: "evaluating", duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 20, depositAtto: deposit.toString(), feeAtto: r.feeAtto.toString() };
 }
 
 export async function getSubmission(ctx: Ctx, id: string) {
@@ -348,7 +384,7 @@ export async function getSubmission(ctx: Ctx, id: string) {
     slopFlags: s.slop_flags,
     escalationReasons: s.escalation_reasons,
     qualitySpread: s.quality_spread === null ? null : Number(s.quality_spread),
-    deposit: { atto: String(s.deposit_atto), status: s.deposit_status, usedFreeVoucher: s.used_free_voucher, depositTx: s.deposit_tx_hash, settleTx: s.settle_tx_hash },
+    deposit: { atto: String(s.deposit_atto), feeAtto: String(s.fee_atto ?? 0), status: s.deposit_status, usedFreeVoucher: s.used_free_voucher, depositTx: s.deposit_tx_hash, settleTx: s.settle_tx_hash },
     snapshotSource: s.snapshot_source,
     contentHash: s.content_hash,
     submissionHash: s.submission_hash,
@@ -386,6 +422,7 @@ export async function listMySubmissions(ctx: Ctx, s: Session) {
 }
 
 export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: { txHash?: Hex; demoEngagement?: Partial<DemoContent> }) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, "NOT_FOUND", "submission not found");
   const row = await one<Record<string, unknown>>(ctx.db, "SELECT * FROM submissions WHERE id=$1 AND creator_id=$2", [id, s.creatorId]);
   if (!row) throw new ApiError(404, "NOT_FOUND", "submission not found");
   if (!["scored", "finalized"].includes(row.status as string)) throw new ApiError(409, "NOT_SCORED", "only posts that passed can be refreshed");
@@ -406,7 +443,7 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
         throw new ApiError(422, "FEE_INVALID", (e as Error).message);
       });
       feeTx = body.txHash;
-    } else if (!ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO refresh fee needs a chain connection");
+    } else if (!balanceMode(ctx) && !ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO refresh fee needs a chain connection");
   }
 
   let eng: { likes: number; reposts: number; replies: number; impressions: number };
@@ -430,12 +467,15 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
   const candidate = submissionPoints(Number(row.m_gate), Number(row.q_qual), newQEng);
   const delta = Math.max(0, candidate - prev);
   await tx(ctx.db, async (c) => {
-    await c.query(
+    // Once per post, even when two refreshes arrive together: the loser rolls back, fee included.
+    const done = await c.query(
       `UPDATE submissions SET likes_count=$2, reposts_count=$3, replies_count=$4, impressions_count=$5, q_eng=$6, final_points=$7,
-         engagement_refreshed=TRUE, refresh_baseline_points=$8 WHERE id=$1`,
+         engagement_refreshed=TRUE, refresh_baseline_points=$8 WHERE id=$1 AND NOT engagement_refreshed`,
       [id, eng.likes, eng.reposts, eng.replies, eng.impressions, newQEng.toFixed(4), (prev + delta).toFixed(4), prev.toFixed(4)],
     );
-    if (fee > 0n) await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'engagement_refresh_fee',$3,$4)", [s.creatorId, id, (-fee).toString(), feeTx]);
+    if (!done.rowCount) throw new ApiError(409, "ALREADY_REFRESHED", "engagement can be refreshed once per post");
+    if (fee > 0n && balanceMode(ctx)) await spendRlo(c, s.creatorId, fee, "engagement_refresh_fee", id);
+    else if (fee > 0n) await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'engagement_refresh_fee',$3,$4)", [s.creatorId, id, (-fee).toString(), feeTx]);
   });
   return { submissionId: id, prevPoints: prev, newPoints: prev + delta, deltaPoints: delta, feeAtto: fee.toString() };
 }

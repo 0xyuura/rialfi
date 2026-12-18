@@ -1,3 +1,4 @@
+import { ensureWelcome } from "./rlo";
 import { getAddress, isAddress } from "viem";
 import { ONE_RLO, TIERS, pointsSplit, tierName, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
@@ -101,6 +102,8 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
 
 export async function me(ctx: Ctx, s: Session) {
   const c = (await one<Record<string, unknown>>(ctx.db, "SELECT * FROM creators WHERE id=$1", [s.creatorId]))!;
+  // Creators who had wallet + X before the welcome grant existed get it here, once.
+  await ensureWelcome(ctx, s.creatorId);
   const [p, checkin, balance] = await Promise.all([profile(ctx, c), checkinStatus(ctx, s), ledgerSummary(ctx, s.creatorId)]);
   // When the connected X account may next move to another wallet (null: it may move now).
   const x = await one<{ platform_user_id: string }>(
@@ -172,6 +175,7 @@ export async function publicProfile(ctx: Ctx, key: string) {
 
 export async function publicCreator(ctx: Ctx, address: string) {
   const c = await creatorByAddress(ctx, address);
+  if (c.is_suspended) throw new ApiError(404, "NOT_FOUND", "creator not found");
   const p = await profile(ctx, c);
   const history = await many(
     ctx.db,
@@ -223,7 +227,9 @@ export async function ledgerSummary(ctx: Ctx, creatorId: string) {
     `SELECT COALESCE(SUM(amount_atto),0)::text AS net,
        COALESCE(SUM(-amount_atto) FILTER (WHERE tx_type IN ('submission_deposit','checkin_deposit','dispute_bond')),0)::text AS deposited,
        COALESCE(SUM(amount_atto) FILTER (WHERE tx_type IN ('submission_pass_refund','checkin_milestone_refund','dispute_refund')),0)::text AS refunded,
-       COALESCE(SUM(-amount_atto) FILTER (WHERE tx_type='engagement_refresh_fee'),0)::text AS fees
+       COALESCE(SUM(-amount_atto) FILTER (WHERE tx_type='engagement_refresh_fee'),0)::text AS fees,
+       COALESCE(SUM(amount_atto) FILTER (WHERE tx_type IN ('welcome_grant','checkin_reward','dispute_refund')),0)::text AS earned,
+       COALESCE(SUM(-amount_atto) FILTER (WHERE tx_type IN ('submission_fee','engagement_refresh_fee','dispute_bond')),0)::text AS spent
      FROM rlo_ledger WHERE creator_id=$1`,
     [creatorId],
   );
@@ -241,7 +247,10 @@ export async function ledgerSummary(ctx: Ctx, creatorId: string) {
     heldAtto: held!.atto,
     slashedAtto: slashed!.atto,
     slashedCount: slashed!.n,
-    mode: ctx.chain.enabled ? "onchain" : "simulated",
+    mode: ctx.chain.enabled ? "onchain" : "balance",
+    balanceAtto: r!.net,
+    earnedAtto: r!.earned,
+    spentAtto: r!.spent,
     tokenAddress: ctx.chain.deployment?.RloToken ?? null,
   };
 }
@@ -268,6 +277,7 @@ export async function listGates(ctx: Ctx) {
 }
 
 export async function checkGate(ctx: Ctx, gateId: string, address: string) {
+  if (!/^\d{1,18}$/.test(gateId)) throw new ApiError(404, "NOT_FOUND", "access gate not found");
   const g = await one<Record<string, unknown>>(ctx.db, "SELECT * FROM access_gates WHERE gate_id=$1", [gateId]);
   if (!g) throw new ApiError(404, "NOT_FOUND", "access gate not found");
   const c = await creatorByAddress(ctx, address).catch(() => null);
@@ -339,7 +349,8 @@ export async function myGateClaims(ctx: Ctx, s: Session) {
 
 export async function faucet(ctx: Ctx, s: Session) {
   if (!ctx.cfg.faucetEnabled) throw new ApiError(404, "NOT_FOUND", "faucet is off");
-  if (!ctx.chain.enabled) return { simulated: true, message: "Simulated mode: $RLO needs no real balance." };
+  // The in-app balance is earned (welcome grant, check-ins), never handed out.
+  if (!ctx.chain.enabled) throw new ApiError(404, "NOT_FOUND", "the faucet is only for an on-chain test network");
   const txs = await ctx.chain.faucet(s.address, 50n * ONE_RLO, 10n ** 16n);
   return { simulated: false, rloAtto: (50n * ONE_RLO).toString(), txs };
 }

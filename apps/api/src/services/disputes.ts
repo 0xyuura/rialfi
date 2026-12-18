@@ -2,6 +2,7 @@
  * 48h appeals / challenges (spec AC-08). $RLO bond → 5-model re-evaluation → upheld (bond + bonus back, scores amended)
  * or rejected (bond slashed: 50% incentive pool, 50% treasury).
  */
+import { balanceMode, spendRlo } from "./rlo";
 import { keccak256, stringToHex } from "viem";
 import { RLO_CONFIG, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
@@ -22,6 +23,8 @@ interface OpenInput {
   txHash?: Hex;
 }
 
+const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 async function loadTarget(ctx: Ctx, submissionId: string) {
   const s = await one<Record<string, unknown>>(
     ctx.db,
@@ -41,7 +44,9 @@ export function disputeWindow(s: Record<string, unknown>, now: Date) {
 }
 
 export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
-  if (!(body.reasonCode in REASON_CODES)) throw new ApiError(400, "INVALID_REASON", "unknown appeal reason");
+  if (typeof body.reasonCode !== "string" || !Object.hasOwn(REASON_CODES, body.reasonCode)) throw new ApiError(400, "INVALID_REASON", "unknown appeal reason");
+  if (!isUuid(body.submissionId)) throw new ApiError(404, "NOT_FOUND", "submission not found");
+  if (body.evidence !== undefined && typeof body.evidence !== "string") throw new ApiError(400, "EVIDENCE_REQUIRED", "explain the appeal in 10 to 2000 characters");
   const evidence = (body.evidence ?? "").trim();
   if (evidence.length < 10 || evidence.length > 2000) throw new ApiError(400, "EVIDENCE_REQUIRED", "explain the appeal in 10 to 2000 characters");
   const s = await loadTarget(ctx, body.submissionId);
@@ -76,7 +81,7 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
     });
     onchainId = v.disputeId;
     txHash = body.txHash;
-  } else if (!ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO appeal bond needs a chain connection");
+  } else if (!balanceMode(ctx) && !ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO appeal bond needs a chain connection");
 
   const id = await tx(ctx.db, async (c) => {
     const row = await one<{ id: string }>(
@@ -85,8 +90,11 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
        VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10) RETURNING id`,
       [onchainId?.toString() ?? null, s.id, sess.creatorId, body.reasonCode, evidenceCid, bond.toString(), w.deadline, txHash, s.final_points, evidence],
     );
-    await c.query("UPDATE submissions SET status='disputed' WHERE id=$1", [s.id]);
-    await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_bond',$3,$4)", [
+    // Only one open appeal per post, even when several arrive at once.
+    const flipped = await c.query("UPDATE submissions SET status='disputed' WHERE id=$1 AND status<>'disputed'", [s.id]);
+    if (!flipped.rowCount) throw new ApiError(409, "DISPUTE_EXISTS", "this submission already has an open appeal");
+    if (balanceMode(ctx)) await spendRlo(c, sess.creatorId, bond, "dispute_bond", s.id as string);
+    else await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_bond',$3,$4)", [
       sess.creatorId,
       s.id,
       (-bond).toString(),
@@ -196,9 +204,12 @@ export async function resolveOpenDisputes(ctx: Ctx, log: (m: string) => void = (
 }
 
 export async function getDispute(ctx: Ctx, id: string) {
-  const d = await one(ctx.db, "SELECT d.*, d.bond_amount_atto::text AS bond_amount_atto FROM disputes d WHERE d.id=$1", [id]);
+  if (!isUuid(id)) throw new ApiError(404, "NOT_FOUND", "appeal not found");
+  const d = await one<Record<string, unknown>>(ctx.db, "SELECT d.*, d.bond_amount_atto::text AS bond_amount_atto FROM disputes d WHERE d.id=$1", [id]);
   if (!d) throw new ApiError(404, "NOT_FOUND", "appeal not found");
-  return d;
+  // Public: who filed the appeal stays private.
+  const { challenger_id: _who, ...rest } = d;
+  return rest;
 }
 
 export async function listMyDisputes(ctx: Ctx, s: Session) {

@@ -1,6 +1,7 @@
+import { balanceMode, grantWelcome } from "./rlo";
 import type { Hex, SocialPlatform } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
-import { many, one } from "../db";
+import { many, one, tx } from "../db";
 import { platformIdHash } from "../chain";
 import type { Session } from "./auth";
 
@@ -37,51 +38,63 @@ export async function nextWalletMove(ctx: Ctx, platform: SocialPlatform, platfor
  * An account another wallet linked earlier without X sign-in gives way to the wallet that authorized it on X.
  */
 export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, platform: SocialPlatform, proof: LinkProof) {
-  const taken = await one<{ id: string; creator_id: string; proof_method: string; is_active: boolean }>(
-    ctx.db,
-    "SELECT id, creator_id, proof_method, is_active FROM social_identities WHERE platform=$1 AND platform_user_id=$2",
-    [platform, proof.platformUserId],
-  );
-  // An X account that another wallet authorized on X, and that is now free, is moving wallets: once every 30 days.
-  let movedFrom: string | null = null;
-  if (taken && taken.creator_id !== creatorId) {
-    if (taken.is_active && taken.proof_method === X_OAUTH) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
-    if (taken.proof_method === X_OAUTH) {
-      const next = await nextWalletMove(ctx, platform, proof.platformUserId);
-      if (next)
-        throw new ApiError(429, "WALLET_COOLDOWN", `this X account changed wallets in the last ${WALLET_MOVE_COOLDOWN_DAYS} days; it can move again on ${next.toISOString().slice(0, 10)}`, {
-          nextMoveAt: next.toISOString(),
-        });
-      movedFrom = taken.creator_id;
+  // One account, one link at a time: two wallets finishing Sign in with X for the same account are serialized.
+  const linked = await tx(ctx.db, async (c) => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`identity:${platform}:${proof.platformUserId}`]);
+    const taken = await one<{ id: string; creator_id: string; proof_method: string; is_active: boolean }>(
+      c,
+      "SELECT id, creator_id, proof_method, is_active FROM social_identities WHERE platform=$1 AND platform_user_id=$2",
+      [platform, proof.platformUserId],
+    );
+    // An X account that another wallet authorized on X, and that is now free, is moving wallets: once every 30 days.
+    let movedFrom: string | null = null;
+    if (taken && taken.creator_id !== creatorId) {
+      if (taken.is_active && taken.proof_method === X_OAUTH) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
+      if (taken.proof_method === X_OAUTH) {
+        const next = await nextWalletMove(ctx, platform, proof.platformUserId);
+        if (next)
+          throw new ApiError(429, "WALLET_COOLDOWN", `this X account changed wallets in the last ${WALLET_MOVE_COOLDOWN_DAYS} days; it can move again on ${next.toISOString().slice(0, 10)}`, {
+            nextMoveAt: next.toISOString(),
+          });
+        movedFrom = taken.creator_id;
+      }
+      // Free the key for the authorized owner; the old row stays on record for its posts.
+      await c.query("UPDATE social_identities SET is_active=FALSE, platform_user_id=$2 WHERE id=$1", [taken.id, `retired:${taken.id}`]);
     }
-    // Free the key for the authorized owner; the old row stays on record for its posts.
-    await ctx.db.query("UPDATE social_identities SET is_active=FALSE, platform_user_id=$2 WHERE id=$1", [taken.id, `retired:${taken.id}`]);
-  }
-  await ctx.db.query("UPDATE social_identities SET is_active=FALSE WHERE creator_id=$1 AND platform=$2 AND platform_user_id<>$3 AND is_active", [
-    creatorId,
-    platform,
-    proof.platformUserId,
-  ]);
-
-  const idHash = platformIdHash(platform, proof.platformUserId);
-  const row = await one<{ id: string }>(
-    ctx.db,
-    `INSERT INTO social_identities(creator_id, platform, platform_user_id, handle, proof_method, proof_hash, verified_at, display_name, avatar_url)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     ON CONFLICT (platform, platform_user_id) DO UPDATE SET handle=EXCLUDED.handle, proof_method=EXCLUDED.proof_method, proof_hash=EXCLUDED.proof_hash,
-       verified_at=EXCLUDED.verified_at, display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, is_active=TRUE
-     RETURNING id`,
-    [creatorId, platform, proof.platformUserId, proof.handle, proof.proofMethod, proof.evidenceHash, ctx.now(), proof.displayName ?? null, proof.avatarUrl ?? null],
-  );
-
-  if (movedFrom)
-    await ctx.db.query("INSERT INTO identity_wallet_moves(platform, platform_user_id, from_creator_id, to_creator_id, moved_at) VALUES ($1,$2,$3,$4,$5)", [
+    await c.query("UPDATE social_identities SET is_active=FALSE WHERE creator_id=$1 AND platform=$2 AND platform_user_id<>$3 AND is_active", [
+      creatorId,
       platform,
       proof.platformUserId,
-      movedFrom,
-      creatorId,
-      ctx.now(),
     ]);
+
+    const idHash = platformIdHash(platform, proof.platformUserId);
+    const row = await one<{ id: string }>(
+      c,
+      `INSERT INTO social_identities(creator_id, platform, platform_user_id, handle, proof_method, proof_hash, verified_at, display_name, avatar_url)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       ON CONFLICT (platform, platform_user_id) DO UPDATE SET handle=EXCLUDED.handle, proof_method=EXCLUDED.proof_method, proof_hash=EXCLUDED.proof_hash,
+         verified_at=EXCLUDED.verified_at, display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, is_active=TRUE
+       WHERE social_identities.creator_id=EXCLUDED.creator_id
+       RETURNING id`,
+      [creatorId, platform, proof.platformUserId, proof.handle, proof.proofMethod, proof.evidenceHash, ctx.now(), proof.displayName ?? null, proof.avatarUrl ?? null],
+    );
+
+    if (movedFrom)
+      await c.query("INSERT INTO identity_wallet_moves(platform, platform_user_id, from_creator_id, to_creator_id, moved_at) VALUES ($1,$2,$3,$4,$5)", [
+        platform,
+        proof.platformUserId,
+        movedFrom,
+        creatorId,
+        ctx.now(),
+      ]);
+
+    if (!row) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
+
+    // Wallet + X: the welcome $RLO (once per X account and per wallet).
+    const welcomeAtto = proof.proofMethod === X_OAUTH && balanceMode(ctx) ? await grantWelcome(c, creatorId, platform, proof.platformUserId) : 0n;
+    return { row, idHash, welcomeAtto };
+  });
+  const { row, idHash, welcomeAtto } = linked;
 
   let onchainCalldata: Hex | null = null;
   let attestation: Hex | null = null;
@@ -90,7 +103,7 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
     onchainCalldata = a.calldata;
     attestation = a.signature;
   }
-  return { identityId: row!.id, platform, handle: proof.handle, proofHash: proof.evidenceHash, platformIdHash: idHash, attestation, onchainCalldata };
+  return { identityId: row!.id, platform, handle: proof.handle, proofHash: proof.evidenceHash, platformIdHash: idHash, attestation, onchainCalldata, welcomeAtto: welcomeAtto.toString() };
 }
 
 /**

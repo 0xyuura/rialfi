@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 /** The outline a panel draws around itself the first time it comes into view (DESIGN.md, revision 7). */
@@ -199,23 +199,61 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   );
 }
 
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const items = () => Array.from(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => el.offsetParent !== null);
+    // Focus the first field if there is one, otherwise the dialog itself.
+    const first = items().find((el) => el.matches("input,select,textarea")) ?? box.current;
+    first?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !box.current) return;
+      const list = items();
+      if (list.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const head = list[0]!;
+      const tail = list[list.length - 1]!;
+      const at = document.activeElement;
+      if (e.shiftKey && (at === head || !box.current.contains(at))) {
+        e.preventDefault();
+        tail.focus();
+      } else if (!e.shiftKey && (at === tail || !box.current.contains(at))) {
+        e.preventDefault();
+        head.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      if (before && document.contains(before)) before.focus({ preventScroll: true });
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#05070a]/60 sm:items-center sm:p-4">
       <button aria-hidden tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[var(--radius-panel)] border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.5)] sm:rounded-[var(--radius-panel)]">
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative outline-none max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[var(--radius-panel)] border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.5)] sm:rounded-[var(--radius-panel)]">
         <div className="mb-3 flex items-start justify-between gap-4">
           <h2 className="text-xl">{title}</h2>
-          <button onClick={onClose} className="-mr-2 -mt-1 rounded-[var(--radius-control)] px-2.5 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
+          <button onClick={onClose} className="-mr-2 -mt-1.5 min-h-10 rounded-[var(--radius-control)] px-3 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
             Close
           </button>
         </div>

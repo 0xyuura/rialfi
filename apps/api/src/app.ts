@@ -1,9 +1,9 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
-import { ENABLED_PLATFORMS, RLO_CONFIG, SMART_ENGAGEMENT, TIERS, type Hex } from "@rialfi/core";
+import { ENABLED_PLATFORMS, RLO_BALANCE, RLO_CONFIG, SMART_ENGAGEMENT, TIERS, type Hex } from "@rialfi/core";
 import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context";
 import { ChainError, createChain } from "./chain";
-import { createDb } from "./db";
+import { createDb, one } from "./db";
 import { createPanel } from "./evaluators/index";
 import type { Config } from "./config";
 import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth";
@@ -36,26 +36,44 @@ export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
 }
 
 async function body<T = Record<string, unknown>>(c: Context): Promise<T> {
+  let v: unknown;
   try {
-    return (await c.req.json()) as T;
+    v = await c.req.json();
   } catch {
     throw new ApiError(400, "INVALID_JSON", "request body must be JSON");
   }
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new ApiError(400, "INVALID_JSON", "request body must be a JSON object");
+  // Postgres text cannot hold NUL characters.
+  if (JSON.stringify(v).includes("\\u0000")) throw new ApiError(400, "INVALID_JSON", "request body contains a NUL character");
+  return v as T;
 }
 
 const intParam = (v: string | undefined, name: string) => {
   const n = Number(v);
-  if (!Number.isInteger(n) || n < 1) throw new ApiError(400, "INVALID_PARAM", `${name} is not valid`);
+  if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647) throw new ApiError(400, "INVALID_PARAM", `${name} is not valid`);
   return n;
 };
 
 export function createApp(ctx: Ctx) {
   const app = new Hono();
-  const auth = (c: Context): Promise<Session> => sessionFromHeader(ctx, c.req.header("authorization"));
+  const auth = async (c: Context): Promise<Session> => {
+    const s = await sessionFromHeader(ctx, c.req.header("authorization"));
+    // A suspended creator can still read, but not submit, check in, appeal or change anything.
+    if (c.req.method !== "GET") {
+      const r = await one<{ is_suspended: boolean }>(ctx.db, "SELECT is_suspended FROM creators WHERE id=$1", [s.creatorId]);
+      if (r?.is_suspended) throw new ApiError(403, "SUSPENDED", "this account is suspended");
+    }
+    return s;
+  };
   const admin = (c: Context) => {
     if (c.req.header("x-admin-token") !== ctx.cfg.adminToken) throw new ApiError(401, "ADMIN_ONLY", "admin token required");
   };
 
+  // Postgres text cannot hold NUL characters: refuse them in the path and query up front.
+  app.use("*", async (c, next) => {
+    if (/%00/.test(c.req.url)) throw new ApiError(400, "INVALID_PARAM", "the request contains a NUL character");
+    await next();
+  });
   app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(","), allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
   // Rank and tier move at the 6-hour leaderboard sync: take it on the first request after each boundary,
   // so tier checks (campaign minimums, gates, smart engagement weights) never read a stale tier.
@@ -83,7 +101,9 @@ export function createApp(ctx: Ctx) {
       demoMode: ctx.cfg.demoMode,
       walletConnectProjectId: ctx.cfg.walletConnectProjectId,
       xSignIn: Boolean(ctx.cfg.x.clientId),
-      rloMode: ctx.chain.enabled ? "onchain" : ctx.cfg.allowSimulatedRlo ? "simulated" : "unavailable",
+      // Without a chain, $RLO is the in-app balance kept in the ledger.
+      rloMode: ctx.chain.enabled ? "onchain" : "balance",
+      rloBalance: Object.fromEntries(Object.entries(RLO_BALANCE).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
       panelMode: ctx.panel.mode,
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),
       faucet: ctx.cfg.faucetEnabled,
@@ -136,7 +156,7 @@ export function createApp(ctx: Ctx) {
   app.patch("/v1/creators/me", async (c) => c.json(await updateMe(ctx, await auth(c), await body(c))));
   app.get("/v1/creators/search", async (c) => c.json(await searchCreators(ctx, c.req.query("q") ?? "", Number(c.req.query("limit")) || undefined)));
   app.get("/v1/creators/:address", async (c) => c.json(await publicCreator(ctx, c.req.param("address")!)));
-  app.get("/v1/profiles/:key", async (c) => c.json(await publicProfile(ctx, decodeURIComponent(c.req.param("key")!))));
+  app.get("/v1/profiles/:key", async (c) => c.json(await publicProfile(ctx, c.req.param("key")!)));
   app.put("/v1/creators/me/media/:kind", async (c) => {
     const s = await auth(c);
     const kind = parseKind(c.req.param("kind"));

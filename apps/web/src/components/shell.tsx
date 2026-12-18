@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
-import { dateFull, shortAddr } from "@/lib/format";
+import { dateFull, rlo, shortAddr } from "@/lib/format";
 import { mediaSrc, profileHref } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
@@ -197,15 +197,20 @@ function WalletButton() {
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector('[aria-modal="true"]') && setMenu(false);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
   }, [menu]);
   if (!w.ready) return <div className="h-9 w-32" />;
   if (!w.address)
     return (
       <>
-        <Button size="sm" onClick={() => openWalletDialog()}>
-          Connect wallet
+        <Button size="sm" onClick={() => openWalletDialog()} aria-label="Connect wallet">
+          Connect<span className="max-[380px]:hidden">&nbsp;wallet</span>
         </Button>
       </>
     );
@@ -224,7 +229,7 @@ function WalletButton() {
         </button>
       )}
       <ConnectXModal open={xOpen} onClose={() => setXOpen(false)} />
-      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface pl-1 pr-1 text-sm sm:pr-2.5 lg:pr-1 xl:pr-2.5 ring-1 ring-inset ring-line transition-colors duration-[120ms] hover:ring-line-strong" aria-expanded={menu}>
+      <button onClick={() => setMenu((m) => !m)} className="flex h-9 items-center gap-2 rounded-[var(--radius-control)] bg-surface pl-1 pr-1 text-sm sm:pr-2.5 lg:pr-1 xl:pr-2.5 ring-1 ring-inset ring-line transition-colors duration-[120ms] hover:ring-line-strong" aria-expanded={menu} aria-label="Account menu">
         <Avatar seed={w.address} label={x?.handle ?? w.me?.displayName ?? "R"} src={mediaSrc(w.me?.avatarUrl)} size={28} />
         <span className="code hidden whitespace-nowrap text-[13px] text-muted sm:inline lg:hidden xl:inline">{shortAddr(w.address)}</span>
       </button>
@@ -242,6 +247,12 @@ function WalletButton() {
           <Link href="/flex" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Flex card
           </Link>
+          {w.me?.rlo.balanceAtto !== undefined && (
+            <Link href="/passport#rlo" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
+              <span>$RLO balance</span>
+              <span className="num text-[13px]">{rlo(w.me.rlo.balanceAtto)}</span>
+            </Link>
+          )}
           <div className="my-1 border-t border-line" />
           {x ? (
             <Link href="/passport#accounts" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm hover:bg-sunken">
@@ -328,7 +339,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
           <Link href="/" className="flex w-fit items-center gap-2 text-[17px] font-semibold tracking-[-0.03em]">
             <Mark />
-            RialFi
+            <span className="max-[359px]:sr-only">RialFi</span>
           </Link>
           <nav aria-label="Main" className="hidden h-14 items-stretch gap-6 lg:flex">
             {NAV.map((n) => (
@@ -342,7 +353,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </Link>
             ))}
           </nav>
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-end gap-1.5 min-[360px]:gap-2">
             <CreatorSearch />
             <ThemeSwitch />
             <WalletButton />

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
-import { SCORING, SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
+import { RLO_BALANCE, SCORING, SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
 import { api, ApiErr, type CampaignCard, type SubmissionDetail } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
@@ -21,6 +21,9 @@ interface Preflight {
   usesFreeVoucher: boolean;
   discountAppliedPct: number;
   passRefundAtto: string;
+  /** In-app balance: the flat submission fee and the balance it is taken from (null on-chain). */
+  feeAtto?: string;
+  balanceAtto?: string | null;
   warnings: string[];
   checks: Array<{ key: string; label: string; ok: boolean; detail?: string }>;
   submissionHash: Hex;
@@ -32,10 +35,18 @@ interface Preflight {
 }
 
 /** RialFi takes posts from X only. */
-function detect(url: string): "x_manual" | "other" | null {
+/** Adds https:// to a pasted link that has none, as people often copy x.com/... without it. */
+function normalizeUrl(raw: string): string {
+  const t = raw.trim();
+  return t && !/^[a-z][a-z0-9+.-]*:\/\//i.test(t) && /^(www\.|mobile\.)?(x|twitter)\.com\//i.test(t) ? `https://${t}` : t;
+}
+
+/** "x_manual" only for a link to one post (x.com/<handle>/status/<id>); "profile" for any other X link. */
+function detect(url: string): "x_manual" | "profile" | "other" | null {
   try {
-    const h = new URL(url.trim()).hostname.toLowerCase();
-    return /(^|\.)(x|twitter)\.com$/.test(h) ? "x_manual" : "other";
+    const u = new URL(normalizeUrl(url));
+    if (!/(^|\.)(x|twitter)\.com$/.test(u.hostname.toLowerCase())) return "other";
+    return /^\/[A-Za-z0-9_]{1,15}\/status(es)?\/\d+/.test(u.pathname) ? "x_manual" : "profile";
   } catch {
     return null;
   }
@@ -59,14 +70,37 @@ function Stepper({ step }: { step: 1 | 2 | 3 }) {
   );
 }
 
+/** What is wrong, for checks whose label describes the passing state. */
+function blockText(pf: Preflight): string {
+  const c = pf.checks.find((x) => x.key === pf.blockReason);
+  switch (pf.blockReason) {
+    case "new":
+      return "You already submitted this post";
+    case "duplicate":
+      return `It is too close to a post already submitted this epoch (${(pf.duplicateSimilarity * 100).toFixed(1)}% similar, the limit is 88%)`;
+    case "quota":
+      return `You reached the limit: ${pf.quota.dailyUsed} of ${pf.quota.dailyMax} today, ${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`;
+    case "balance":
+      return `Your $RLO balance does not cover the fee (${c?.detail ?? "balance too low"})`;
+    case "fresh":
+      return "The post is older than 14 days";
+    case "mention":
+      return "The post does not mention @RialoHQ";
+    default:
+      return c?.detail ?? c?.label ?? "A check did not pass";
+  }
+}
+
 const FIX_LINK: Record<string, { href: string; label: string }> = {
   owner: { href: "/passport#accounts", label: "Link the account in Passport" },
   campaign: { href: "/campaigns", label: "Choose another campaign" },
   tier: { href: "/campaigns", label: "See beginner campaigns" },
+  balance: { href: "/passport#rlo", label: "See your $RLO" },
 };
 
 function SubmitWizard() {
   const w = useWallet();
+  const points = w.config?.rloMode !== "onchain";
   const params = useSearchParams();
   const campaigns = useApi<CampaignCard[]>("/v1/campaigns");
   const [connectOpen, setConnectOpen] = useState(false);
@@ -88,7 +122,7 @@ function SubmitWizard() {
   const myHandle = w.me?.identities.find((i) => i.platform === platform)?.handle;
   const body = useMemo(
     () => ({
-      url: url.trim(),
+      url: normalizeUrl(url),
       campaignSlug: campaign || undefined,
       demoContent: demo && demoText.trim() ? { text: demoText.trim(), mediaDescriptions: demoMedia.trim() ? [demoMedia.trim()] : [], likes: 12, reposts: 3, replies: 2, impressions: 900, quotes: demoQuotes.trim() || undefined } : undefined,
     }),
@@ -122,7 +156,9 @@ function SubmitWizard() {
       <div className="grid gap-12 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:py-12">
         <div className="max-w-xl">
           <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Submit a post</h1>
-          <p className="mt-4 leading-relaxed text-muted">Paste the link to a post you wrote on X about Rialo. Your wallet is your RialFi account, and your first submission is free.</p>
+          <p className="mt-4 leading-relaxed text-muted">Paste the link to a post you wrote on X about Rialo. Your wallet is your RialFi account.{" "}
+            {w.config?.rloMode === "onchain" ? "Your first submission is free." : `Signing in with X adds ${rlo(RLO_BALANCE.welcomeGrant)} to your balance, and each post costs ${rlo(RLO_BALANCE.submitFee)}.`}
+          </p>
           <Button className="mt-8" size="lg" arrow onClick={() => setConnectOpen(true)}>
             Connect wallet
           </Button>
@@ -131,7 +167,7 @@ function SubmitWizard() {
         <ol data-fx="rows" className="border-t border-ink text-sm">
           {(
             [
-              ["Paste the link", "From your own X account, linked with a posted code.", "X only"],
+              ["Paste the link", "From your own X account, signed in with X.", "X only"],
               ["Automatic checks", `Duplicates and the limit of ${SCORING.quotas.dailyMax} posts a day are caught here, before anything is charged.`, "Free"],
               ["Four gates", "About Rialo, accurate, rules kept, original. A post must pass all four.", "4 of 4"],
               ["Three judges", `The median of three scores. Two more join past ${SCORING.escalationSpread} points apart.`, "Median"],
@@ -184,7 +220,8 @@ function SubmitWizard() {
       setResult({ id: res.submissionId, status: res.status });
     } catch (e) {
       const msg = e instanceof ApiErr ? e.message : (e as Error).message.split("\n")[0]!;
-      setErr(/insufficient|exceeds balance|ERC20InsufficientBalance/i.test(msg) ? "Not enough $RLO. Check in with $RLO for a half-price deposit, or use the test faucet in Passport." : msg);
+      const short = (e instanceof ApiErr && e.code === "INSUFFICIENT_RLO") || /insufficient|exceeds balance|ERC20InsufficientBalance/i.test(msg);
+      setErr(!short ? msg : points ? `Not enough $RLO for the ${rlo(pf.feeAtto ?? "0")} fee. Check in daily to earn more.` : "Not enough $RLO. Check in with $RLO for a half-price deposit, or use the test faucet in Passport.");
     } finally {
       setBusy(null);
     }
@@ -245,6 +282,7 @@ function SubmitWizard() {
                 </Notice>
               )}
               {detail.deposit.usedFreeVoucher && <p className="text-sm text-muted">This used your free submission, so no $RLO was charged.</p>}
+              {detail.deposit.feeAtto && detail.deposit.feeAtto !== "0" && <p className="text-sm text-muted">The {rlo(detail.deposit.feeAtto)} fee was paid from your balance. It is not refunded.</p>}
             </div>
           )}
         </Card>
@@ -287,6 +325,8 @@ function SubmitWizard() {
                     </Link>
                   </span>
                 )
+              ) : detected === "profile" ? (
+                <span className="text-amber">That is an X link, but not to a post. Open the post and copy its link: x.com/yourname/status/…</span>
               ) : detected === "other" ? (
                 <span className="text-amber">RialFi takes posts from X only. Paste a link like x.com/yourname/status/…</span>
               ) : (
@@ -366,17 +406,34 @@ function SubmitWizard() {
             <PanelHead title="If you submit" />
             <div data-fx="cols" className="mt-4 grid grid-cols-3 gap-4">
               <Metric label="Posts today" value={pf.quota.dailyUsed} unit={`of ${pf.quota.dailyMax}`} hint={`${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`} />
+              {points ? (
+                pf.eligible ? (
+                  <Metric label="Fee" value={rlo(pf.feeAtto ?? "0").replace(" $RLO", "")} unit="$RLO" hint={`Balance ${rlo(pf.balanceAtto ?? "0")}`} />
+                ) : (
+                  <Metric label="Fee" value="Nothing" text hint={`Balance ${rlo(pf.balanceAtto ?? "0")}`} />
+                )
+              ) : (
+              !pf.eligible ? (
+                <Metric label="Deposit" value="Nothing" text />
+              ) : (
               <Metric label="Deposit" value={pf.usesFreeVoucher ? "Free" : rlo(pf.requiresRloDepositAtto).replace(" $RLO", "")} unit={pf.usesFreeVoucher ? undefined : "$RLO"} text={pf.usesFreeVoucher} hint={pf.usesFreeVoucher ? "Free first post" : pf.discountAppliedPct > 0 ? `${pf.discountAppliedPct}% off from your check-in` : undefined} />
+              ))}
               <Metric label="Likely points" value={`${num(pf.estimate.lowPoints)}–${num(pf.estimate.highPoints)}`} hint="If all four gates pass" />
             </div>
             <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">
-              {pf.usesFreeVoucher ? "This uses your free submission, so no $RLO is charged." : `If the post passes all four gates, ${rlo(pf.passRefundAtto)} comes back. If it fails a gate, the deposit is kept.`}
+              {!pf.eligible
+                ? "Nothing is charged for this post."
+                : points
+                ? `Submitting takes ${rlo(pf.feeAtto ?? "0")} from your balance, whether or not the post passes. Over-limit posts and duplicates are recorded for free.`
+                : pf.usesFreeVoucher
+                  ? "This uses your free submission, so no $RLO is charged."
+                  : `If the post passes all four gates, ${rlo(pf.passRefundAtto)} comes back. If it fails a gate, the deposit is kept.`}
             </p>
           </Card>
 
           {!pf.eligible && pf.blockReason && (
             <Notice tone="red" title="This post cannot be submitted yet">
-              {pf.checks.find((c) => c.key === pf.blockReason)?.label}.{" "}
+              {blockText(pf)}.{" "}
               {FIX_LINK[pf.blockReason] && (
                 <Link className="font-semibold underline" href={FIX_LINK[pf.blockReason]!.href}>
                   {FIX_LINK[pf.blockReason]!.label}
@@ -402,8 +459,15 @@ function SubmitWizard() {
             {[
               ["Platform", PLATFORM_NAME[pf.platform]],
               ["Campaign", eligibleCampaigns.find((c) => c.slug === campaign)?.title ?? "None"],
-              ["Deposit", pf.usesFreeVoucher ? "Free first post" : rlo(pf.requiresRloDepositAtto)],
-              ...(!pf.usesFreeVoucher && pf.eligible ? [["Back if it passes", rlo(pf.passRefundAtto)]] : []),
+              ...(points
+                ? [
+                    ["Fee", pf.eligible ? rlo(pf.feeAtto ?? "0") : "Nothing"],
+                    ["Balance after", rlo(BigInt(pf.balanceAtto ?? "0") - (pf.eligible ? BigInt(pf.feeAtto ?? "0") : 0n))],
+                  ]
+                : [
+                    ["Deposit", !pf.eligible ? "Nothing" : pf.usesFreeVoucher ? "Free first post" : rlo(pf.requiresRloDepositAtto)],
+                    ...(!pf.usesFreeVoucher && pf.eligible ? [["Back if it passes", rlo(pf.passRefundAtto)]] : []),
+                  ]),
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 py-2.5">
                 <dt className="text-muted">{k}</dt>
@@ -423,7 +487,7 @@ function SubmitWizard() {
               Back
             </Button>
             <Button className="flex-1" size="lg" onClick={submit} loading={!!busy}>
-              {busy ?? (pf.usesFreeVoucher || !pf.eligible ? "Submit" : `Deposit ${rlo(pf.requiresRloDepositAtto)} and submit`)}
+              {busy ?? (points ? (pf.eligible ? `Pay ${rlo(pf.feeAtto ?? "0")} and submit` : "Submit") : pf.usesFreeVoucher || !pf.eligible ? "Submit" : `Deposit ${rlo(pf.requiresRloDepositAtto)} and submit`)}
             </Button>
           </div>
         </Card>

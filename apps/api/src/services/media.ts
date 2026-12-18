@@ -1,5 +1,5 @@
 import { ApiError, type Ctx } from "../context";
-import { one } from "../db";
+import { one, tx } from "../db";
 import type { Session } from "./auth";
 
 export type MediaKind = "avatar" | "cover";
@@ -31,14 +31,19 @@ export async function uploadMedia(ctx: Ctx, s: Session, kind: MediaKind, bytes: 
   if (bytes.length > MEDIA_LIMITS[kind]) throw new ApiError(413, "FILE_TOO_LARGE", `the ${kind} can be at most ${Math.round(MEDIA_LIMITS[kind] / 1024)} KB`);
   const mime = sniffImage(bytes);
   if (!mime) throw new ApiError(415, "UNSUPPORTED_IMAGE", "use a JPEG, PNG or WebP image");
-  const row = await one<{ id: string }>(
-    ctx.db,
-    "INSERT INTO creator_media(creator_id, kind, mime, bytes, byte_size) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-    [s.creatorId, kind, mime, Buffer.from(bytes), bytes.length],
-  );
-  await ctx.db.query(`UPDATE creators SET ${column(kind)}=$2, updated_at=NOW() WHERE id=$1`, [s.creatorId, row!.id]);
-  await ctx.db.query("DELETE FROM creator_media WHERE creator_id=$1 AND kind=$2 AND id<>$3", [s.creatorId, kind, row!.id]);
-  return { kind, url: mediaUrl(row!.id) };
+  // One upload at a time per creator, so parallel uploads cannot delete the image the profile points at.
+  const row = await tx(ctx.db, async (c) => {
+    await c.query("SELECT 1 FROM creators WHERE id=$1 FOR UPDATE", [s.creatorId]);
+    const r = await one<{ id: string }>(
+      c,
+      "INSERT INTO creator_media(creator_id, kind, mime, bytes, byte_size) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+      [s.creatorId, kind, mime, Buffer.from(bytes), bytes.length],
+    );
+    await c.query(`UPDATE creators SET ${column(kind)}=$2, updated_at=NOW() WHERE id=$1`, [s.creatorId, r!.id]);
+    await c.query("DELETE FROM creator_media WHERE creator_id=$1 AND kind=$2 AND id<>$3", [s.creatorId, kind, r!.id]);
+    return r!;
+  });
+  return { kind, url: mediaUrl(row.id) };
 }
 
 export async function removeMedia(ctx: Ctx, s: Session, kind: MediaKind) {
