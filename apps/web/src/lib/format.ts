@@ -15,6 +15,12 @@ export const pct = (bps: number) => `${(bps / 10_000).toLocaleString(LOCALE, { m
 /** Weight as a whole percentage, e.g. 0.35 → "35%". */
 export const weight = (w: number) => `${Math.round(w * 100)}%`;
 
+/** A date with its year, e.g. 17 Jan 2027. */
+export function dateFull(iso: string | null | undefined) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
+}
+
 export function dateShort(iso: string | null | undefined) {
   if (!iso) return "";
   return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });

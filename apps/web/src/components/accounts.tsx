@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
 import { openWalletDialog } from "@/lib/dialogs";
 import { mediaSrc } from "@/lib/api";
-import { shortAddr } from "@/lib/format";
+import { dateFull, shortAddr } from "@/lib/format";
 import { Avatar } from "./fx";
 import { Button, Card, PanelHead } from "./ui";
 import { ConnectX, DisconnectXModal, SwitchXModal, XMark } from "./connect-x";
@@ -43,7 +43,8 @@ export function ConnectedAccounts() {
   return (
     <Card>
       <PanelHead title="Connected accounts" id="accounts">
-        Your X account and points belong to this wallet. Only creators signed in with X are on the leaderboard.
+        Your X account and points belong to this wallet. Only creators signed in with X are on the leaderboard. An X account can move to another wallet once every {me.walletMove?.cooldownDays ?? 30} days
+        {me.walletMove?.nextMoveAt ? <>; yours can move again on {dateFull(me.walletMove.nextMoveAt)}.</> : "."}
       </PanelHead>
       <ul data-fx="rows" className="mt-4 divide-y divide-line rounded-[var(--radius-control)] border border-line">
         {x ? (

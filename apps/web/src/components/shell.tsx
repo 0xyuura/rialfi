@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWallet } from "@/lib/wallet";
-import { shortAddr } from "@/lib/format";
+import { dateFull, shortAddr } from "@/lib/format";
 import { mediaSrc, profileHref } from "@/lib/api";
 import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
@@ -104,9 +104,21 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
   return (
     <Modal open={open} onClose={onClose} title={switchFrom ? "Switch wallet" : "Connect a wallet"}>
       {switchFrom ? (
-        <p className="text-sm text-muted">
-          Pick the wallet, then the account in it. Each wallet is its own RialFi account: your X account, points and tier stay with <span className="code text-ink">{shortAddr(switchFrom)}</span>. One signature, no transaction.
-        </p>
+        <div className="space-y-2 text-sm text-muted">
+          <p>
+            Pick the wallet, then the account in it. Each wallet is its own RialFi account: your X account, points and tier stay with <span className="code text-ink">{shortAddr(switchFrom)}</span>. One signature, no transaction.
+          </p>
+          <p>
+            To bring your X account along, disconnect it here first, then sign in with X on the new wallet. An X account can move to another wallet once every {w.me?.walletMove?.cooldownDays ?? 30} days
+            {w.me?.walletMove?.nextMoveAt ? (
+              <>
+                : yours can move again on <b className="text-ink">{dateFull(w.me.walletMove.nextMoveAt)}</b>.
+              </>
+            ) : (
+              "."
+            )}
+          </p>
+        </div>
       ) : (
         <p className="text-sm text-muted">Your EVM wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
       )}

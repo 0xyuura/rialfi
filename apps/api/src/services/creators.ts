@@ -4,7 +4,7 @@ import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import type { Session } from "./auth";
 import { checkinStatus } from "./checkin";
-import { listIdentities } from "./identities";
+import { WALLET_MOVE_COOLDOWN_DAYS, X_OAUTH, listIdentities, nextWalletMove } from "./identities";
 import { COUNTED } from "./epoch-close";
 import { epochIdAt } from "./epochs";
 import { liveMindshare, standing } from "./tiers";
@@ -102,7 +102,15 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
 export async function me(ctx: Ctx, s: Session) {
   const c = (await one<Record<string, unknown>>(ctx.db, "SELECT * FROM creators WHERE id=$1", [s.creatorId]))!;
   const [p, checkin, balance] = await Promise.all([profile(ctx, c), checkinStatus(ctx, s), ledgerSummary(ctx, s.creatorId)]);
-  return { ...p, checkin, rlo: balance, onboarding: { walletConnected: true, identityLinked: p.identities.length > 0, firstSubmission: Boolean(await one(ctx.db, "SELECT 1 FROM submissions WHERE creator_id=$1 LIMIT 1", [s.creatorId])) } };
+  // When the connected X account may next move to another wallet (null: it may move now).
+  const x = await one<{ platform_user_id: string }>(
+    ctx.db,
+    `SELECT platform_user_id FROM social_identities WHERE creator_id=$1 AND platform='x_manual' AND is_active AND proof_method='${X_OAUTH}' ORDER BY verified_at DESC LIMIT 1`,
+    [s.creatorId],
+  );
+  const next = x ? await nextWalletMove(ctx, "x_manual", x.platform_user_id) : null;
+  const walletMove = { cooldownDays: WALLET_MOVE_COOLDOWN_DAYS, nextMoveAt: next?.toISOString() ?? null };
+  return { ...p, checkin, rlo: balance, walletMove, onboarding: { walletConnected: true, identityLinked: p.identities.length > 0, firstSubmission: Boolean(await one(ctx.db, "SELECT 1 FROM submissions WHERE creator_id=$1 LIMIT 1", [s.creatorId])) } };
 }
 
 export async function updateMe(ctx: Ctx, s: Session, body: { displayName?: string; referrer?: string }) {

@@ -16,6 +16,22 @@ export interface LinkProof {
 /** The proof method of an X account authorized on X. Only these accounts count on the board. */
 export const X_OAUTH = "x_oauth2";
 
+/** An X account may change wallets once in this many days. The first move is free. */
+export const WALLET_MOVE_COOLDOWN_DAYS = 30;
+const COOLDOWN_MS = WALLET_MOVE_COOLDOWN_DAYS * 86_400_000;
+
+/** When this X account may next move to another wallet, or null if it may move now. */
+export async function nextWalletMove(ctx: Ctx, platform: SocialPlatform, platformUserId: string): Promise<Date | null> {
+  const last = await one<{ moved_at: Date }>(
+    ctx.db,
+    "SELECT moved_at FROM identity_wallet_moves WHERE platform=$1 AND platform_user_id=$2 ORDER BY moved_at DESC LIMIT 1",
+    [platform, platformUserId],
+  );
+  if (!last) return null;
+  const next = new Date(last.moved_at.getTime() + COOLDOWN_MS);
+  return next > ctx.now() ? next : null;
+}
+
 /**
  * Stores a proven account for a creator. One X account per creator: linking another retires the old one.
  * An account another wallet linked earlier without X sign-in gives way to the wallet that authorized it on X.
@@ -26,8 +42,18 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
     "SELECT id, creator_id, proof_method, is_active FROM social_identities WHERE platform=$1 AND platform_user_id=$2",
     [platform, proof.platformUserId],
   );
+  // An X account that another wallet authorized on X, and that is now free, is moving wallets: once every 30 days.
+  let movedFrom: string | null = null;
   if (taken && taken.creator_id !== creatorId) {
     if (taken.is_active && taken.proof_method === X_OAUTH) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
+    if (taken.proof_method === X_OAUTH) {
+      const next = await nextWalletMove(ctx, platform, proof.platformUserId);
+      if (next)
+        throw new ApiError(429, "WALLET_COOLDOWN", `this X account changed wallets in the last ${WALLET_MOVE_COOLDOWN_DAYS} days; it can move again on ${next.toISOString().slice(0, 10)}`, {
+          nextMoveAt: next.toISOString(),
+        });
+      movedFrom = taken.creator_id;
+    }
     // Free the key for the authorized owner; the old row stays on record for its posts.
     await ctx.db.query("UPDATE social_identities SET is_active=FALSE, platform_user_id=$2 WHERE id=$1", [taken.id, `retired:${taken.id}`]);
   }
@@ -47,6 +73,15 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
      RETURNING id`,
     [creatorId, platform, proof.platformUserId, proof.handle, proof.proofMethod, proof.evidenceHash, ctx.now(), proof.displayName ?? null, proof.avatarUrl ?? null],
   );
+
+  if (movedFrom)
+    await ctx.db.query("INSERT INTO identity_wallet_moves(platform, platform_user_id, from_creator_id, to_creator_id, moved_at) VALUES ($1,$2,$3,$4,$5)", [
+      platform,
+      proof.platformUserId,
+      movedFrom,
+      creatorId,
+      ctx.now(),
+    ]);
 
   let onchainCalldata: Hex | null = null;
   let attestation: Hex | null = null;

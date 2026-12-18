@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useWallet } from "@/lib/wallet";
+import { dateFull } from "@/lib/format";
 import { Button, Modal, Notice, cx } from "./ui";
 
 /** The X mark, drawn from X's brand asset. */
@@ -94,7 +95,7 @@ export function SwitchXModal({ open, onClose, handle }: { open: boolean; onClose
         </li>
         <li className="flex gap-3">
           <span className="code grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-xs">2</span>
-          <span>Come back and continue. The new account replaces @{handle} on this wallet, and @{handle} is free for another wallet.</span>
+          <span>Come back and continue. The new account replaces @{handle} on this wallet.</span>
         </li>
       </ol>
       <div className="mt-6 flex flex-wrap gap-2">
@@ -133,7 +134,7 @@ export function DisconnectXModal({ open, onClose, handle }: { open: boolean; onC
       <ul className="list-disc space-y-2 pl-5 text-sm text-muted">
         <li>Your scored posts and points stay on record.</li>
         <li>You leave the leaderboard at the next sync, and new posts are not scored until you sign in with X again.</li>
-        <li>Any wallet can then sign in with @{handle}, this one included.</li>
+        <li>You can sign in with @{handle} again here at any time. Moving it to another wallet is allowed once every 30 days.</li>
       </ul>
       <div className="mt-6 flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onClose}>
@@ -152,7 +153,8 @@ const RETURN_TEXT: Record<string, { tone: "teal" | "amber" | "red"; text: string
   connected: { tone: "teal", text: "X is connected. Your scored posts count from the next leaderboard sync." },
   same: { tone: "amber", text: "X sent back the same account. To use another one, switch accounts on x.com first, then try again." },
   cancelled: { tone: "amber", text: "You cancelled on X, so nothing was connected." },
-  taken: { tone: "red", text: "That X account is already connected to another wallet." },
+  taken: { tone: "red", text: "That X account is already connected to another wallet. Disconnect it there first." },
+  cooldown: { tone: "amber", text: "That X account changed wallets in the last 30 days. An X account can move to another wallet once every 30 days." },
   expired: { tone: "amber", text: "That sign-in had expired. Start again with Connect X." },
   failed: { tone: "red", text: "X did not finish the sign-in. Try again." },
   refused: { tone: "red", text: "X did not finish the sign-in. Try again." },
@@ -162,12 +164,16 @@ const RETURN_TEXT: Record<string, { tone: "teal" | "amber" | "red"; text: string
 export function XReturn() {
   const w = useWallet();
   const [status, setStatus] = useState<string | null>(null);
+  const [until, setUntil] = useState<string | null>(null);
   useEffect(() => {
     const u = new URL(window.location.href);
     const x = u.searchParams.get("x");
     if (!x || !RETURN_TEXT[x]) return;
     setStatus(x);
+    const t = u.searchParams.get("until");
+    setUntil(t && !Number.isNaN(Date.parse(t)) ? t : null);
     u.searchParams.delete("x");
+    u.searchParams.delete("until");
     window.history.replaceState(null, "", u.pathname + u.search + u.hash);
   }, []);
   useEffect(() => {
@@ -187,7 +193,11 @@ export function XReturn() {
     <div role="status" className="fx-rise fixed inset-x-0 bottom-5 z-50 mx-auto flex w-[min(92vw,30rem)] items-start gap-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
       <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", m.tone === "teal" ? "bg-teal" : m.tone === "amber" ? "bg-amber" : "bg-red")} />
       <p className="flex-1">
-        {handle && status === "same" ? (
+        {status === "cooldown" && until ? (
+          <>
+            That X account changed wallets in the last 30 days. It can move to this wallet on <b>{dateFull(until)}</b>.
+          </>
+        ) : handle && status === "same" ? (
           <>
             X sent back <b>@{handle}</b> again. To use another account, switch accounts on x.com first, then try again.
           </>

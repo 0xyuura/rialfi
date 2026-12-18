@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 /** The outline a panel draws around itself the first time it comes into view (DESIGN.md, revision 7). */
@@ -199,6 +200,14 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 }
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#05070a]/60 sm:items-center sm:p-4">

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "@rialfi/core";
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
-import { StubEvaluator, call, linkX, login, setupHarness, signInWithX, type User } from "./helpers";
+import { StubEvaluator, call, linkX, login, setupHarness, signInWithX, xIdFor, type User } from "./helpers";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;
@@ -166,6 +166,22 @@ describe("AC-01 identity binding: Sign in with X", () => {
     // ...but can once it is disconnected.
     expect((await signInWithX(h.app, ivy, { as: "hal2" })).location).toContain("x=connected");
     expect((await call(h.app, "GET", "/v1/profiles/hal2")).json.address.toLowerCase()).toBe(ivy.account.address.toLowerCase());
+
+    // That was hal2's one wallet change for 30 days: it cannot go back to hal until then.
+    const ivyMe = await call(h.app, "GET", "/v1/creators/me", { token: ivy.token });
+    expect(ivyMe.json.walletMove).toEqual({ cooldownDays: 30, nextMoveAt: new Date(h.clock.now().getTime() + 30 * 86_400_000).toISOString() });
+    expect((await call(h.app, "GET", "/v1/creators/me", { token: hal.token })).json.walletMove).toEqual({ cooldownDays: 30, nextMoveAt: null });
+    await call(h.app, "DELETE", "/v1/identities/x", { token: ivy.token });
+    const back = new URL((await signInWithX(h.app, hal, { as: "hal2" })).location!);
+    expect(back.searchParams.get("x")).toBe("cooldown");
+    expect(back.searchParams.get("until")).toBe(ivyMe.json.walletMove.nextMoveAt);
+    expect((await call(h.app, "GET", "/v1/identities", { token: hal.token })).json).toEqual([]);
+    // Signing it back in on the same wallet is not a move.
+    expect((await signInWithX(h.app, ivy, { as: "hal2" })).location).toContain("x=connected");
+    await call(h.app, "DELETE", "/v1/identities/x", { token: ivy.token });
+    // 30 days on, it may move again.
+    await h.db.query("UPDATE identity_wallet_moves SET moved_at = moved_at - interval '30 days' WHERE platform_user_id=$1", [xIdFor("hal2")]);
+    expect((await signInWithX(h.app, hal, { as: "hal2" })).location).toContain("x=connected");
   });
 
   it("searches creators signed in with X by username or display name", async () => {

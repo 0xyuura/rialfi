@@ -132,9 +132,10 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
     [q.state],
   );
   if (!st) throw new ApiError(400, "STATE_UNKNOWN", "this sign-in link was already used or never started here");
-  const back = (status: string) => {
+  const back = (status: string, until?: string) => {
     const u = new URL(st.return_to);
     u.searchParams.set("x", status);
+    if (until) u.searchParams.set("until", until);
     return u.toString();
   };
   if (st.expires_at < ctx.now()) return back("expired");
@@ -160,6 +161,7 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
     });
     return back(same ? "same" : "connected");
   } catch (e) {
+    if (e instanceof ApiError && e.code === "WALLET_COOLDOWN") return back("cooldown", String(e.details?.nextMoveAt ?? ""));
     if (e instanceof ApiError) return back(e.code === "ALREADY_CLAIMED" ? "taken" : "failed");
     throw e;
   }

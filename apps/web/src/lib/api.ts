@@ -196,6 +196,8 @@ export interface Me {
   /** Signed in with X: only these accounts count on the board. */
   xAuthorized: boolean;
   xName: string | null;
+  /** The X account may change wallets once every cooldownDays; nextMoveAt is null when it may move now. */
+  walletMove?: { cooldownDays: number; nextMoveAt: string | null };
   memberNumber: number | null;
   scoredPosts: number;
   memberSince: string;
