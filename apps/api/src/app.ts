@@ -107,7 +107,7 @@ export function createApp(ctx: Ctx) {
       panelMode: ctx.panel.mode,
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),
       faucet: ctx.cfg.faucetEnabled,
-      chain: ctx.chain.deployment ? { ...ctx.chain.deployment, rpcUrl: ctx.cfg.rpcUrl } : null,
+      chain: ctx.chain.deployment ? { ...ctx.chain.deployment, rpcUrl: ctx.cfg.rpcUrl, treasury: ctx.chain.treasury } : null,
       rlo: Object.fromEntries(Object.entries(RLO_CONFIG).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
       platforms: ENABLED_PLATFORMS,
       tiers: TIERS.map((t) => ({ id: t.id, name: t.name, topPct: t.id === 0 ? null : t.topPct, perks: t.perks })),

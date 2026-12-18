@@ -18,7 +18,7 @@ import {
 import { ApiError, type Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
 import type { Session } from "./auth";
-import { activeX, balanceMode, payCheckinReward } from "./rlo";
+import { activeX, onchainRlo, payCheckinReward } from "./rlo";
 
 export const checkinMessage = (address: string, day: string) => `RialFi daily check-in\nWallet: ${address}\nUTC day: ${day}\n(Free: no transaction, no fee)`;
 
@@ -60,7 +60,7 @@ export async function checkinStatus(ctx: Ctx, s: Session) {
   );
   const todayRow = hist.find((h) => h.day === today);
   const boosted = todayRow?.mode === "rlo_boosted";
-  const points = balanceMode(ctx);
+  const points = true;
   return {
     checkedInToday: Boolean(todayRow),
     todayMode: todayRow?.mode ?? null,
@@ -87,7 +87,7 @@ export async function checkinStatus(ctx: Ctx, s: Session) {
 }
 
 /** Applies a check-in inside an open transaction. Returns null if already checked in today. */
-export async function applyCheckinTx(q: Queryable, creatorId: string, today: string, mode: CheckinMode, amountAtto: bigint, txHash: Hex | null, opts: { balance?: boolean } = {}) {
+export async function applyCheckinTx(q: Queryable, creatorId: string, today: string, mode: CheckinMode, amountAtto: bigint, txHash: Hex | null, opts: { balance?: boolean; onchain?: boolean } = {}) {
   const r = await streak(q, creatorId, true);
   let out;
   try {
@@ -113,31 +113,22 @@ export async function applyCheckinTx(q: Queryable, creatorId: string, today: str
     await q.query("INSERT INTO rlo_ledger(creator_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,'checkin_deposit',$2,$3)", [creatorId, (-amountAtto).toString(), txHash]);
   }
   // The day's first check-in (signed or through a submission) pays the $RLO reward.
-  const rewardAtto = opts.balance ? await payCheckinReward(q, creatorId, today) : 0n;
+  const rewardAtto = opts.balance ? await payCheckinReward(q, creatorId, today, Boolean(opts.onchain)) : 0n;
   return { ...out, rewardAtto };
 }
 
 export async function doCheckin(ctx: Ctx, s: Session, body: { mode: CheckinMode; signature?: Hex; txHash?: Hex }) {
   const today = utcDay(ctx.now());
-  let amount = 0n;
-  let txHash: Hex | null = null;
+  // The boosted (staked) check-in is retired: every check-in is free and pays the $RLO reward.
+  const amount = 0n;
+  const txHash: Hex | null = null;
 
   if (body.mode === "free_sig") {
     if (!body.signature) throw new ApiError(400, "SIGNATURE_REQUIRED", "sign the check-in message first");
     const ok = await verifyMessage({ address: s.address, message: checkinMessage(s.address, today), signature: body.signature }).catch(() => false);
     if (!ok) throw new ApiError(401, "BAD_SIGNATURE", "check-in signature is not valid");
   } else if (body.mode === "rlo_boosted") {
-    if (balanceMode(ctx)) throw new ApiError(400, "BOOSTED_OFF", "boosted check-in needs a chain connection; the daily check-in is free and pays $RLO");
-    if (ctx.chain.enabled) {
-      if (!body.txHash) throw new ApiError(400, "TX_REQUIRED", "send the $RLO check-in transaction first");
-      const v = await ctx.chain.verifyBoostedCheckIn(body.txHash, s.address, dayIndex(today)).catch((e) => {
-        throw new ApiError(422, "TX_INVALID", (e as Error).message);
-      });
-      amount = v.amount;
-      txHash = body.txHash;
-    } else if (ctx.cfg.allowSimulatedRlo) {
-      amount = RLO_CONFIG.checkinStake;
-    } else throw new ApiError(503, "CHAIN_UNAVAILABLE", "$RLO check-in needs a chain connection");
+    throw new ApiError(400, "BOOSTED_OFF", "the daily check-in is free and pays $RLO; there is no boosted check-in");
   } else throw new ApiError(400, "INVALID_MODE", "unknown check-in mode");
 
   return tx(ctx.db, async (c) => {
@@ -157,7 +148,7 @@ export async function doCheckin(ctx: Ctx, s: Session, body: { mode: CheckinMode;
       }
       throw new ApiError(409, "ALREADY_CHECKED_IN", "you already checked in today");
     }
-    const out = await applyCheckinTx(c, s.creatorId, today, body.mode, amount, txHash, { balance: balanceMode(ctx) });
+    const out = await applyCheckinTx(c, s.creatorId, today, body.mode, amount, txHash, { balance: true, onchain: onchainRlo(ctx) });
     if (!out) throw new ApiError(409, "ALREADY_CHECKED_IN", "you already checked in today");
     return {
       utcDay: today,

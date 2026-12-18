@@ -2,7 +2,7 @@
  * 48h appeals / challenges (spec AC-08). $RLO bond → 5-model re-evaluation → upheld (bond + bonus back, scores amended)
  * or rejected (bond slashed: 50% incentive pool, 50% treasury).
  */
-import { balanceMode, spendRlo } from "./rlo";
+import { spendRlo } from "./rlo";
 import { keccak256, stringToHex } from "viem";
 import { RLO_CONFIG, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
@@ -81,7 +81,7 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
     });
     onchainId = v.disputeId;
     txHash = body.txHash;
-  } else if (!balanceMode(ctx) && !ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO appeal bond needs a chain connection");
+  }
 
   const id = await tx(ctx.db, async (c) => {
     const row = await one<{ id: string }>(
@@ -93,7 +93,7 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
     // Only one open appeal per post, even when several arrive at once.
     const flipped = await c.query("UPDATE submissions SET status='disputed' WHERE id=$1 AND status<>'disputed'", [s.id]);
     if (!flipped.rowCount) throw new ApiError(409, "DISPUTE_EXISTS", "this submission already has an open appeal");
-    if (balanceMode(ctx)) await spendRlo(c, sess.creatorId, bond, "dispute_bond", s.id as string);
+    if (!ctx.chain.enabled) await spendRlo(c, sess.creatorId, bond, "dispute_bond", s.id as string);
     else await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_bond',$3,$4)", [
       sess.creatorId,
       s.id,

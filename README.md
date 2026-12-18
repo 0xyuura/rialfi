@@ -42,7 +42,10 @@ every page says so.
    - `JWT_SECRET`, `ADMIN_TOKEN`: if unset, random values are generated on first start and kept in the `app_secrets` table.
    - `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY`: use the real 3-model panel instead of the offline judges.
    - `DEMO_MODE=0`: fetch posts from the platforms instead of typed snapshots.
-   - `RPC_URL`, `CHAIN_ID`, `SCORER_PRIVATE_KEY` with a committed `contracts/deployments/<chainId>.json`: real `$RLO` on a public chain.
+   - `RPC_URL`, `SCORER_PRIVATE_KEY` and `DEPLOYMENT_JSON` (the content of `contracts/deployments/<chainId>.json`): real `$RLO` on a public chain.
+     The live site runs on Base Sepolia (`contracts/deployments/84532.json`). The scorer key sends the welcome grant and
+     check-in rewards from its $RLO and pays their gas, so keep it funded with Base Sepolia ETH; creators pay the gas
+     of their own fee transfers.
 
 ## Quick start, step by step (local, fully on-chain on anvil)
 
@@ -103,7 +106,7 @@ pnpm --filter @rialfi/api epoch:close -- --finalize
 | `PORT`, `CORS_ORIGIN` | `8787`, `http://localhost:3000` |
 | `JWT_SECRET`, `ADMIN_TOKEN` | session signing; `x-admin-token` for campaign create / epoch admin routes |
 | `EPOCH_GENESIS` | start of epoch 1 (14-day epochs) |
-| `RPC_URL`, `CHAIN_ID`, `SCORER_PRIVATE_KEY`, `DEPLOYMENT_FILE`, `TREASURY_ADDRESS` | on-chain mode (written by `chain:local`) |
+| `RPC_URL`, `SCORER_PRIVATE_KEY` and `DEPLOYMENT_JSON` (or `CHAIN_ID` / `DEPLOYMENT_FILE`) | on-chain mode: $RLO is the ERC-20 token. Grants and check-in rewards are sent from the scorer key; post fees are wallet transfers to the deployment's `Treasury` (the scorer when absent). Without them $RLO is an in-app balance |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY` (or `OPEN_WEIGHTS_API_KEY` + `OPEN_WEIGHTS_BASE_URL`) | real 3-model panel |
 | `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override model ids (Claude: `claude-sonnet-5-5` panel, `claude-opus-5-5` escalation) |
 | `FARCASTER_HUB_URL`, `DEFAULT_KB` | adapter hub, default knowledge base |

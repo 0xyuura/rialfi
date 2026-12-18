@@ -1,4 +1,4 @@
-import { ensureWelcome } from "./rlo";
+import { ensureWelcome, pendingPayouts, spendableRlo } from "./rlo";
 import { getAddress, isAddress } from "viem";
 import { ONE_RLO, TIERS, pointsSplit, tierName, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
@@ -239,6 +239,10 @@ export async function ledgerSummary(ctx: Ctx, creatorId: string) {
     [creatorId],
   );
   const held = await one<{ atto: string }>(ctx.db, "SELECT COALESCE(SUM(deposit_atto),0)::text AS atto FROM submissions WHERE creator_id=$1 AND deposit_status='held'", [creatorId]);
+  // On chain the wallet holds the $RLO; grants and rewards not sent yet are "on the way".
+  const onchain = ctx.chain.enabled;
+  const address = onchain ? (await one<{ a: Hex }>(ctx.db, "SELECT rialo_address AS a FROM creators WHERE id=$1", [creatorId]))?.a : null;
+  const wallet = onchain && address ? await spendableRlo(ctx, creatorId, address).catch(() => null) : null;
   return {
     netAtto: r!.net,
     depositedAtto: r!.deposited,
@@ -247,8 +251,11 @@ export async function ledgerSummary(ctx: Ctx, creatorId: string) {
     heldAtto: held!.atto,
     slashedAtto: slashed!.atto,
     slashedCount: slashed!.n,
-    mode: ctx.chain.enabled ? "onchain" : "balance",
-    balanceAtto: r!.net,
+    mode: onchain ? "onchain" : "balance",
+    /** On chain: the wallet's token balance (null when the network could not be read). */
+    balanceAtto: onchain ? (wallet?.toString() ?? null) : r!.net,
+    incomingAtto: onchain ? (await pendingPayouts(ctx.db, creatorId)).toString() : "0",
+    chainId: ctx.chain.deployment?.chainId ?? null,
     earnedAtto: r!.earned,
     spentAtto: r!.spent,
     tokenAddress: ctx.chain.deployment?.RloToken ?? null,
@@ -258,8 +265,10 @@ export async function ledgerSummary(ctx: Ctx, creatorId: string) {
 export async function ledger(ctx: Ctx, s: Session) {
   const entries = await many(
     ctx.db,
-    `SELECT l.id, l.tx_type, l.amount_atto::text AS amount_atto, l.onchain_tx_hash, l.created_at, l.submission_id, left(sub.content_text, 80) AS excerpt
-     FROM rlo_ledger l LEFT JOIN submissions sub ON sub.id=l.submission_id WHERE l.creator_id=$1 ORDER BY l.created_at DESC LIMIT 100`,
+    `SELECT l.id, l.tx_type, l.amount_atto::text AS amount_atto, COALESCE(l.onchain_tx_hash, p.tx_hash) AS onchain_tx_hash, p.status AS payout_status,
+       l.created_at, l.submission_id, left(sub.content_text, 80) AS excerpt
+     FROM rlo_ledger l LEFT JOIN submissions sub ON sub.id=l.submission_id LEFT JOIN rlo_payouts p ON p.ledger_id=l.id
+     WHERE l.creator_id=$1 ORDER BY l.created_at DESC LIMIT 100`,
     [s.creatorId],
   );
   return { summary: await ledgerSummary(ctx, s.creatorId), entries };

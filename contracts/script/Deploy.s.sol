@@ -65,6 +65,7 @@ contract Deploy is Script {
         vm.serializeAddress(k, "CampaignVault", address(vault));
         vm.serializeAddress(k, "DisputeModule", address(dispute));
         vm.serializeAddress(k, "DailyCheckIn", address(checkin));
+        vm.serializeAddress(k, "Treasury", treasury);
         string memory json = vm.serializeAddress(k, "SubmissionFeeEscrow", address(escrow));
         vm.writeJson(json, string.concat("./deployments/", vm.toString(block.chainid), ".json"));
         console2.log("RialFi deployed. RLO:", address(rlo));

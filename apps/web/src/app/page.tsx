@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { RLO_BALANCE, RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS, TOP_TIER } from "@rialfi/core/client";
-import { useWallet } from "@/lib/wallet";
+import { chainName, useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking } from "@/lib/api";
 import { dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
@@ -16,10 +16,6 @@ import { ConnectXModal } from "@/components/connect-x";
 import { Opening, type EpochNow } from "@/components/opening/opening";
 import { Arrow, Button, ButtonLink, Card, Metric, PanelHead, Skeleton, TextLink, cx } from "@/components/ui";
 
-const BPS = 10_000n;
-const deposit = RLO_CONFIG.baseSubmitFee;
-const refund = (deposit * RLO_CONFIG.passRefundBps) / BPS;
-const boostedDeposit = (deposit * (BPS - RLO_CONFIG.boostedDiscountBps)) / BPS;
 const W = SCORING.qualWeights;
 
 /* ------------------------------------------------------------------ visitor */
@@ -209,24 +205,16 @@ function HowScoring() {
 /** The fee schedule, set like one: what happens, then the amount, aligned on the right. */
 function Costs() {
   const w = useWallet();
-  // Without a chain (how RialFi runs), $RLO is the in-app balance: earned by joining and checking in, spent to submit.
-  const points = w.config?.rloMode !== "onchain";
+  // $RLO is earned by joining and checking in and spent to submit: an in-app balance, or the token on chain.
+  const onchain = w.config?.rloMode === "onchain";
   const B = RLO_BALANCE;
-  const balanceRows: Array<[string, string, string, boolean?]> = [
-    ["Sign in with X", `+${rlo(B.welcomeGrant)}`, "Your starting balance. Once per X account and once per wallet.", true],
+  const rows: Array<[string, string, string, boolean?]> = [
+    ["Sign in with X", `+${rlo(B.welcomeGrant)}`, `${onchain ? "Sent to your wallet" : "Your starting balance"}. Once per X account and once per wallet.`, true],
     ["Daily check-in", `+${B.checkinRewardMin} to ${B.checkinRewardMax} $RLO`, "A random amount, once a day, with X signed in. Submitting a post counts as the day's check-in.", true],
-    ["Each post you submit", rlo(B.submitFee), "Fee from your balance when the post goes to the judges. It is not refunded, pass or fail."],
+    ["Each post you submit", rlo(B.submitFee), `${onchain ? "A transfer from your wallet" : "Fee from your balance"} when the post goes to the judges. It is not refunded, pass or fail.`],
     ["Duplicates, posts over the limit", "Nothing", `Caught before any judge runs. The limit is ${SCORING.quotas.dailyMax} posts a day, ${SCORING.quotas.weeklyMax} a week.`],
     ["Appealing a score", rlo(RLO_CONFIG.disputeBond), "Bond. Five judges look again; if they agree with you, it comes back with a bonus of up to 50%."],
   ];
-  const chainRows: Array<[string, string, string, boolean?]> = [
-    ["Your first post", "Free", "Every new account gets one free submission.", true],
-    ["Each post after that", rlo(deposit), `Deposit. ${rlo(refund)} comes back if the post passes all four gates; if it fails, half is burned and half goes to the appeal pool.`],
-    ["On a day you check in", rlo(boostedDeposit), `Deposit with the check-in discount. Checking in stakes ${rlo(RLO_CONFIG.checkinStake)}, returned after 7 days in a row.`],
-    ["Duplicates, posts over the limit", "Nothing", `Caught before any judge runs. The limit is ${SCORING.quotas.dailyMax} posts a day, ${SCORING.quotas.weeklyMax} a week.`],
-    ["Appealing a score", rlo(RLO_CONFIG.disputeBond), "Bond. Five judges look again; if they agree with you, it comes back with a bonus of up to 50%."],
-  ];
-  const rows = points ? balanceRows : chainRows;
   return (
     <section aria-labelledby="costs" className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
       <div>
@@ -234,9 +222,9 @@ function Costs() {
           What it costs
         </h2>
         <p className="mt-4 max-w-sm leading-relaxed text-muted">
-          {points
-            ? "$RLO is a balance inside RialFi. You earn it by joining and checking in, and spend it to submit, so every post costs its author something. Nothing is charged until the automatic checks pass."
-            : "The deposit keeps spam out. A post that passes gets most of it back, and nothing is charged until the automatic checks pass."}
+          {onchain
+            ? `$RLO is a token on ${chainName(w.config?.chain?.chainId)}. You earn it by joining and checking in, and spend it to submit, so every post costs its author something. Nothing is charged until the automatic checks pass.`
+            : "$RLO is a balance inside RialFi. You earn it by joining and checking in, and spend it to submit, so every post costs its author something. Nothing is charged until the automatic checks pass."}
         </p>
       </div>
       <table className="w-full border-t border-ink text-sm">
@@ -293,7 +281,7 @@ function GettingStarted({ me }: { me: Me }) {
   const steps = [
     { t: "Connect an EVM wallet", done: true, href: null, cta: null },
     { t: "Sign in with X", done: me.xAuthorized, href: null, cta: "Connect X" },
-    { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/submit", cta: me.rlo.mode === "onchain" ? "Submit, free" : "Submit a post" },
+    { t: "Submit your first post", done: me.onboarding.firstSubmission, href: "/submit", cta: "Submit a post" },
   ];
   const next = steps.find((s) => !s.done);
   return (

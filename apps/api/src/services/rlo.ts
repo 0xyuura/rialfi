@@ -1,18 +1,31 @@
 /**
- * In-app $RLO balance. With no chain connected (how RialFi runs today), $RLO is a balance kept in
- * rlo_ledger: the welcome grant and check-in rewards add to it, the submission fee, refresh fee and
- * appeal bond take from it. Spending locks the creator row so two requests cannot both spend the same $RLO.
+ * The $RLO economy: a 500 $RLO welcome grant (wallet + X), a 1-10 $RLO daily check-in reward and a
+ * 120 $RLO fee per post. It runs in one of two ways:
+ *  - on chain (RPC_URL, SCORER_PRIVATE_KEY and a deployment set): $RLO is the ERC-20 token. Grants and
+ *    rewards are queued in rlo_payouts and sent from the treasury key; fees are transfers the creator
+ *    sends from their wallet to the treasury, checked from the receipt and usable once.
+ *  - in-app (no chain): $RLO is a balance kept in rlo_ledger. Spending locks the creator row so two
+ *    requests cannot both spend the same $RLO.
+ * rlo_ledger records every movement in both modes; on chain the wallet balance is what counts.
  */
 import { randomInt } from "node:crypto";
-import { RLO_BALANCE, formatRlo, type SocialPlatform } from "@rialfi/core";
+import { RLO_BALANCE, formatRlo, type Hex, type SocialPlatform } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
-import { one, tx, type Queryable } from "../db";
+import { one, many, tx, type Queryable } from "../db";
 import { X_OAUTH } from "./identities";
 
 export type RloSpend = "submission_fee" | "engagement_refresh_fee" | "dispute_bond";
 
-/** True when $RLO is the in-app balance (no chain connected). */
-export const balanceMode = (ctx: Ctx) => !ctx.chain.enabled;
+/** True when $RLO lives on chain (the ERC-20 token), false for the in-app balance. */
+export const onchainRlo = (ctx: Ctx) => ctx.chain.enabled;
+
+/** The creator's spendable $RLO: the wallet's token balance on chain, the ledger sum in-app. */
+export async function spendableRlo(ctx: Ctx, creatorId: string, address: Hex): Promise<bigint> {
+  if (!onchainRlo(ctx)) return rloBalance(ctx.db, creatorId);
+  return ctx.chain.rloBalanceOf(address).catch(() => {
+    throw new ApiError(503, "CHAIN_UNAVAILABLE", "could not read your $RLO balance from the network, try again in a moment");
+  });
+}
 
 export async function rloBalance(q: Queryable, creatorId: string): Promise<bigint> {
   const r = await one<{ b: string }>(q, "SELECT COALESCE(SUM(amount_atto),0)::text AS b FROM rlo_ledger WHERE creator_id=$1", [creatorId]);
@@ -49,7 +62,7 @@ export async function spendRlo(q: Queryable, creatorId: string, amount: bigint, 
  * The welcome grant: once per X account and once per wallet. Returns the amount granted (0 when this
  * X account or this wallet already had it). Safe to call repeatedly and concurrently.
  */
-export async function grantWelcome(q: Queryable, creatorId: string, platform: SocialPlatform, platformUserId: string): Promise<bigint> {
+export async function grantWelcome(q: Queryable, creatorId: string, platform: SocialPlatform, platformUserId: string, onchain: boolean): Promise<bigint> {
   const amount = RLO_BALANCE.welcomeGrant;
   const row = await one(
     q,
@@ -57,18 +70,18 @@ export async function grantWelcome(q: Queryable, creatorId: string, platform: So
     [platform, platformUserId, creatorId, amount.toString()],
   );
   if (!row) return 0n;
-  await q.query("INSERT INTO rlo_ledger(creator_id, tx_type, amount_atto) VALUES ($1,'welcome_grant',$2)", [creatorId, amount.toString()]);
+  await credit(q, creatorId, amount, "welcome_grant", onchain);
   return amount;
 }
 
 /** Grants the welcome $RLO to a creator who already has wallet + X (creators from before the grant existed). */
 export async function ensureWelcome(ctx: Ctx, creatorId: string): Promise<bigint> {
-  if (!balanceMode(ctx)) return 0n;
+  if (onchainRlo(ctx)) await tx(ctx.db, (c) => carryInApp(c, creatorId));
   if (await one(ctx.db, "SELECT 1 FROM rlo_welcome_grants WHERE creator_id=$1", [creatorId])) return 0n;
   const x = await activeX(ctx.db, creatorId);
   if (!x) return 0n;
   try {
-    return await tx(ctx.db, (c) => grantWelcome(c, creatorId, x.platform, x.platform_user_id));
+    return await tx(ctx.db, (c) => grantWelcome(c, creatorId, x.platform, x.platform_user_id, onchainRlo(ctx)));
   } catch (e) {
     // A unique clash on creator_id means another request granted it first.
     if ((e as { code?: string }).code === "23505") return 0n;
@@ -83,7 +96,7 @@ export const rollCheckinReward = () => BigInt(randomInt(RLO_BALANCE.checkinRewar
  * Pays the daily check-in reward inside the check-in transaction: only with an X account signed in,
  * and once per X account per UTC day. Returns the amount paid (0 when not eligible).
  */
-export async function payCheckinReward(q: Queryable, creatorId: string, day: string): Promise<bigint> {
+export async function payCheckinReward(q: Queryable, creatorId: string, day: string, onchain: boolean): Promise<bigint> {
   const x = await activeX(q, creatorId);
   if (!x) return 0n;
   const amount = rollCheckinReward();
@@ -94,6 +107,151 @@ export async function payCheckinReward(q: Queryable, creatorId: string, day: str
   );
   if (!row) return 0n;
   await q.query("UPDATE daily_checkins SET reward_atto=$3 WHERE creator_id=$1 AND utc_day=$2", [creatorId, day, amount.toString()]);
-  await q.query("INSERT INTO rlo_ledger(creator_id, tx_type, amount_atto) VALUES ($1,'checkin_reward',$2)", [creatorId, amount.toString()]);
+  await credit(q, creatorId, amount, "checkin_reward", onchain);
   return amount;
+}
+
+/** Records $RLO the creator earns; on chain it is also queued to be sent to their wallet. */
+async function credit(q: Queryable, creatorId: string, amount: bigint, reason: "welcome_grant" | "checkin_reward", onchain: boolean) {
+  if (onchain) await carryInApp(q, creatorId);
+  const led = await one<{ id: string }>(q, "INSERT INTO rlo_ledger(creator_id, tx_type, amount_atto) VALUES ($1,$2,$3) RETURNING id", [creatorId, reason, amount.toString()]);
+  if (onchain) await q.query("INSERT INTO rlo_payouts(creator_id, ledger_id, amount_atto, reason) VALUES ($1,$2,$3,$4)", [creatorId, led!.id, amount.toString(), reason]);
+}
+
+/**
+ * $RLO a creator earned while RialFi ran without a chain is sent to their wallet once, the first time
+ * the chain mode touches them. Must run before any on-chain ledger row for this creator.
+ */
+export async function carryInApp(q: Queryable, creatorId: string) {
+  const row = await one<{ amount_atto: string }>(
+    q,
+    `INSERT INTO rlo_chain_carry(creator_id, amount_atto)
+     SELECT $1, GREATEST(COALESCE(SUM(amount_atto),0),0) FROM rlo_ledger WHERE creator_id=$1
+     ON CONFLICT DO NOTHING RETURNING amount_atto::text`,
+    [creatorId],
+  );
+  if (row && BigInt(row.amount_atto) > 0n) {
+    await q.query("INSERT INTO rlo_payouts(creator_id, amount_atto, reason) VALUES ($1,$2,'balance_carry')", [creatorId, row.amount_atto]);
+  }
+}
+
+/**
+ * On chain, before the database transaction: checks that `txHash` is a transfer of at least `amount`
+ * $RLO from the creator's wallet to the treasury, and that it has not paid for anything yet.
+ * Without a hash, answers 402 FEE_REQUIRED with what to send.
+ */
+export async function verifyRloPayment(ctx: Ctx, address: Hex, txHash: Hex | undefined, amount: bigint, what: string): Promise<Hex> {
+  const treasury = ctx.chain.treasury!;
+  if (!txHash) {
+    throw new ApiError(402, "FEE_REQUIRED", `send the ${formatRlo(amount)} $RLO ${what} from your wallet first`, {
+      feeAtto: amount.toString(),
+      treasury,
+      token: ctx.chain.deployment!.RloToken,
+      chainId: ctx.chain.deployment!.chainId,
+    });
+  }
+  if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new ApiError(400, "BAD_TX", "that is not a transaction hash");
+  if (await one(ctx.db, "SELECT 1 FROM rlo_spent_txs WHERE tx_hash=$1", [txHash.toLowerCase()])) {
+    throw new ApiError(409, "TX_USED", "this $RLO transfer already paid for something else");
+  }
+  await ctx.chain.verifyRloTransfer(txHash, address, treasury, amount).catch((e) => {
+    throw new ApiError(422, "FEE_INVALID", (e as Error).message);
+  });
+  return txHash;
+}
+
+/**
+ * Charges a fee inside an open transaction. On chain it consumes the transfer checked by
+ * verifyRloPayment (once only); in-app it takes the amount from the balance.
+ */
+export async function chargeRlo(q: Queryable, creatorId: string, amount: bigint, type: RloSpend, submissionId: string | null, paidTx: Hex | null) {
+  if (amount <= 0n) return;
+  if (!paidTx) return spendRlo(q, creatorId, amount, type, submissionId);
+  await carryInApp(q, creatorId);
+  const fresh = await one(q, "INSERT INTO rlo_spent_txs(tx_hash, creator_id, purpose, amount_atto) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING 1", [
+    paidTx.toLowerCase(),
+    creatorId,
+    type,
+    amount.toString(),
+  ]);
+  if (!fresh) throw new ApiError(409, "TX_USED", "this $RLO transfer already paid for something else");
+  await q.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,$3,$4,$5)", [
+    creatorId,
+    submissionId,
+    type,
+    (-amount).toString(),
+    paidTx.toLowerCase(),
+  ]);
+}
+
+/** $RLO queued for the creator's wallet that has not landed yet. */
+export async function pendingPayouts(q: Queryable, creatorId: string): Promise<bigint> {
+  const r = await one<{ s: string }>(q, "SELECT COALESCE(SUM(amount_atto),0)::text AS s FROM rlo_payouts WHERE creator_id=$1 AND status IN ('pending','sending')", [creatorId]);
+  return BigInt(r?.s ?? "0");
+}
+
+const PAYOUT_LOCK = 72_461_001;
+const MAX_ATTEMPTS = 6;
+
+/**
+ * Sends queued grants and rewards from the treasury, one transfer at a time so nonces never clash.
+ * A row is marked 'sending' before broadcast and its hash stored right after, so a crash can never
+ * send it twice: the next pass settles 'sending' rows from their receipt instead of resending.
+ */
+export async function processPayouts(ctx: Ctx, log: (m: string) => void = () => {}, limit = 5) {
+  if (!onchainRlo(ctx)) return 0;
+  const c = await ctx.db.connect();
+  let sent = 0;
+  try {
+    const lock = await one<{ ok: boolean }>(c, "SELECT pg_try_advisory_lock($1) AS ok", [PAYOUT_LOCK]);
+    if (!lock?.ok) return 0;
+    try {
+      // 1. Settle transfers broadcast by an earlier pass.
+      const open = await many<{ id: string; tx_hash: string | null; attempted_at: Date | null }>(c, "SELECT id, tx_hash, attempted_at FROM rlo_payouts WHERE status='sending'");
+      for (const p of open) {
+        const stale = !p.attempted_at || Date.now() - p.attempted_at.getTime() > 10 * 60_000;
+        if (p.tx_hash) {
+          const st = await ctx.chain.txStatus(p.tx_hash as Hex);
+          if (st === "success") await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW() WHERE id=$1", [p.id]);
+          else if (st === "reverted" || stale) await c.query("UPDATE rlo_payouts SET status='pending', tx_hash=NULL, last_error=$2 WHERE id=$1", [p.id, st === "reverted" ? "reverted" : "dropped"]);
+        } else if (stale) {
+          // Marked but never broadcast (the process stopped in between).
+          await c.query("UPDATE rlo_payouts SET status='pending' WHERE id=$1", [p.id]);
+        }
+      }
+      // 2. Send what is queued, oldest first.
+      const due = await many<{ id: string; amount_atto: string; rialo_address: Hex; attempts: number }>(
+        c,
+        `SELECT p.id, p.amount_atto::text, c.rialo_address, p.attempts FROM rlo_payouts p JOIN creators c ON c.id=p.creator_id
+         WHERE p.status='pending' AND (p.attempted_at IS NULL OR p.attempted_at < NOW() - (INTERVAL '30 seconds' * POWER(2, LEAST(p.attempts, 6))))
+         ORDER BY p.created_at LIMIT $1`,
+        [limit],
+      );
+      for (const p of due) {
+        await c.query("UPDATE rlo_payouts SET status='sending', attempts=attempts+1, attempted_at=NOW(), to_address=$2 WHERE id=$1", [p.id, p.rialo_address]);
+        try {
+          const hash = await ctx.chain.payRlo(p.rialo_address, BigInt(p.amount_atto), async (h) => {
+            await c.query("UPDATE rlo_payouts SET tx_hash=$2 WHERE id=$1", [p.id, h]);
+          });
+          await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW(), tx_hash=$2, last_error=NULL WHERE id=$1", [p.id, hash]);
+          sent++;
+          log(`payout ${p.id}: ${formatRlo(BigInt(p.amount_atto))} $RLO -> ${p.rialo_address}`);
+        } catch (e) {
+          const msg = (e as Error).message.slice(0, 300);
+          const row = await one<{ tx_hash: string | null }>(c, "SELECT tx_hash FROM rlo_payouts WHERE id=$1", [p.id]);
+          // Broadcast but not confirmed yet: leave it 'sending' for the next pass to settle.
+          if (!row?.tx_hash) {
+            await c.query("UPDATE rlo_payouts SET status=$2, last_error=$3 WHERE id=$1", [p.id, p.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending", msg]);
+          } else await c.query("UPDATE rlo_payouts SET last_error=$2 WHERE id=$1", [p.id, msg]);
+          log(`payout ${p.id} failed: ${msg}`);
+          break; // the treasury may be out of gas or the network down: try again next pass
+        }
+      }
+    } finally {
+      await c.query("SELECT pg_advisory_unlock($1)", [PAYOUT_LOCK]);
+    }
+  } finally {
+    c.release();
+  }
+  return sent;
 }

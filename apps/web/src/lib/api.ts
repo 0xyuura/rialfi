@@ -206,7 +206,7 @@ export interface Me {
   scoredPosts: number;
   memberSince: string;
   checkin: CheckinStatus;
-  rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string; balanceAtto?: string; earnedAtto?: string; spentAtto?: string };
+  rlo: { netAtto: string; heldAtto: string; slashedAtto: string; refundedAtto: string; depositedAtto: string; mode: string; balanceAtto?: string | null; incomingAtto?: string; earnedAtto?: string; spentAtto?: string };
   onboarding: { walletConnected: boolean; identityLinked: boolean; firstSubmission: boolean };
 }
 
@@ -249,7 +249,7 @@ export interface SubmissionDetail {
   submittedAt: string;
   scoredAt: string | null;
   finalPoints: number;
-  deposit: { atto: string; feeAtto?: string; status: string; usedFreeVoucher: boolean; depositTx: string | null; settleTx: string | null };
+  deposit: { atto: string; feeAtto?: string; feeTx?: string | null; status: string; usedFreeVoucher: boolean; depositTx: string | null; settleTx: string | null };
   engagement: { likes: number; reposts: number; replies: number; impressions: number; refreshed: boolean };
   dispute: { id: string; status: string; resolution_notes: string | null } | null;
   disputeDeadline: string | null;

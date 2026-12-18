@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
-import { RLO_BALANCE, SCORING, SubmissionFeeEscrowAbi, TIERS } from "@rialfi/core/client";
+import { RLO_BALANCE, RloTokenAbi, SCORING, TIERS } from "@rialfi/core/client";
 import { api, ApiErr, type CampaignCard, type SubmissionDetail } from "@/lib/api";
-import { useWallet } from "@/lib/wallet";
+import { chainFaucet, chainName, explorerUrl, useWallet, walletError } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { PLATFORM_NAME, STATUS_COPY, num, rlo } from "@/lib/format";
 import { ScoreExplainer } from "@/components/explainer";
@@ -17,13 +17,9 @@ interface Preflight {
   eligible: boolean;
   blockReason: string | null;
   duplicateSimilarity: number;
-  requiresRloDepositAtto: string;
-  usesFreeVoucher: boolean;
-  discountAppliedPct: number;
-  passRefundAtto: string;
-  /** In-app balance: the flat submission fee and the balance it is taken from (null on-chain). */
-  feeAtto?: string;
-  balanceAtto?: string | null;
+  /** The flat submission fee, and the balance it comes from (the wallet's $RLO on chain). */
+  feeAtto: string;
+  balanceAtto: string | null;
   warnings: string[];
   checks: Array<{ key: string; label: string; ok: boolean; detail?: string }>;
   submissionHash: Hex;
@@ -31,8 +27,15 @@ interface Preflight {
   quota: { dailyUsed: number; dailyMax: number; weeklyUsed: number; weeklyMax: number };
   preview: { text: string; author: string; media: string[]; engagement: { likes: number; reposts: number; replies: number; impressions: number }; canonicalUrl: string };
   estimate: { lowPoints: number; highPoints: number };
-  escrowAddress: Address | null;
+  /** On chain: the wallet sends feeAtto of `token` to `treasury`, then submits with the hash. */
+  payment: { token: Address; treasury: Address; chainId: number } | null;
 }
+
+/**
+ * A fee transfer that has not paid for a post yet (the submit failed after it went through, or the
+ * post turned out over the limit). The next submit reuses it instead of asking the wallet again.
+ */
+const unusedFeeKey = (address: string) => `rialfi.unusedFee.${address.toLowerCase()}`;
 
 /** RialFi takes posts from X only. */
 /** Adds https:// to a pasted link that has none, as people often copy x.com/... without it. */
@@ -100,7 +103,7 @@ const FIX_LINK: Record<string, { href: string; label: string }> = {
 
 function SubmitWizard() {
   const w = useWallet();
-  const points = w.config?.rloMode !== "onchain";
+  const onchain = w.config?.rloMode === "onchain";
   const params = useSearchParams();
   const campaigns = useApi<CampaignCard[]>("/v1/campaigns");
   const [connectOpen, setConnectOpen] = useState(false);
@@ -157,7 +160,9 @@ function SubmitWizard() {
         <div className="max-w-xl">
           <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Submit a post</h1>
           <p className="mt-4 leading-relaxed text-muted">Paste the link to a post you wrote on X about Rialo. Your wallet is your RialFi account.{" "}
-            {w.config?.rloMode === "onchain" ? "Your first submission is free." : `Signing in with X adds ${rlo(RLO_BALANCE.welcomeGrant)} to your balance, and each post costs ${rlo(RLO_BALANCE.submitFee)}.`}
+            {onchain
+              ? `Signing in with X sends ${rlo(RLO_BALANCE.welcomeGrant)} to your wallet on ${chainName(w.config?.chain?.chainId)}, and each post costs ${rlo(RLO_BALANCE.submitFee)}.`
+              : `Signing in with X adds ${rlo(RLO_BALANCE.welcomeGrant)} to your balance, and each post costs ${rlo(RLO_BALANCE.submitFee)}.`}
           </p>
           <Button className="mt-8" size="lg" arrow onClick={() => setConnectOpen(true)}>
             Connect wallet
@@ -203,25 +208,33 @@ function SubmitWizard() {
   const submit = async () => {
     if (!pf) return;
     setErr(null);
+    const key = w.address ? unusedFeeKey(w.address) : null;
     try {
       let txHash: Hex | undefined;
-      const fee = BigInt(pf.requiresRloDepositAtto);
-      // Over-limit and duplicate outcomes are recorded server-side for free: never take a deposit for them.
-      if (fee > 0n && pf.eligible && w.config?.rloMode === "onchain") {
-        if (!pf.escrowAddress) throw new Error("The escrow contract is not configured");
-        setBusy("Approve the $RLO permit in your wallet…");
-        const deadline = BigInt(Math.floor(Date.now() / 1000) + 1800);
-        const { v, r, s } = await w.signPermit(pf.escrowAddress, fee, deadline);
-        setBusy("Sending the deposit…");
-        txHash = await w.write({ address: pf.escrowAddress, abi: SubmissionFeeEscrowAbi, functionName: "depositForSubmissionWithPermit", args: [pf.submissionHash, fee, deadline, v, r, s] });
+      const fee = BigInt(pf.feeAtto);
+      // Over-limit and duplicate outcomes are recorded server-side for free: never take a fee for them.
+      if (onchain && pf.eligible && fee > 0n) {
+        if (!pf.payment) throw new Error("The $RLO token is not configured on this server.");
+        txHash = (key && (sessionStorage.getItem(key) as Hex | null)) || undefined;
+        if (!txHash) {
+          setBusy(`Confirm the ${rlo(fee)} transfer in your wallet…`);
+          txHash = await w.write({ address: pf.payment.token, abi: RloTokenAbi, functionName: "transfer", args: [pf.payment.treasury, fee] });
+          if (key) sessionStorage.setItem(key, txHash);
+        }
       }
       setBusy("Sending to the judges…");
       const res = await api<{ submissionId: string; status: string }>("/v1/submissions", { body: { ...body, txHash } });
+      if (key && res.status === "evaluating") sessionStorage.removeItem(key);
       setResult({ id: res.submissionId, status: res.status });
     } catch (e) {
-      const msg = e instanceof ApiErr ? e.message : (e as Error).message.split("\n")[0]!;
-      const short = (e instanceof ApiErr && e.code === "INSUFFICIENT_RLO") || /insufficient|exceeds balance|ERC20InsufficientBalance/i.test(msg);
-      setErr(!short ? msg : points ? `Not enough $RLO for the ${rlo(pf.feeAtto ?? "0")} fee. Check in daily to earn more.` : "Not enough $RLO. Check in with $RLO for a half-price deposit, or use the test faucet in Passport.");
+      if (e instanceof ApiErr && e.code === "TX_USED" && key) {
+        sessionStorage.removeItem(key);
+        setErr("That transfer already paid for another post. Submit again to send a new one.");
+        return;
+      }
+      const msg = e instanceof ApiErr ? e.message : walletError(e, w.config?.chain?.chainId);
+      const short = (e instanceof ApiErr && e.code === "INSUFFICIENT_RLO") || /enough \$RLO|insufficient|exceeds balance|ERC20InsufficientBalance/i.test(msg);
+      setErr(!short ? msg : `Not enough $RLO for the ${rlo(pf.feeAtto)} fee. Check in daily to earn more.`);
     } finally {
       setBusy(null);
     }
@@ -282,7 +295,20 @@ function SubmitWizard() {
                 </Notice>
               )}
               {detail.deposit.usedFreeVoucher && <p className="text-sm text-muted">This used your free submission, so no $RLO was charged.</p>}
-              {detail.deposit.feeAtto && detail.deposit.feeAtto !== "0" && <p className="text-sm text-muted">The {rlo(detail.deposit.feeAtto)} fee was paid from your balance. It is not refunded.</p>}
+              {detail.deposit.feeAtto && detail.deposit.feeAtto !== "0" && (
+                <p className="text-sm text-muted">
+                  The {rlo(detail.deposit.feeAtto)} fee was paid {detail.deposit.feeTx ? "from your wallet" : "from your balance"}. It is not refunded.
+                  {detail.deposit.feeTx && explorerUrl(w.config?.chain?.chainId, "tx", detail.deposit.feeTx) && (
+                    <>
+                      {" "}
+                      <a className="underline" href={explorerUrl(w.config?.chain?.chainId, "tx", detail.deposit.feeTx)!} target="_blank" rel="noreferrer">
+                        See the transaction
+                      </a>
+                      .
+                    </>
+                  )}
+                </p>
+              )}
             </div>
           )}
         </Card>
@@ -406,28 +432,19 @@ function SubmitWizard() {
             <PanelHead title="If you submit" />
             <div data-fx="cols" className="mt-4 grid grid-cols-3 gap-4">
               <Metric label="Posts today" value={pf.quota.dailyUsed} unit={`of ${pf.quota.dailyMax}`} hint={`${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`} />
-              {points ? (
-                pf.eligible ? (
-                  <Metric label="Fee" value={rlo(pf.feeAtto ?? "0").replace(" $RLO", "")} unit="$RLO" hint={`Balance ${rlo(pf.balanceAtto ?? "0")}`} />
-                ) : (
-                  <Metric label="Fee" value="Nothing" text hint={`Balance ${rlo(pf.balanceAtto ?? "0")}`} />
-                )
+              {pf.eligible ? (
+                <Metric label="Fee" value={rlo(pf.feeAtto).replace(" $RLO", "")} unit="$RLO" hint={`${onchain ? "Wallet" : "Balance"} ${rlo(pf.balanceAtto ?? "0")}`} />
               ) : (
-              !pf.eligible ? (
-                <Metric label="Deposit" value="Nothing" text />
-              ) : (
-              <Metric label="Deposit" value={pf.usesFreeVoucher ? "Free" : rlo(pf.requiresRloDepositAtto).replace(" $RLO", "")} unit={pf.usesFreeVoucher ? undefined : "$RLO"} text={pf.usesFreeVoucher} hint={pf.usesFreeVoucher ? "Free first post" : pf.discountAppliedPct > 0 ? `${pf.discountAppliedPct}% off from your check-in` : undefined} />
-              ))}
+                <Metric label="Fee" value="Nothing" text hint={`${onchain ? "Wallet" : "Balance"} ${rlo(pf.balanceAtto ?? "0")}`} />
+              )}
               <Metric label="Likely points" value={`${num(pf.estimate.lowPoints)}–${num(pf.estimate.highPoints)}`} hint="If all four gates pass" />
             </div>
             <p className="mt-5 border-t border-line pt-4 text-[13px] text-muted">
               {!pf.eligible
                 ? "Nothing is charged for this post."
-                : points
-                ? `Submitting takes ${rlo(pf.feeAtto ?? "0")} from your balance, whether or not the post passes. Over-limit posts and duplicates are recorded for free.`
-                : pf.usesFreeVoucher
-                  ? "This uses your free submission, so no $RLO is charged."
-                  : `If the post passes all four gates, ${rlo(pf.passRefundAtto)} comes back. If it fails a gate, the deposit is kept.`}
+                : onchain
+                  ? `Submitting sends ${rlo(pf.feeAtto)} from your wallet to the RialFi treasury, whether or not the post passes. Over-limit posts and duplicates are recorded for free.`
+                  : `Submitting takes ${rlo(pf.feeAtto)} from your balance, whether or not the post passes. Over-limit posts and duplicates are recorded for free.`}
             </p>
           </Card>
 
@@ -459,15 +476,8 @@ function SubmitWizard() {
             {[
               ["Platform", PLATFORM_NAME[pf.platform]],
               ["Campaign", eligibleCampaigns.find((c) => c.slug === campaign)?.title ?? "None"],
-              ...(points
-                ? [
-                    ["Fee", pf.eligible ? rlo(pf.feeAtto ?? "0") : "Nothing"],
-                    ["Balance after", rlo(BigInt(pf.balanceAtto ?? "0") - (pf.eligible ? BigInt(pf.feeAtto ?? "0") : 0n))],
-                  ]
-                : [
-                    ["Deposit", !pf.eligible ? "Nothing" : pf.usesFreeVoucher ? "Free first post" : rlo(pf.requiresRloDepositAtto)],
-                    ...(!pf.usesFreeVoucher && pf.eligible ? [["Back if it passes", rlo(pf.passRefundAtto)]] : []),
-                  ]),
+              ["Fee", pf.eligible ? rlo(pf.feeAtto) : "Nothing"],
+              [onchain ? "Wallet after" : "Balance after", rlo(BigInt(pf.balanceAtto ?? "0") - (pf.eligible ? BigInt(pf.feeAtto) : 0n))],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 py-2.5">
                 <dt className="text-muted">{k}</dt>
@@ -480,14 +490,37 @@ function SubmitWizard() {
               {pf.blockReason === "quota" ? "You are over today's limit. The post will be recorded as over the limit, nothing is charged, and you can submit it again tomorrow." : "The post will be rejected as a duplicate before any judge runs or any $RLO is used."}
             </Notice>
           )}
-          {w.config?.rloMode === "onchain" && !pf.usesFreeVoucher && pf.eligible && <p className="text-[13px] text-muted">Your wallet will ask for one permit signature, then one deposit transaction to the escrow contract.</p>}
+          {onchain && pf.eligible && pf.payment && (
+            <p className="text-[13px] text-muted">
+              Your wallet asks you to confirm one $RLO transfer on {chainName(pf.payment.chainId)}. Gas is paid in {chainName(pf.payment.chainId)} ETH
+              {chainFaucet(pf.payment.chainId) && (
+                <>
+                  {" "}
+                  (
+                  <a className="underline" href={chainFaucet(pf.payment.chainId)!} target="_blank" rel="noreferrer">
+                    get test ETH
+                  </a>
+                  )
+                </>
+              )}
+              . The fee goes to{" "}
+              {explorerUrl(pf.payment.chainId, "address", pf.payment.treasury) ? (
+                <a className="num underline" href={explorerUrl(pf.payment.chainId, "address", pf.payment.treasury)!} target="_blank" rel="noreferrer">
+                  {pf.payment.treasury.slice(0, 6)}…{pf.payment.treasury.slice(-4)}
+                </a>
+              ) : (
+                <span className="num">{pf.payment.treasury.slice(0, 6)}…{pf.payment.treasury.slice(-4)}</span>
+              )}
+              .
+            </p>
+          )}
           {err && <Notice tone="red">{err}</Notice>}
           <div className="flex gap-3">
             <Button variant="secondary" size="lg" onClick={() => setStep(2)} disabled={!!busy}>
               Back
             </Button>
             <Button className="flex-1" size="lg" onClick={submit} loading={!!busy}>
-              {busy ?? (points ? (pf.eligible ? `Pay ${rlo(pf.feeAtto ?? "0")} and submit` : "Submit") : pf.usesFreeVoucher || !pf.eligible ? "Submit" : `Deposit ${rlo(pf.requiresRloDepositAtto)} and submit`)}
+              {busy ?? (pf.eligible ? `Pay ${rlo(pf.feeAtto)} and submit` : "Submit")}
             </Button>
           </div>
         </Card>

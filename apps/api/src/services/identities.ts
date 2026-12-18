@@ -1,4 +1,4 @@
-import { balanceMode, grantWelcome } from "./rlo";
+import { grantWelcome, onchainRlo } from "./rlo";
 import type { Hex, SocialPlatform } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one, tx } from "../db";
@@ -91,7 +91,7 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
     if (!row) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
 
     // Wallet + X: the welcome $RLO (once per X account and per wallet).
-    const welcomeAtto = proof.proofMethod === X_OAUTH && balanceMode(ctx) ? await grantWelcome(c, creatorId, platform, proof.platformUserId) : 0n;
+    const welcomeAtto = proof.proofMethod === X_OAUTH ? await grantWelcome(c, creatorId, platform, proof.platformUserId, onchainRlo(ctx)) : 0n;
     return { row, idHash, welcomeAtto };
   });
   const { row, idHash, welcomeAtto } = linked;

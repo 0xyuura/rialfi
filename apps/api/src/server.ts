@@ -4,6 +4,7 @@ import { createApp, createContext } from "./app";
 import { migrate } from "./scripts/migrate";
 import { runWorkerOnce } from "./services/worker";
 import { resolveOpenDisputes } from "./services/disputes";
+import { processPayouts } from "./services/rlo";
 
 const cfg = loadConfig();
 const ctx = createContext(cfg);
@@ -15,6 +16,7 @@ const tick = async () => {
   if (busy) return;
   busy = true;
   try {
+    await processPayouts(ctx, log);
     await runWorkerOnce(ctx, log);
     await resolveOpenDisputes(ctx, log);
   } catch (e) {

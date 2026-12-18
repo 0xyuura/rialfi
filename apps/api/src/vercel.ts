@@ -12,6 +12,7 @@ import { loadConfig } from "./config";
 import type { Ctx } from "./context";
 import { resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
+import { processPayouts } from "./services/rlo";
 
 const DEMO_DEFAULTS = { DEMO_MODE: "1", ALLOW_HEURISTIC_PANEL: "1", ALLOW_SIMULATED_RLO: "1", API_PATH_PREFIX: "/api" };
 
@@ -47,12 +48,13 @@ export async function handle(req: Request): Promise<Response> {
 }
 
 let busy = false;
-/** One worker pass: scores due submissions and settles finished appeals. Safe to call often. */
+/** One worker pass: sends queued $RLO, scores due submissions and settles finished appeals. Safe to call often. */
 export async function kick(): Promise<void> {
   if (busy) return;
   busy = true;
   try {
     const { ctx } = await ready();
+    await processPayouts(ctx, (m) => console.log(`[rlo] ${m}`));
     await runWorkerOnce(ctx);
     await resolveOpenDisputes(ctx);
   } catch (e) {

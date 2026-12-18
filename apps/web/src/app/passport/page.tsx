@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
 import { AccessGateAbi, RLO_BALANCE, ReputationPassportAbi, RloTokenAbi, SCORING, SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { api, mediaSrc, type EngagementRow, type MyEngagements, type SubmissionDetail } from "@/lib/api";
-import { useWallet } from "@/lib/wallet";
+import { chainFaucet, chainName, explorerUrl, useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { PLATFORM_NAME, STATUS_COPY, clip, dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
 import { ScoreExplainer } from "@/components/explainer";
@@ -502,9 +502,15 @@ const LEDGER: Record<string, string> = {
 
 function RloPanel() {
   const w = useWallet();
-  const ledger = useApi<{ summary: Record<string, string>; entries: Array<{ id: string; tx_type: string; amount_atto: string; created_at: string; excerpt: string | null }> }>("/v1/rlo/ledger");
+  const ledger = useApi<{
+    summary: Record<string, string | null>;
+    entries: Array<{ id: string; tx_type: string; amount_atto: string; created_at: string; excerpt: string | null; onchain_tx_hash: string | null; payout_status: string | null }>;
+  }>("/v1/rlo/ledger");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const onchain = w.config?.rloMode === "onchain";
+  const chainId = w.config?.chain?.chainId;
+  const token = w.config?.chain?.RloToken as string | undefined;
   const faucet = async () => {
     setBusy(true);
     try {
@@ -518,73 +524,84 @@ function RloPanel() {
     }
   };
   const s = ledger.data?.summary;
-  const points = w.config?.rloMode !== "onchain";
   const rules = w.config?.rloBalance;
-  // The header balance and this panel read the same ledger: reload when the profile reloads.
+  // The header balance and this panel read the same source: reload when the profile reloads.
   const meBalance = w.me?.rlo.balanceAtto;
   const reloadLedger = ledger.reload;
   useEffect(() => {
     if (meBalance !== undefined) void reloadLedger();
   }, [meBalance, reloadLedger]);
+  // Grants and rewards land a few seconds after they are earned: look again while any is on its way.
+  const incoming = BigInt(s?.incomingAtto ?? "0");
+  useEffect(() => {
+    if (!onchain || incoming === 0n) return;
+    const t = setTimeout(() => void reloadLedger(), 8000);
+    return () => clearTimeout(t);
+  }, [onchain, incoming, reloadLedger, ledger.data]);
+  const tokenUrl = token ? explorerUrl(chainId, "token", token) : null;
   return (
     <Card>
       <PanelHead
         title="$RLO"
         id="rlo"
         action={
-          !points && w.config?.faucet && (
+          onchain &&
+          w.config?.faucet && (
             <Button size="sm" variant="secondary" onClick={faucet} loading={busy}>
               Get test $RLO
             </Button>
           )
         }
       >
-        {points && rules
-          ? `In-app balance for this wallet. ${rlo(rules.welcomeGrant)} on your first Sign in with X, ${rules.checkinRewardMin} to ${rules.checkinRewardMax} $RLO for each daily check-in, ${rlo(rules.submitFee)} per submitted post.`
-          : "Deposits, refunds and bonds for this wallet."}
+        {rules &&
+          (onchain
+            ? `The $RLO token on ${chainName(chainId)}, held in your wallet. ${rlo(rules.welcomeGrant)} on your first Sign in with X, ${rules.checkinRewardMin} to ${rules.checkinRewardMax} $RLO for each daily check-in, ${rlo(rules.submitFee)} per submitted post.`
+            : `In-app balance for this wallet. ${rlo(rules.welcomeGrant)} on your first Sign in with X, ${rules.checkinRewardMin} to ${rules.checkinRewardMax} $RLO for each daily check-in, ${rlo(rules.submitFee)} per submitted post.`)}
       </PanelHead>
       {msg && <p className="mt-3 text-[13px] text-muted">{msg}</p>}
-      {s && points && (
+      {s && (
         <div className="mt-4">
-          <p className="text-xs text-muted">Balance</p>
-          <p className="num mt-1 text-3xl font-semibold tracking-tight">{rlo(s.balanceAtto ?? s.netAtto)}</p>
+          <p className="text-xs text-muted">{onchain ? "In your wallet" : "Balance"}</p>
+          <p className="num mt-1 text-3xl font-semibold tracking-tight">{s.balanceAtto === null ? "Unavailable" : rlo(s.balanceAtto ?? s.netAtto ?? "0")}</p>
+          {onchain && s.balanceAtto === null && <p className="mt-1 text-xs text-muted">The network did not answer. Try again in a moment.</p>}
           <dl data-fx="rows" className="mt-3 divide-y divide-line text-sm">
             {[
+              ...(onchain && incoming > 0n ? [["On its way to your wallet", s.incomingAtto ?? "0"]] : []),
               ["Earned", s.earnedAtto ?? "0"],
               ["Spent on fees and bonds", s.spentAtto ?? "0"],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3 py-2">
                 <dt className="text-muted">{k}</dt>
-                <dd className="num">{rlo(v)}</dd>
+                <dd className="num">{rlo(v!)}</dd>
               </div>
             ))}
           </dl>
         </div>
-      )}
-      {s && !points && (
-        <dl data-fx="rows" className="mt-4 divide-y divide-line text-sm">
-          {[
-            ["Held in escrow", s.heldAtto],
-            ["Returned to you", s.refundedAtto],
-            ["Kept for failed posts", s.slashedAtto],
-          ].map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-3 py-2">
-              <dt className="text-muted">{k}</dt>
-              <dd className="num">{rlo(v)}</dd>
-            </div>
-          ))}
-        </dl>
       )}
       <details className="mt-4 text-sm">
         <summary className="cursor-pointer font-semibold">All movements</summary>
         <ul className="mt-2 divide-y divide-line">
           {(ledger.data?.entries ?? []).map((e) => {
             const neg = e.amount_atto.startsWith("-");
+            const txUrl = e.onchain_tx_hash ? explorerUrl(chainId, "tx", e.onchain_tx_hash) : null;
+            const waiting = e.payout_status === "pending" || e.payout_status === "sending";
             return (
               <li key={e.id} className="flex justify-between gap-3 py-2">
                 <span>
                   {LEDGER[e.tx_type] ?? e.tx_type}
-                  <span className="block text-xs text-muted">{dateShort(e.created_at)}</span>
+                  <span className="block text-xs text-muted">
+                    {dateShort(e.created_at)}
+                    {waiting && ", sending"}
+                    {e.payout_status === "failed" && ", not sent yet"}
+                    {txUrl && (
+                      <>
+                        {", "}
+                        <a className="underline" href={txUrl} target="_blank" rel="noreferrer">
+                          transaction
+                        </a>
+                      </>
+                    )}
+                  </span>
                 </span>
                 <span className={cx("num text-[13px]", neg ? "text-ink" : "text-teal")}>{e.amount_atto === "0" ? "0" : `${neg ? "−" : "+"}${rlo(e.amount_atto.replace("-", ""))}`}</span>
               </li>
@@ -593,7 +610,32 @@ function RloPanel() {
           {ledger.data?.entries.length === 0 && <li className="py-2 text-muted">No $RLO movements yet.</li>}
         </ul>
       </details>
-      {points && <p className="mt-3 text-xs text-muted">$RLO here is a balance kept by RialFi, not a token on a chain yet. It cannot be withdrawn or sent.</p>}
+      {onchain ? (
+        <p className="mt-3 text-xs text-muted">
+          Grants and rewards are sent from the RialFi treasury to the wallet connected here. Paying a fee is a transfer you confirm in your wallet, with gas in {chainName(chainId)} ETH
+          {chainFaucet(chainId) && (
+            <>
+              {" "}
+              (
+              <a className="underline" href={chainFaucet(chainId)!} target="_blank" rel="noreferrer">
+                get test ETH
+              </a>
+              )
+            </>
+          )}
+          .{" "}
+          {token &&
+            (tokenUrl ? (
+              <a className="underline" href={tokenUrl} target="_blank" rel="noreferrer">
+                Token contract
+              </a>
+            ) : (
+              <span className="num">Token {token}</span>
+            ))}
+        </p>
+      ) : (
+        <p className="mt-3 text-xs text-muted">$RLO here is a balance kept by RialFi, not a token on a chain yet. It cannot be withdrawn or sent.</p>
+      )}
     </Card>
   );
 }
@@ -687,7 +729,7 @@ export default function Passport() {
                 subs.data.map((s) => <HistoryItem key={s.id} s={s} />)
               ) : (
                 <li className="list-none">
-                  <Empty title="No posts yet">{w.config?.rloMode === "onchain" ? "Your first submission is free." : `Each post costs ${rlo(RLO_BALANCE.submitFee)} from your balance.`}</Empty>
+                  <Empty title="No posts yet">{w.config?.rloMode === "onchain" ? `Each post costs ${rlo(RLO_BALANCE.submitFee)}, sent from your wallet.` : `Each post costs ${rlo(RLO_BALANCE.submitFee)} from your balance.`}</Empty>
                 </li>
               )}
             </ul>

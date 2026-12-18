@@ -56,6 +56,13 @@ export interface Chain {
   readonly enabled: boolean;
   readonly deployment: Deployment | null;
   readonly scorerAddress: Hex | null;
+  /** Where creators pay $RLO fees (grants and rewards are sent from the scorer key). */
+  readonly treasury: Hex | null;
+  rloBalanceOf(address: Hex): Promise<bigint>;
+  /** Sends $RLO from the treasury key and waits for the receipt. Calls `onSent` with the hash as soon as it is broadcast. */
+  payRlo(to: Hex, amount: bigint, onSent?: (hash: Hex) => Promise<void>): Promise<Hex>;
+  /** success / reverted, or pending while the network has no receipt yet. */
+  txStatus(txHash: Hex): Promise<"success" | "reverted" | "pending">;
   verifySubmissionDeposit(txHash: Hex, submissionHash: Hex, creator: Hex, minAmount: bigint): Promise<{ amount: bigint }>;
   verifyBoostedCheckIn(txHash: Hex, creator: Hex, utcDayIndex: number): Promise<{ amount: bigint; streak: number }>;
   verifyRloTransfer(txHash: Hex, from: Hex, to: Hex, minAmount: bigint): Promise<{ amount: bigint }>;
@@ -76,7 +83,7 @@ export function createChain(cfg: Config): Chain {
   const account: Account | null = cfg.scorerKey ? privateKeyToAccount(cfg.scorerKey) : null;
   const enabled = Boolean(cfg.rpcUrl && d && account);
   const chainDef = d
-    ? defineChain({ id: d.chainId, name: `rialo-${d.chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl ?? "http://127.0.0.1:8545"] } } })
+    ? defineChain({ id: d.chainId, name: d.chainId === 84532 ? "Base Sepolia" : `rialo-${d.chainId}`, nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [cfg.rpcUrl ?? "http://127.0.0.1:8545"] } } })
     : undefined;
   const pub: PublicClient | null = enabled ? (createPublicClient({ chain: chainDef, transport: http(cfg.rpcUrl!) }) as PublicClient) : null;
   const wallet: WalletClient | null = enabled ? createWalletClient({ account: account!, chain: chainDef, transport: http(cfg.rpcUrl!) }) : null;
@@ -124,6 +131,31 @@ export function createChain(cfg: Config): Chain {
     enabled,
     deployment: d,
     scorerAddress: account?.address ?? null,
+    treasury: enabled ? getAddress(d?.Treasury ?? account!.address) : null,
+
+    async rloBalanceOf(address) {
+      const { pub, d } = need();
+      return (await pub.readContract({ address: d.RloToken, abi: RloTokenAbi, functionName: "balanceOf", args: [getAddress(address)] })) as bigint;
+    },
+
+    async payRlo(to, amount, onSent) {
+      const { pub, wallet, d } = need();
+      const hash = await wallet.writeContract({ address: d.RloToken, abi: RloTokenAbi, functionName: "transfer", args: [getAddress(to), amount], account: account!, chain: chainDef });
+      await onSent?.(hash);
+      const r = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
+      if (r.status !== "success") throw new ChainError("TX_FAILED", "transfer reverted");
+      return hash;
+    },
+
+    async txStatus(txHash) {
+      const { pub } = need();
+      try {
+        const r = await pub.getTransactionReceipt({ hash: txHash as VHex });
+        return r.status === "success" ? "success" : "reverted";
+      } catch {
+        return "pending";
+      }
+    },
 
     async verifySubmissionDeposit(txHash, submissionHash, creator, minAmount) {
       const { d } = need();

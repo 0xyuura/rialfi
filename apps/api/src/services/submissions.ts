@@ -11,7 +11,6 @@ import {
   looksLikePromptInjection,
   qEng,
   quotaStatus,
-  quoteSubmission,
   refreshFee,
   submissionPoints,
   utcDay,
@@ -24,8 +23,8 @@ import { ApiError, type Ctx } from "../context";
 import { many, one, toVector, tx } from "../db";
 import { submissionHashFor } from "../chain";
 import type { Session } from "./auth";
-import { applyCheckinTx, boostedToday } from "./checkin";
-import { balanceMode, rloBalance, spendRlo } from "./rlo";
+import { applyCheckinTx } from "./checkin";
+import { chargeRlo, onchainRlo, pendingPayouts, spendableRlo, verifyRloPayment } from "./rlo";
 import { ensureEpoch, epochIdAt } from "./epochs";
 import { buildExplainer } from "./explainer";
 
@@ -147,14 +146,13 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   );
   const duplicateSimilarity = Math.max(0, Number(nearest?.sim ?? 0));
 
-  // In-app balance: a flat fee from the balance, no vouchers, no deposit. On-chain: the escrow deposit.
-  const points = balanceMode(ctx);
-  const feeAtto = points ? RLO_BALANCE.submitFee : 0n;
-  const balanceAtto = points ? await rloBalance(ctx.db, s.creatorId) : null;
-  const streak = points ? null : await one<{ free_submit_vouchers: number }>(ctx.db, "SELECT free_submit_vouchers FROM creator_streaks WHERE creator_id=$1", [s.creatorId]);
-  const quote = points
-    ? { depositAtto: 0n, usesFreeVoucher: false, discountAppliedPct: 0 }
-    : quoteSubmission({ freeVouchers: streak?.free_submit_vouchers ?? 0, boostedToday: await boostedToday(ctx.db, s.creatorId, today) });
+  // A flat fee per post, no vouchers, no escrow deposit. On chain the fee is a transfer from the wallet.
+  const points = true;
+  const onchain = onchainRlo(ctx);
+  const feeAtto = RLO_BALANCE.submitFee;
+  const balanceAtto = await spendableRlo(ctx, s.creatorId, s.address);
+  const incomingAtto = onchain ? await pendingPayouts(ctx.db, s.creatorId) : 0n;
+  const quote = { depositAtto: 0n, usesFreeVoucher: false, discountAppliedPct: 0 };
   const ageDays = (ctx.now().getTime() - post.postedAt.getTime()) / 86_400_000;
 
   const checks: Check[] = [
@@ -182,14 +180,15 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
     checks.push({ key: "platform", label: `The campaign accepts ${PLATFORM_LABEL[platform]} posts`, ok: campaign.allowed_platforms.includes(platform) });
   }
 
-  if (points) {
-    checks.push({
-      key: "balance",
-      label: `Your balance covers the ${formatRlo(feeAtto)} $RLO fee`,
-      ok: balanceAtto! >= feeAtto,
-      detail: `balance ${formatRlo(balanceAtto!)} $RLO`,
-    });
-  }
+  checks.push({
+    key: "balance",
+    label: onchain ? `Your wallet holds the ${formatRlo(feeAtto)} $RLO fee` : `Your balance covers the ${formatRlo(feeAtto)} $RLO fee`,
+    ok: balanceAtto >= feeAtto,
+    detail:
+      onchain && incomingAtto > 0n
+        ? `wallet ${formatRlo(balanceAtto)} $RLO, ${formatRlo(incomingAtto)} $RLO on its way`
+        : `${onchain ? "wallet" : "balance"} ${formatRlo(balanceAtto)} $RLO`,
+  });
 
   const warnings: string[] = [];
   if (looksLikePromptInjection(post.text)) warnings.push(`The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the ${points ? "fee is not refunded" : "deposit can be lost"}.`);
@@ -197,7 +196,7 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   if (post.text.split(/\s+/).length < 25) warnings.push("The post is very short. Concrete technical explanations usually score higher on depth.");
 
   const failed = checks.find((c) => !c.ok);
-  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today, points, feeAtto, balanceAtto };
+  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today, points, feeAtto, balanceAtto, onchain };
 }
 
 export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
@@ -232,7 +231,8 @@ export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
       lowPoints: Math.round(submissionPoints(1, 0.4, engNow)),
       highPoints: Math.round(submissionPoints(1.5, 0.8, Math.min(1, engNow + 0.15))),
     },
-    escrowAddress: ctx.chain.deployment?.SubmissionFeeEscrow ?? null,
+    /** On chain: where the fee goes. The wallet sends `feeAtto` of `token` to `treasury`, then submits with the hash. */
+    payment: r.onchain ? { token: ctx.chain.deployment!.RloToken, treasury: ctx.chain.treasury!, chainId: ctx.chain.deployment!.chainId } : null,
   };
 }
 
@@ -264,20 +264,10 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
     return { submissionId: row!.id, status: terminal, duplicateSimilarity: r.duplicateSimilarity, estimatedEvalSec: 0, depositAtto: "0", feeAtto: "0" };
   }
 
-  // $RLO deposit (skipped for the free voucher).
-  const deposit = r.quote.depositAtto;
-  let depositTx: Hex | null = null;
-  if (deposit > 0n) {
-    if (ctx.chain.enabled) {
-      if (!input.txHash) throw new ApiError(402, "DEPOSIT_REQUIRED", "send the $RLO deposit first", { requiresRloDepositAtto: deposit.toString(), submissionHash });
-      await ctx.chain.verifySubmissionDeposit(input.txHash, submissionHash, s.address, deposit).catch((e) => {
-        throw new ApiError(422, "DEPOSIT_INVALID", (e as Error).message);
-      });
-      depositTx = input.txHash;
-    } else if (!ctx.cfg.allowSimulatedRlo) {
-      throw new ApiError(503, "CHAIN_UNAVAILABLE", "$RLO deposits need a chain connection");
-    }
-  }
+  // On chain the fee is a $RLO transfer from the creator's wallet to the treasury, checked here.
+  const deposit = 0n;
+  const depositTx: Hex | null = null;
+  const paidTx = r.onchain ? await verifyRloPayment(ctx, s.address, input.txHash, r.feeAtto, "submission fee") : null;
 
   const id = await tx(ctx.db, async (c) => {
     // One submission at a time per creator, so parallel requests cannot slip past the daily and weekly limits.
@@ -289,10 +279,6 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
     );
     if (!quotaStatus(recount.map((x) => x.d), r.today).allowed) throw new ApiError(429, "CHECK_QUOTA", "you reached the submission limit; try again tomorrow");
     await ensureEpoch(ctx, c, r.epochId);
-    if (r.quote.usesFreeVoucher) {
-      const v = await one(c, "UPDATE creator_streaks SET free_submit_vouchers = free_submit_vouchers - 1 WHERE creator_id=$1 AND free_submit_vouchers > 0 RETURNING 1", [s.creatorId]);
-      if (!v) throw new ApiError(409, "VOUCHER_GONE", "the free voucher is already used, run the check again");
-    }
     if (r.existing) await c.query("DELETE FROM submissions WHERE id=$1", [r.existing.id]);
     const row = await one<{ id: string }>(
       c,
@@ -326,20 +312,10 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
         r.post.replyToPostId ?? null,
       ],
     );
-    if (deposit > 0n) {
-      await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'submission_deposit',$3,$4)", [
-        s.creatorId,
-        row!.id,
-        (-deposit).toString(),
-        depositTx,
-      ]);
-    }
+    await chargeRlo(c, s.creatorId, r.feeAtto, "submission_fee", row!.id, paidTx);
+    await c.query("UPDATE submissions SET fee_atto=$2 WHERE id=$1", [row!.id, r.feeAtto.toString()]);
     // Check-in & submit are merged for beginners (blueprint §2.1).
-    if (r.points) {
-      await spendRlo(c, s.creatorId, r.feeAtto, "submission_fee", row!.id);
-      await c.query("UPDATE submissions SET fee_atto=$2 WHERE id=$1", [row!.id, r.feeAtto.toString()]);
-    }
-    await applyCheckinTx(c, s.creatorId, r.today, "auto_via_submit", 0n, null, { balance: r.points });
+    await applyCheckinTx(c, s.creatorId, r.today, "auto_via_submit", 0n, null, { balance: true, onchain: r.onchain });
     return row!.id;
   }).catch((e) => {
     // The same post submitted twice at once: the second insert hits the unique key.
@@ -354,6 +330,7 @@ export async function getSubmission(ctx: Ctx, id: string) {
   const s = await one<Record<string, unknown>>(
     ctx.db,
     `SELECT s.*, c.rialo_address, c.display_name, si.handle, cp.slug AS campaign_slug, cp.title AS campaign_title,
+       (SELECT onchain_tx_hash FROM rlo_ledger WHERE submission_id=s.id AND tx_type='submission_fee' LIMIT 1) AS fee_tx,
        (SELECT row_to_json(d) FROM (SELECT id, status, resolution_notes, created_at FROM disputes WHERE submission_id=s.id ORDER BY created_at DESC LIMIT 1) d) AS dispute
      FROM submissions s JOIN creators c ON c.id=s.creator_id JOIN social_identities si ON si.id=s.social_identity_id
      LEFT JOIN campaigns cp ON cp.id=s.campaign_id WHERE s.id=$1`,
@@ -384,7 +361,7 @@ export async function getSubmission(ctx: Ctx, id: string) {
     slopFlags: s.slop_flags,
     escalationReasons: s.escalation_reasons,
     qualitySpread: s.quality_spread === null ? null : Number(s.quality_spread),
-    deposit: { atto: String(s.deposit_atto), feeAtto: String(s.fee_atto ?? 0), status: s.deposit_status, usedFreeVoucher: s.used_free_voucher, depositTx: s.deposit_tx_hash, settleTx: s.settle_tx_hash },
+    deposit: { atto: String(s.deposit_atto), feeAtto: String(s.fee_atto ?? 0), feeTx: (s.fee_tx as string | null) ?? null, status: s.deposit_status, usedFreeVoucher: s.used_free_voucher, depositTx: s.deposit_tx_hash, settleTx: s.settle_tx_hash },
     snapshotSource: s.snapshot_source,
     contentHash: s.content_hash,
     submissionHash: s.submission_hash,
@@ -435,16 +412,7 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
   const creator = (await one<{ current_tier: number }>(ctx.db, "SELECT current_tier FROM creators WHERE id=$1", [s.creatorId]))!;
   const fee = refreshFee(creator.current_tier);
   let feeTx: Hex | null = null;
-  if (fee > 0n) {
-    const treasury = process.env.TREASURY_ADDRESS as Hex | undefined;
-    if (ctx.chain.enabled && treasury) {
-      if (!body.txHash) throw new ApiError(402, "FEE_REQUIRED", "send the $RLO refresh fee first", { feeAtto: fee.toString(), treasury });
-      await ctx.chain.verifyRloTransfer(body.txHash, s.address, treasury, fee).catch((e) => {
-        throw new ApiError(422, "FEE_INVALID", (e as Error).message);
-      });
-      feeTx = body.txHash;
-    } else if (!balanceMode(ctx) && !ctx.cfg.allowSimulatedRlo) throw new ApiError(503, "CHAIN_UNAVAILABLE", "the $RLO refresh fee needs a chain connection");
-  }
+  if (fee > 0n && onchainRlo(ctx)) feeTx = await verifyRloPayment(ctx, s.address, body.txHash, fee, "refresh fee");
 
   let eng: { likes: number; reposts: number; replies: number; impressions: number };
   if (row.snapshot_source === "demo") {
@@ -474,8 +442,7 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
       [id, eng.likes, eng.reposts, eng.replies, eng.impressions, newQEng.toFixed(4), (prev + delta).toFixed(4), prev.toFixed(4)],
     );
     if (!done.rowCount) throw new ApiError(409, "ALREADY_REFRESHED", "engagement can be refreshed once per post");
-    if (fee > 0n && balanceMode(ctx)) await spendRlo(c, s.creatorId, fee, "engagement_refresh_fee", id);
-    else if (fee > 0n) await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'engagement_refresh_fee',$3,$4)", [s.creatorId, id, (-fee).toString(), feeTx]);
+    await chargeRlo(c, s.creatorId, fee, "engagement_refresh_fee", id, feeTx);
   });
   return { submissionId: id, prevPoints: prev, newPoints: prev + delta, deltaPoints: delta, feeAtto: fee.toString() };
 }

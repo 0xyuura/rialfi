@@ -211,7 +211,7 @@ export function XReturn() {
             {welcome && status === "connected" && (
               <>
                 {" "}
-                Welcome: <b className="num">+{welcome} $RLO</b> is in your balance.
+                Welcome: <b className="num">+{welcome} $RLO</b> {w.config?.rloMode === "onchain" ? "is on its way to your wallet" : "is in your balance"}.
               </>
             )}
           </>

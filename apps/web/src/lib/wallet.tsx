@@ -116,14 +116,39 @@ const Ctx = createContext<WalletCtx | null>(null);
 const SESSION_KEY = "rialfi.session";
 const BURNER_KEY = "rialfi.burnerKey";
 
+/** Networks RialFi knows by name; any other chain id is shown as a generic network. */
+const KNOWN_CHAINS: Record<number, { name: string; explorer?: string; faucet?: string }> = {
+  84532: { name: "Base Sepolia", explorer: "https://sepolia.basescan.org", faucet: "https://docs.base.org/base-chain/tools/network-faucets" },
+  31337: { name: "Local devnet" },
+};
+
+export const chainName = (id: number | undefined | null) => (id ? (KNOWN_CHAINS[id]?.name ?? `Chain ${id}`) : "");
+export const chainFaucet = (id: number | undefined | null) => (id ? (KNOWN_CHAINS[id]?.faucet ?? null) : null);
+/** Block explorer link for a transaction or an address, when the network has one. */
+export function explorerUrl(id: number | undefined | null, kind: "tx" | "address" | "token", value: string): string | null {
+  const base = id ? KNOWN_CHAINS[id]?.explorer : undefined;
+  return base ? `${base}/${kind}/${value}` : null;
+}
+
 function chainFrom(cfg: RuntimeConfig | null): Chain | null {
   if (!cfg?.chain?.rpcUrl) return null;
+  const known = KNOWN_CHAINS[cfg.chain.chainId];
   return defineChain({
     id: cfg.chain.chainId,
-    name: cfg.chain.chainId === 31337 ? "Rialo Devnet (local)" : `Rialo ${cfg.chain.chainId}`,
+    name: chainName(cfg.chain.chainId),
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [cfg.chain.rpcUrl] } },
+    ...(known?.explorer ? { blockExplorers: { default: { name: "Basescan", url: known.explorer } } } : {}),
   });
+}
+
+/** Turns wallet and RPC errors into one sentence a creator can act on. */
+export function walletError(e: unknown, chainId?: number | null): string {
+  const msg = (e as { shortMessage?: string; message?: string })?.shortMessage ?? (e as Error)?.message ?? String(e);
+  if (/user rejected|denied|4001/i.test(msg)) return "You cancelled the request in your wallet.";
+  if (/insufficient funds|exceeds the balance|gas required exceeds/i.test(msg)) return `Your wallet needs a little ${chainName(chainId) || "network"} ETH to pay for gas.`;
+  if (/ERC20InsufficientBalance|transfer amount exceeds balance/i.test(msg)) return "Your wallet does not hold enough $RLO for this.";
+  return msg;
 }
 
 function burnerKey(): Hex {

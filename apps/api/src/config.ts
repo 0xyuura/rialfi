@@ -31,9 +31,14 @@ export interface Deployment {
   DisputeModule: Hex;
   DailyCheckIn: Hex;
   SubmissionFeeEscrow: Hex;
+  /** Where $RLO fees are paid and grants are paid from (defaults to the scorer key). */
+  Treasury?: Hex;
 }
 
 function loadDeployment(): Deployment | null {
+  // A hosted deployment passes the addresses inline, since the contracts folder is not bundled.
+  const inline = process.env.DEPLOYMENT_JSON?.trim();
+  if (inline) return JSON.parse(inline) as Deployment;
   const file = process.env.DEPLOYMENT_FILE ?? (process.env.CHAIN_ID ? path.join(REPO_ROOT, "contracts/deployments", `${process.env.CHAIN_ID}.json`) : "");
   if (!file || !existsSync(file)) return null;
   return JSON.parse(readFileSync(file, "utf8")) as Deployment;

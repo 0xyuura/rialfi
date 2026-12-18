@@ -247,7 +247,7 @@ function WalletButton() {
           <Link href="/flex" onClick={() => setMenu(false)} className="block rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
             Flex card
           </Link>
-          {w.me?.rlo.balanceAtto !== undefined && (
+          {w.me?.rlo.balanceAtto != null && (
             <Link href="/passport#rlo" onClick={() => setMenu(false)} className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 py-2 text-sm font-medium hover:bg-sunken">
               <span>$RLO balance</span>
               <span className="num text-[13px]">{rlo(w.me.rlo.balanceAtto)}</span>
