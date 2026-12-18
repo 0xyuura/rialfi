@@ -90,9 +90,10 @@ export interface Config {
   };
 }
 
-export const DEFAULT_KB = `Rialo (@RialoHQ) is a blockchain built by Subzero Labs. Its REX runtime is RISC-V based and SVM-compatible.
-Rialo supports native Web Calls executed inside a Trusted Execution Environment (TEE), so contracts can read HTTPS data without an oracle middleman.
-Rialo supports Reactive Transactions: transactions scheduled or triggered by conditions/time without external keepers.
+export const DEFAULT_KB = `Rialo (@RialoHQ) is "the real-world blockchain", built by Subzero Labs (rialo.io).
+Rialo VM runs RISC-V programs and is compatible with SVM programs and tooling. REX (Rialo Extended Execution) is its confidential computation layer, which runs alongside public execution.
+Rialo has native web and API calls; for high-value data it adds validator-attested data feeds that prove where the data came from and that the computation on it ran correctly.
+Rialo has reactive (conditional) transactions: predicates stored onchain are evaluated by validators at the end of each block, and the linked transaction runs when one becomes true, with no keeper bots.
 Do not reward claims about price, token launch dates, or partnerships that are not in this knowledge base.`;
 
 export function loadConfig(env = process.env): Config {

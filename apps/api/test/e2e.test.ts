@@ -8,6 +8,7 @@ import { leafHash, verifyProof, ONE_RLO, MINDSHARE_SCALE, type LeafData } from "
 import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
 import { StubEvaluator, call, linkX, login, setupHarness, signInWithX, xIdFor, type User } from "./helpers";
+import { SEED_CAMPAIGNS } from "../src/scripts/seed";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;
@@ -51,8 +52,9 @@ describe("config & campaigns", () => {
 
   it("lists seeded beginner-first campaigns with difficulty + benefit", async () => {
     const r = await call(h.app, "GET", "/v1/campaigns");
-    expect(r.json).toHaveLength(3);
-    expect(r.json.map((c: { difficulty: string }) => c.difficulty).sort()).toEqual(["beginner", "builder", "intermediate"]);
+    expect(r.json).toHaveLength(SEED_CAMPAIGNS.length);
+    expect(r.json.map((c: { difficulty: string }) => c.difficulty).sort()).toEqual(SEED_CAMPAIGNS.map((c) => c.difficulty).sort());
+    expect(new Set(r.json.map((c: { difficulty: string }) => c.difficulty))).toEqual(new Set(["beginner", "intermediate", "builder"]));
     const d = await call(h.app, "GET", "/v1/campaigns/meet-rex");
     expect(d.json.checklist.length).toBeGreaterThan(0);
     expect(d.json.gate.name).toBeTruthy();

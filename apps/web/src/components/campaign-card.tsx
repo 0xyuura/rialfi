@@ -7,6 +7,7 @@ import type { CampaignCard as C } from "@/lib/api";
 import { DIFFICULTY, dateShort, num } from "@/lib/format";
 import { Arrow, Badge, Skeleton, cx } from "./ui";
 import { NumberTicker, TierChip, Trace } from "./fx";
+import { CampaignCover } from "./campaign-cover";
 
 const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
 
@@ -15,7 +16,7 @@ export function daysLeft(iso: string) {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 }
 
-const COLS = "md:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6.5rem_1.5rem]";
+const COLS = "md:grid-cols-[9.5rem_minmax(0,1fr)_5.5rem_5.5rem_6.5rem_1.5rem]";
 
 /**
  * Campaigns are compared on the same figures, so they sit on one board: what the partner wants on the left,
@@ -33,7 +34,7 @@ export function CampaignGrid({ items, loading, compact = false }: { items: C[] |
   return (
     <div data-fx="frame" className="relative overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
       <div data-fx="cols" className={cx("hidden gap-6 border-b border-line px-5 py-2.5 md:grid", COLS)}>
-        <span className="label">Campaign</span>
+        <span className="label col-span-2">Campaign</span>
         <span className="label text-right">Valid posts</span>
         <span className="label text-right">Creators</span>
         <span className="label text-right">Closes in</span>
@@ -55,6 +56,7 @@ function CampaignRow({ c, compact }: { c: C; compact: boolean }) {
   return (
     <li className="fx-edge">
       <Link href={`/campaigns/${c.slug}`} className={cx("group grid gap-x-6 gap-y-3 px-5 py-5 transition-colors duration-[120ms] hover:bg-sunken/60 md:items-center", COLS)}>
+        <CampaignCover slug={c.slug} title={c.title} className="transition-colors duration-[120ms] group-hover:border-line-strong" />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge tone={diff.tone}>{diff.label}</Badge>

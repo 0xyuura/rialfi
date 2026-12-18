@@ -11,6 +11,7 @@ import { useWallet } from "@/lib/wallet";
 import { Markdown } from "@/components/markdown";
 import { Badge, ButtonLink, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
 import { NumberTicker } from "@/components/fx";
+import { CampaignCover } from "@/components/campaign-cover";
 
 interface Detail extends CampaignCard {
   briefMarkdown: string;
@@ -102,7 +103,8 @@ export default function CampaignDetail() {
         <Link href="/campaigns" className="text-sm text-muted hover:text-ink">
           ← Campaigns
         </Link>
-        <div className="mt-3 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+        <CampaignCover slug={c.slug} title={c.title} className="mt-3" />
+        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
             <h1 data-fx="title" className="text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
             <div className="mt-5">
