@@ -59,8 +59,18 @@ export interface Chain {
   /** Where creators pay $RLO fees (grants and rewards are sent from the scorer key). */
   readonly treasury: Hex | null;
   rloBalanceOf(address: Hex): Promise<bigint>;
-  /** Sends $RLO from the treasury key and waits for the receipt. Calls `onSent` with the hash as soon as it is broadcast. */
-  payRlo(to: Hex, amount: bigint, onSent?: (hash: Hex) => Promise<void>): Promise<Hex>;
+  /**
+   * Signs (without sending) a $RLO transfer from the treasury key. The hash is known before anything
+   * reaches the network, so a payout can be recorded first and then broadcast, and rebroadcast as the
+   * same transaction: one nonce, one hash, so it can never land twice.
+   */
+  signRloPayment(to: Hex, amount: bigint): Promise<{ hash: Hex; raw: Hex; nonce: number }>;
+  /** Broadcasts a signed transaction. A node that already has it counts as success. */
+  broadcastRaw(raw: Hex): Promise<void>;
+  /** Waits up to `timeoutMs` for a receipt: success / reverted, or pending if none came. */
+  waitTx(txHash: Hex, timeoutMs: number): Promise<"success" | "reverted" | "pending">;
+  /** The treasury key's mined nonce: every nonce below it is used. */
+  confirmedNonce(): Promise<number>;
   /** success / reverted, or pending while the network has no receipt yet. */
   txStatus(txHash: Hex): Promise<"success" | "reverted" | "pending">;
   verifySubmissionDeposit(txHash: Hex, submissionHash: Hex, creator: Hex, minAmount: bigint): Promise<{ amount: bigint }>;
@@ -138,13 +148,36 @@ export function createChain(cfg: Config): Chain {
       return (await pub.readContract({ address: d.RloToken, abi: RloTokenAbi, functionName: "balanceOf", args: [getAddress(address)] })) as bigint;
     },
 
-    async payRlo(to, amount, onSent) {
-      const { pub, wallet, d } = need();
-      const hash = await wallet.writeContract({ address: d.RloToken, abi: RloTokenAbi, functionName: "transfer", args: [getAddress(to), amount], account: account!, chain: chainDef });
-      await onSent?.(hash);
-      const r = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
-      if (r.status !== "success") throw new ChainError("TX_FAILED", "transfer reverted");
-      return hash;
+    async signRloPayment(to, amount) {
+      const { wallet, d } = need();
+      const data = encodeFunctionData({ abi: RloTokenAbi, functionName: "transfer", args: [getAddress(to), amount] });
+      const req = await wallet.prepareTransactionRequest({ account: account!, chain: chainDef, to: d.RloToken, data });
+      const raw = (await wallet.signTransaction(req as never)) as VHex;
+      return { hash: keccak256(raw) as Hex, raw: raw as Hex, nonce: Number(req.nonce) };
+    },
+
+    async broadcastRaw(raw) {
+      const { wallet } = need();
+      try {
+        await wallet.sendRawTransaction({ serializedTransaction: raw as VHex });
+      } catch (e) {
+        if (!/already known|known transaction|already imported/i.test((e as Error).message)) throw e;
+      }
+    },
+
+    async waitTx(txHash, timeoutMs) {
+      const { pub } = need();
+      try {
+        const r = await pub.waitForTransactionReceipt({ hash: txHash as VHex, timeout: timeoutMs });
+        return r.status === "success" ? "success" : "reverted";
+      } catch {
+        return "pending";
+      }
+    },
+
+    async confirmedNonce() {
+      const { pub } = need();
+      return pub.getTransactionCount({ address: account!.address, blockTag: "latest" });
     },
 
     async txStatus(txHash) {

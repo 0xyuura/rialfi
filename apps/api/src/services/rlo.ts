@@ -192,13 +192,15 @@ export async function pendingPayouts(q: Queryable, creatorId: string): Promise<b
 
 const PAYOUT_LOCK = 72_461_001;
 const MAX_ATTEMPTS = 6;
+/** How long a broadcast payout may go without a receipt before it is rebroadcast or re-signed. */
+const REBROADCAST_MS = 2 * 60_000;
 
 /**
  * Sends queued grants and rewards from the treasury, one transfer at a time so nonces never clash.
  * A row is marked 'sending' before broadcast and its hash stored right after, so a crash can never
  * send it twice: the next pass settles 'sending' rows from their receipt instead of resending.
  */
-export async function processPayouts(ctx: Ctx, log: (m: string) => void = () => {}, limit = 5) {
+export async function processPayouts(ctx: Ctx, log: (m: string) => void = () => {}, limit = 5, waitMs = 60_000) {
   if (!onchainRlo(ctx)) return 0;
   const c = await ctx.db.connect();
   let sent = 0;
@@ -206,20 +208,57 @@ export async function processPayouts(ctx: Ctx, log: (m: string) => void = () => 
     const lock = await one<{ ok: boolean }>(c, "SELECT pg_try_advisory_lock($1) AS ok", [PAYOUT_LOCK]);
     if (!lock?.ok) return 0;
     try {
-      // 1. Settle transfers broadcast by an earlier pass.
-      const open = await many<{ id: string; tx_hash: string | null; attempted_at: Date | null }>(c, "SELECT id, tx_hash, attempted_at FROM rlo_payouts WHERE status='sending'");
+      // 1. Settle transfers from an earlier pass. Each one was signed and stored before it was
+      //    broadcast, so it is only ever rebroadcast as the same transaction, never re-signed while
+      //    its nonce is still free: a slow transfer cannot be paid twice.
+      const open = await many<{ id: string; tx_hash: string | null; tx_nonce: string | null; raw_tx: string | null; attempted_at: Date | null }>(
+        c,
+        "SELECT id, tx_hash, tx_nonce::text, raw_tx, attempted_at FROM rlo_payouts WHERE status='sending' ORDER BY tx_nonce NULLS FIRST",
+      );
+      let confirmed: number | null = null;
       for (const p of open) {
-        const stale = !p.attempted_at || Date.now() - p.attempted_at.getTime() > 10 * 60_000;
-        if (p.tx_hash) {
-          const st = await ctx.chain.txStatus(p.tx_hash as Hex);
-          if (st === "success") await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW() WHERE id=$1", [p.id]);
-          else if (st === "reverted" || stale) await c.query("UPDATE rlo_payouts SET status='pending', tx_hash=NULL, last_error=$2 WHERE id=$1", [p.id, st === "reverted" ? "reverted" : "dropped"]);
-        } else if (stale) {
-          // Marked but never broadcast (the process stopped in between).
-          await c.query("UPDATE rlo_payouts SET status='pending' WHERE id=$1", [p.id]);
+        const age = p.attempted_at ? Date.now() - p.attempted_at.getTime() : Infinity;
+        const reset = (why: string) =>
+          c.query("UPDATE rlo_payouts SET status='pending', tx_hash=NULL, tx_nonce=NULL, raw_tx=NULL, last_error=$2 WHERE id=$1", [p.id, why]);
+        if (!p.tx_hash) {
+          // Marked but never signed: nothing reached the network.
+          if (age > REBROADCAST_MS) await reset("interrupted before sending");
+          continue;
+        }
+        const st = await ctx.chain.txStatus(p.tx_hash as Hex);
+        if (st === "success") {
+          await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW(), raw_tx=NULL, last_error=NULL WHERE id=$1", [p.id]);
+          continue;
+        }
+        if (st === "reverted") {
+          await reset("reverted");
+          continue;
+        }
+        if (age < REBROADCAST_MS) continue;
+        if (p.tx_nonce == null || !p.raw_tx) {
+          // Sent by an older build that kept no raw transaction: never guess, leave it for a person.
+          await c.query("UPDATE rlo_payouts SET status='failed', last_error=$2 WHERE id=$1", [p.id, `no receipt for ${p.tx_hash}; check it on the explorer`]);
+          continue;
+        }
+        confirmed ??= await ctx.chain.confirmedNonce();
+        if (confirmed > Number(p.tx_nonce)) {
+          // Its nonce is used, so this exact transaction can no longer land. Ask once more in case
+          // the node answering was behind, then send it again as a new transfer.
+          if ((await ctx.chain.txStatus(p.tx_hash as Hex)) === "success") {
+            await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW(), raw_tx=NULL, last_error=NULL WHERE id=$1", [p.id]);
+          } else await reset("replaced on chain");
+          continue;
+        }
+        try {
+          await ctx.chain.broadcastRaw(p.raw_tx as Hex);
+          await c.query("UPDATE rlo_payouts SET attempted_at=NOW(), last_error=NULL WHERE id=$1", [p.id]);
+        } catch (e) {
+          const msg = (e as Error).message.slice(0, 300);
+          await c.query("UPDATE rlo_payouts SET attempted_at=NOW(), last_error=$2 WHERE id=$1", [p.id, msg]);
+          log(`payout ${p.id} rebroadcast failed: ${msg}`);
         }
       }
-      // 2. Send what is queued, oldest first.
+      // 2. Send what is queued, oldest first: sign, store, then broadcast.
       const due = await many<{ id: string; amount_atto: string; rialo_address: Hex; attempts: number }>(
         c,
         `SELECT p.id, p.amount_atto::text, c.rialo_address, p.attempts FROM rlo_payouts p JOIN creators c ON c.id=p.creator_id
@@ -228,24 +267,44 @@ export async function processPayouts(ctx: Ctx, log: (m: string) => void = () => 
         [limit],
       );
       for (const p of due) {
-        await c.query("UPDATE rlo_payouts SET status='sending', attempts=attempts+1, attempted_at=NOW(), to_address=$2 WHERE id=$1", [p.id, p.rialo_address]);
+        await c.query(
+          "UPDATE rlo_payouts SET status='sending', attempts=attempts+1, attempted_at=NOW(), to_address=$2, tx_hash=NULL, tx_nonce=NULL, raw_tx=NULL WHERE id=$1",
+          [p.id, p.rialo_address],
+        );
+        let signed: { hash: Hex; raw: Hex; nonce: number };
         try {
-          const hash = await ctx.chain.payRlo(p.rialo_address, BigInt(p.amount_atto), async (h) => {
-            await c.query("UPDATE rlo_payouts SET tx_hash=$2 WHERE id=$1", [p.id, h]);
-          });
-          await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW(), tx_hash=$2, last_error=NULL WHERE id=$1", [p.id, hash]);
-          sent++;
-          log(`payout ${p.id}: ${formatRlo(BigInt(p.amount_atto))} $RLO -> ${p.rialo_address}`);
+          signed = await ctx.chain.signRloPayment(p.rialo_address, BigInt(p.amount_atto));
         } catch (e) {
+          // Nothing was sent: queue it again (or give up after MAX_ATTEMPTS).
           const msg = (e as Error).message.slice(0, 300);
-          const row = await one<{ tx_hash: string | null }>(c, "SELECT tx_hash FROM rlo_payouts WHERE id=$1", [p.id]);
-          // Broadcast but not confirmed yet: leave it 'sending' for the next pass to settle.
-          if (!row?.tx_hash) {
-            await c.query("UPDATE rlo_payouts SET status=$2, last_error=$3 WHERE id=$1", [p.id, p.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending", msg]);
-          } else await c.query("UPDATE rlo_payouts SET last_error=$2 WHERE id=$1", [p.id, msg]);
+          await c.query("UPDATE rlo_payouts SET status=$2, last_error=$3 WHERE id=$1", [p.id, p.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending", msg]);
           log(`payout ${p.id} failed: ${msg}`);
           break; // the treasury may be out of gas or the network down: try again next pass
         }
+        await c.query("UPDATE rlo_payouts SET tx_hash=$2, tx_nonce=$3, raw_tx=$4 WHERE id=$1", [p.id, signed.hash, signed.nonce, signed.raw]);
+        try {
+          await ctx.chain.broadcastRaw(signed.raw);
+        } catch (e) {
+          // Possibly not sent. It stays 'sending': the next pass rebroadcasts the same transaction,
+          // or re-signs once its nonce has gone to something else.
+          const msg = (e as Error).message.slice(0, 300);
+          await c.query("UPDATE rlo_payouts SET last_error=$2 WHERE id=$1", [p.id, msg]);
+          log(`payout ${p.id} broadcast failed: ${msg}`);
+          break;
+        }
+        const st = await ctx.chain.waitTx(signed.hash, waitMs);
+        if (st === "success") {
+          await c.query("UPDATE rlo_payouts SET status='sent', sent_at=NOW(), raw_tx=NULL, last_error=NULL WHERE id=$1", [p.id]);
+          sent++;
+          log(`payout ${p.id}: ${formatRlo(BigInt(p.amount_atto))} $RLO -> ${p.rialo_address}`);
+        } else if (st === "reverted") {
+          await c.query(
+            "UPDATE rlo_payouts SET status=$2, tx_hash=NULL, tx_nonce=NULL, raw_tx=NULL, last_error='reverted' WHERE id=$1",
+            [p.id, p.attempts + 1 >= MAX_ATTEMPTS ? "failed" : "pending"],
+          );
+          log(`payout ${p.id} reverted`);
+          break;
+        } else break; // not mined yet: the next pass settles it
       }
     } finally {
       await c.query("SELECT pg_advisory_unlock($1)", [PAYOUT_LOCK]);

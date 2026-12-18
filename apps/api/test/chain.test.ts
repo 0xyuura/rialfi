@@ -241,6 +241,45 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
     expect((await balance(alice.account.address)) - before).toBe(reward);
   });
 
+  it("a slow payout is rebroadcast as the same transaction and never paid twice", async () => {
+    const rpc = (method: string, params: unknown[] = []) => pub.request({ method: method as never, params: params as never });
+    const { rows } = await h.ctx.db.query("SELECT id FROM creators WHERE rialo_address=$1", [bob.account.address]);
+    const queue = async (rlo: bigint) =>
+      (await h.ctx.db.query("INSERT INTO rlo_payouts (creator_id, amount_atto, reason) VALUES ($1,$2,'test') RETURNING id", [rows[0].id, (rlo * ONE_RLO).toString()])).rows[0].id as string;
+    const row = async (id: string) => (await h.ctx.db.query("SELECT status, tx_hash, tx_nonce::int AS nonce, last_error FROM rlo_payouts WHERE id=$1", [id])).rows[0];
+    const age = (id: string) => h.ctx.db.query("UPDATE rlo_payouts SET attempted_at=NOW() - INTERVAL '5 minutes' WHERE id=$1", [id]);
+    const before = await balance(bob.account.address);
+
+    // 1. Broadcast, then dropped by the network before it is mined.
+    await rpc("evm_setAutomine", [false]);
+    const a = await queue(7n);
+    expect(await processPayouts(h.ctx, undefined, 5, 300)).toBe(0);
+    const first = await row(a);
+    expect(first.status).toBe("sending");
+    await rpc("anvil_dropTransaction", [first.tx_hash]);
+    await age(a);
+    expect(await processPayouts(h.ctx, undefined, 5, 300)).toBe(0); // rebroadcast, same hash
+    await rpc("evm_mine");
+    await processPayouts(h.ctx, undefined, 5, 300);
+    expect(await row(a)).toMatchObject({ status: "sent", tx_hash: first.tx_hash });
+    expect(await balance(bob.account.address)).toBe(before + 7n * ONE_RLO);
+
+    // 2. Its nonce is taken by another transaction: only then is it signed again.
+    const b = await queue(3n);
+    await processPayouts(h.ctx, undefined, 5, 300);
+    const stuck = await row(b);
+    await rpc("anvil_dropTransaction", [stuck.tx_hash]);
+    await rpc("evm_setAutomine", [true]);
+    const scorer = createWalletClient({ account: privateKeyToAccount(KEYS[1]), chain, transport: http(RPC) });
+    await pub.waitForTransactionReceipt({ hash: await scorer.sendTransaction({ to: scorer.account.address, value: 0n, nonce: stuck.nonce }) });
+    await age(b);
+    expect(await processPayouts(h.ctx, undefined, 5, 5_000)).toBe(1);
+    const again = await row(b);
+    expect(again.status).toBe("sent");
+    expect(again.tx_hash).not.toBe(stuck.tx_hash);
+    expect(await balance(bob.account.address)).toBe(before + 10n * ONE_RLO);
+  });
+
   it("a prompt-injection post still pays the fee and fails the gate", async () => {
     const pay = async () => send(bob.key, d.RloToken, RloTokenAbi, "transfer", [treasury, 120n * ONE_RLO]);
     const ok = await call(h.app, "POST", "/v1/submissions", {
