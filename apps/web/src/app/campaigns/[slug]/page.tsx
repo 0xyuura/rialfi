@@ -200,7 +200,7 @@ export default function CampaignDetail() {
                       <Link href="/rewards#access" className="underline">
                         Rewards
                       </Link>{" "}
-                      once an epoch with your score is final.
+                      once a final standings snapshot shows your tier.
                     </p>
                   </Card>
                 )}
@@ -282,10 +282,10 @@ export default function CampaignDetail() {
                 </table>
               ) : (
                 <div className="px-6">
-                  <Empty title="No one on this board yet">Creators appear here once they have signed in with X and have a passing post. It counts each creator&apos;s best {SCORING.topK} posts in the current epoch.</Empty>
+                  <Empty title="No one on this board yet">Creators appear here once they have signed in with X and have a passing post. It counts each creator&apos;s best {SCORING.topK} posts in this campaign.</Empty>
                 </div>
               )}
-              {board.data && board.data.length > 0 && <p className="border-t border-line px-5 py-3 text-xs text-muted">Counts each creator&apos;s best {SCORING.topK} posts in the current epoch.</p>}
+              {board.data && board.data.length > 0 && <p className="border-t border-line px-5 py-3 text-xs text-muted">Counts each creator&apos;s best {SCORING.topK} posts in this campaign.</p>}
             </Card>
           )}
         </div>

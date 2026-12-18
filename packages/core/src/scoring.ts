@@ -1,6 +1,6 @@
 /**
  * Final RialFi formulas — docs/rialfi-spec.md §3.
- * Pure functions only: the API worker, the epoch job and the web "score simulator" all share them.
+ * Pure functions only: the API worker, the standings snapshot and the web "score simulator" all share them.
  */
 
 export const GATE_KEYS = ["alignment", "accuracy", "compliance", "originality"] as const;
@@ -21,12 +21,13 @@ export const SCORING = {
   topK: 10,
   alpha: 1.5,
   rep: { social: 0.45, chain: 0.4, trust: 0.15 },
-  socialEma: { prev: 0.7, current: 0.3 },
-  inactivityDecay: 0.05,
   escalationSpread: 1.5,
   duplicateCosine: 0.88,
   quotas: { dailyMax: 2, weeklyMax: 7 },
-  epochDays: 14,
+  /** The leaderboard and its on-chain snapshot refresh this often. */
+  snapshotHours: 6,
+  /** Anyone can dispute a published snapshot for this long before it is final. */
+  challengeHours: 48,
 } as const;
 
 export function median(xs: readonly number[]): number {
@@ -78,8 +79,8 @@ export function submissionPoints(mGate: number, qualityQ: number, engagementQ: n
   return 100 * mGate * (SCORING.submissionMix.qual * qualityQ + SCORING.submissionMix.eng * engagementQ) * l;
 }
 
-/** §3.3 — top-K diminishing returns: Σ P_(k)/√k over the 10 best posts of the epoch. */
-export function epochPoints(points: readonly number[]): number {
+/** §3.3 — top-K diminishing returns: Σ P_(k)/√k over the 10 best posts (used for one campaign's board). */
+export function topKPoints(points: readonly number[]): number {
   return [...points]
     .filter((p) => p > 0)
     .sort((a, b) => b - a)
@@ -126,7 +127,7 @@ export function mindshareBps(points: readonly number[], alpha: number = SCORING.
 export const SMART_ENGAGEMENT = {
   tierWeight: [0, 1, 2, 3, 5, 8, 13] as readonly number[],
   kindWeight: { quote: 1, reply: 0.6 },
-  /** The same engager counts for at most this many interactions with one creator per epoch, each worth half the previous. */
+  /** The same engager counts for at most this many interactions with one creator, each worth half the previous. */
   perPairCap: 3,
   perPairDecay: 0.5,
   /** Interactions one engager can log per UTC day. */
@@ -143,7 +144,7 @@ export function smartEngagementWeight(engagerTier: number, kind: SmartEngagement
   return (SMART_ENGAGEMENT.tierWeight[engagerTier] ?? 0) * SMART_ENGAGEMENT.kindWeight[kind];
 }
 
-/** One creator's smart engagement score for an epoch, from the interactions they received. */
+/** One creator's all-time smart engagement score, from the interactions they received. */
 export function smartEngagementScore(items: ReadonlyArray<{ engager: string; weight: number }>): number {
   const byEngager = new Map<string, number[]>();
   for (const it of items) {
@@ -191,14 +192,12 @@ export function percentile(values: readonly number[], p: number): number {
 }
 
 /**
- * §3.5 (1) — Social Quality EMA.
- * R_soc = (1-δ)·0.70·R_prev + 0.30·min(1000, 1000·ln(1+P)/ln(1+P_ref))
- * δ = 0.05 when the creator has 0 valid submissions this epoch, unless the 14-day streak shield is active.
+ * §3.5 (1) — Social quality from all-time points, log-scaled against the 95th percentile of active creators.
+ * R_soc = min(1000, 1000·ln(1+P)/ln(1+P_ref95))
  */
-export function socialScore(args: { prev: number; epochPoints: number; pRef95: number; active: boolean; streakShield?: boolean }): number {
-  const delta = !args.active && !args.streakShield ? SCORING.inactivityDecay : 0;
-  const current = args.pRef95 > 0 ? Math.min(1000, (1000 * Math.log1p(Math.max(0, args.epochPoints))) / Math.log1p(args.pRef95)) : 0;
-  return clamp((1 - delta) * SCORING.socialEma.prev * args.prev + SCORING.socialEma.current * current, 0, 1000);
+export function socialScore(points: number, pRef95: number): number {
+  if (!(pRef95 > 0)) return 0;
+  return clamp((1000 * Math.log1p(Math.max(0, points))) / Math.log1p(pRef95), 0, 1000);
 }
 
 /** Nucleus-derived retention curve (validated in docs/RESEARCH.md §4.2): Δ in percentage points. */
@@ -237,7 +236,8 @@ export interface TrustInputs {
   qualifiedReferrals: number;
   /** Blueprint §2.1 milestones. */
   consistentStarter?: boolean;
-  fullEpochStreak?: boolean;
+  /** 14-day check-in streak (blueprint §2.1). */
+  fortnightStreak?: boolean;
 }
 
 /** §3.5 (3) — ecosystem trust in [0,1000], plus the blueprint streak bonuses. */
@@ -248,7 +248,7 @@ export function trustScore(t: TrustInputs): number {
   for (let i = 1; i <= t.qualifiedReferrals; i++) ref += 50 / i; // harmonic diminishing returns
   s += Math.min(150, ref);
   if (t.consistentStarter) s += 25;
-  if (t.fullEpochStreak) s *= 1.05;
+  if (t.fortnightStreak) s *= 1.05;
   return clamp(s, 0, 1000);
 }
 
@@ -334,7 +334,7 @@ export function engagementWord(q: number): "Quiet" | "Modest" | "Strong" | "Very
  * Splits a post's final points into the part its quality earned and the part its engagement earned.
  * Exact for submissionPoints(): both parts share the same gate multiplier and platform factor,
  * so the split follows the two weighted terms 0.65·Q_qual and 0.35·Q_eng.
- * Quality is judged once; engagement can still grow until the epoch closes.
+ * Quality is judged once; engagement can still grow until the post's dispute window closes.
  */
 export function pointsSplit(finalPoints: number, qualityQ: number, engagementQ: number): { quality: number; engagement: number } {
   const q = SCORING.submissionMix.qual * Math.max(0, qualityQ);

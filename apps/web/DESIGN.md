@@ -13,7 +13,7 @@ judges use, never a made-up result.
 ## Voice
 
 Plain English, second person, present tense. Say what happens and what it costs, with the protocol's own
-numbers (80% refund, 48-hour appeal window, 14-day epochs, 0.88 similarity cut-off, 2 posts a day).
+numbers (80% refund, 48-hour appeal window, 6-hour leaderboard syncs, 0.88 similarity cut-off, 2 posts a day).
 No hype verbs, no emoji, no em dashes, no slogans in threes. Crypto words only where unavoidable
 ($RLO, wallet, on-chain), each explained once where it first appears. One name per action:
 "Submit a post", "Check in", "Claim", "Appeal".
@@ -34,7 +34,7 @@ of the page explains where that figure came from.
   state. Teal only for the Passport and for "passed". Cobalt, violet and amber are data colours
   (tiers, difficulty, warnings), never buttons.
 - Uppercase `.label` (11.5px, 0.04em) directly above a figure or a table column it names, and nowhere else.
-- Boards instead of cards: campaigns, the epoch top five, the fee schedule and the leaderboard are rows with
+- Boards instead of cards: campaigns, the top five, the fee schedule and the leaderboard are rows with
   column labels, not grids of equal tiles.
 - Podium of the top three on the Leaderboard; an empty place says it is open instead of inventing a creator.
 - Tier ladder: five short bars filled up to the tier, inside the tier chip and on the Passport.
@@ -79,7 +79,7 @@ Reputation Passport, the one thing the product mints. Allowed for that opening o
 - A preloader whose percentage is real progress (fonts, the 3D code, the first frame).
 - HUD: a progress line, "Skip intro", a chapter counter (`01 / 04`) and dot navigation.
 - One huge background figure that is real: rank #1's all-time points, named in the caption under the
-  headline (the current epoch number before anyone is ranked).
+  headline.
 - The development notice is no longer shown in the header; only an unreachable server is reported there.
 
 ## Revision 6 (December 2026): the network opening and the mark
@@ -99,7 +99,7 @@ Passport, preloader and background figure. Allowed:
   rank, and the RialFi tile drawn around the whole network.
 - The crowd is an illustration, seeded so it is the same on every visit; no count of it is ever stated.
   Figures in the copy are real: tier weights and cuts from the scoring code, Circles and creators linked
-  from `/v1/circles`, ranked creators and epoch counts from the API.
+  from `/v1/circles`, ranked creators and all-time post and creator counts from the API.
 - Motion only on scroll, a one-time entrance after load, and pointer parallax by depth. Nothing moves on
   its own after that. Strangers are kept off the copy's side of the screen.
 

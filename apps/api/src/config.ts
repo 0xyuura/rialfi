@@ -24,7 +24,7 @@ export interface Deployment {
   chainId: number;
   RloToken: Hex;
   IdentityRegistry: Hex;
-  EpochScoreRoot: Hex;
+  ScoreRoot: Hex;
   ReputationPassport: Hex;
   AccessGate: Hex;
   CampaignVault: Hex;
@@ -58,7 +58,6 @@ export interface Config {
   allowSimulatedRlo: boolean;
   /** Use the deterministic heuristic panel when provider keys are missing (dev only). */
   allowHeuristicPanel: boolean;
-  epochGenesis: Date;
   rpcUrl: string | null;
   scorerKey: Hex | null;
   deployment: Deployment | null;
@@ -108,7 +107,6 @@ export function loadConfig(env = process.env): Config {
     walletConnectProjectId: env.WALLETCONNECT_PROJECT_ID?.trim() || null,
     allowSimulatedRlo: bool(env.ALLOW_SIMULATED_RLO, false),
     allowHeuristicPanel: bool(env.ALLOW_HEURISTIC_PANEL, false),
-    epochGenesis: new Date(env.EPOCH_GENESIS ?? "2026-12-01T00:00:00Z"),
     rpcUrl: env.RPC_URL ?? null,
     scorerKey: (env.SCORER_PRIVATE_KEY as Hex | undefined) ?? null,
     deployment: loadDeployment(),

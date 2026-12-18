@@ -44,7 +44,7 @@ export function flexOf(p: Profile, siteHost: string): FlexData {
     ranked: p.ranking.ranked,
     points: p.ranking.totalPoints,
     posts: p.scoredPosts,
-    mindshare: pct(p.currentEpoch.mindshareBps),
+    mindshare: pct(p.live.mindshareBps),
     memberNo: p.memberNumber ? String(p.memberNumber).padStart(4, "0") : null,
     since: `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`,
     url: `${siteHost}/u/${key}`,

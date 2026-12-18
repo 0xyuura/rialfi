@@ -1,7 +1,8 @@
 # RialFi
 
 Social InfoFi & Reputation dApp for the Rialo (`@RialoHQ`) ecosystem: a 3-model AI panel scores posts and gives a
-human-readable "Kenapa skormu segini?" explanation. Scores roll into a 14-day epoch reputation, then an SBT
+human-readable "Kenapa skormu segini?" explanation. Points, mindshare and tier are all-time. Every 6-hour leaderboard sync that changes the standings
+publishes them as a Merkle root on `ScoreRoot`; after a 48-hour challenge window it is final and feeds the SBT
 Reputation Passport and partner `AccessGate` claims. `$RLO` is used only as a refundable anti-spam deposit, a
 Daily Check-In booster and a dispute bond. There is no pay-per-post (X policy, Jan 2026).
 
@@ -11,10 +12,10 @@ Source-of-truth specs live in [`docs/`](docs/) (`rialfi-spec.md`, `BLUEPRINT-UI-
 
 | Path | What |
 |---|---|
-| `packages/core` | Pure TS: scoring formulas, panel median/escalation, epoch aggregation, Merkle tree (OZ-compatible), check-in/quota/$RLO math, social adapters (`XManualAdapter`, Bluesky, Farcaster, Threads stub), sandboxed rubric prompt, contract ABIs |
-| `contracts` | Foundry, solc 0.8.28, OZ v5: `RloToken`, `IdentityRegistry`, `EpochScoreRoot`, `ReputationPassport` (ERC-5192), `CampaignVault`, `AccessGate`, `DisputeModule`, `DailyCheckIn`, `SubmissionFeeEscrow` |
+| `packages/core` | Pure TS: scoring formulas, panel median/escalation, all-time standings snapshots, Merkle tree (OZ-compatible), check-in/quota/$RLO math, social adapters (`XManualAdapter`, Bluesky, Farcaster, Threads stub), sandboxed rubric prompt, contract ABIs |
+| `contracts` | Foundry, solc 0.8.28, OZ v5: `RloToken`, `IdentityRegistry`, `ScoreRoot`, `ReputationPassport` (ERC-5192), `CampaignVault`, `AccessGate`, `DisputeModule`, `DailyCheckIn`, `SubmissionFeeEscrow` |
 | `db/migrations` | PostgreSQL 16 + pgvector schema (001–006; 005 moves campaign difficulty to English values, 006 stores generated deployment secrets) |
-| `apps/api` | Hono API + AI scoring worker + epoch close/finalize + disputes |
+| `apps/api` | Hono API + AI scoring worker + 6-hour standings snapshots (publish/finalize) + disputes |
 | `apps/web` | Next.js 16 App Router + Tailwind 4, 5 screens: `/`, `/campaigns`, `/campaigns/[slug]`, `/submit`, `/passport`. All copy is English. Light, dark and match-system themes (switch in the header, remembered in `localStorage`). Design rules in [`apps/web/DESIGN.md`](apps/web/DESIGN.md) |
 
 ## Run it on your machine (one command)
@@ -86,16 +87,12 @@ pnpm dev:web
 Open http://localhost:3000, click **Connect wallet → Demo wallet** (a burner key in localStorage), then
 **Get test $RLO** on Passport. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
 
-Close an epoch manually (normally after 14 days):
+Standings snapshots run on their own: the worker (and, on Vercel, a pass after each request) takes the 6-hour
+leaderboard sync, publishes a snapshot when the standings changed, and finalizes snapshots whose 48-hour challenge
+window passed with no open appeal. To run that pass by hand:
 
 ```bash
-pnpm --filter @rialfi/api epoch:close -- --force
-```
-
-Finalize it after the 48h challenge window:
-
-```bash
-pnpm --filter @rialfi/api epoch:close -- --finalize
+curl -X POST -H "x-admin-token: $ADMIN_TOKEN" http://localhost:8787/v1/admin/snapshots/run
 ```
 
 ## Environment (`apps/api`)
@@ -104,8 +101,7 @@ pnpm --filter @rialfi/api epoch:close -- --finalize
 |---|---|
 | `DATABASE_URL` | `postgres://postgres@localhost:5432/rialfi` |
 | `PORT`, `CORS_ORIGIN` | `8787`, `http://localhost:3000` |
-| `JWT_SECRET`, `ADMIN_TOKEN` | session signing; `x-admin-token` for campaign create / epoch admin routes |
-| `EPOCH_GENESIS` | start of epoch 1 (14-day epochs) |
+| `JWT_SECRET`, `ADMIN_TOKEN` | session signing; `x-admin-token` for campaign create / snapshot and leaderboard admin routes |
 | `RPC_URL`, `SCORER_PRIVATE_KEY` and `DEPLOYMENT_JSON` (or `CHAIN_ID` / `DEPLOYMENT_FILE`) | on-chain mode: $RLO is the ERC-20 token. Grants and check-in rewards are sent from the scorer key; post fees are wallet transfers to the deployment's `Treasury` (the scorer when absent). Without them $RLO is an in-app balance |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY` (or `OPEN_WEIGHTS_API_KEY` + `OPEN_WEIGHTS_BASE_URL`) | real 3-model panel |
 | `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override model ids (Claude: `claude-sonnet-5-5` panel, `claude-opus-5-5` escalation) |
@@ -150,7 +146,7 @@ free check-in → voucher submit → Boosted upgrade (permit) → $RLO deposit s
 | AC-03 cosine ≥ 0.88 duplicate rejected before LLM and before $RLO | `e2e.test.ts` (0 evaluations, voucher untouched) |
 | AC-04 3-model median, escalation to 5 when spread > 1.5 | `e2e.test.ts` (stub evaluators), `core/test/panel.test.ts` |
 | AC-05 4 gates × quality × log engagement formula | `core/test/scoring.test.ts` |
-| AC-06 epoch Merkle root on-chain equals API root, proofs verify, Passport mint | `chain.test.ts`, `contracts/test` |
+| AC-06 snapshot Merkle root on-chain equals API root, proofs verify, Passport mint | `chain.test.ts`, `contracts/test` |
 | AC-07 AccessGate claim by tier/rep/mindshare | `e2e.test.ts`, `chain.test.ts` |
 | AC-08 48h dispute: bond, 5-model re-run, finalize blocked while open | `e2e.test.ts`, `chain.test.ts` |
 | $RLO 80% refund / 50% burn + 50% pool, Boosted discount, free voucher | `chain.test.ts`, `RloFlows.t.sol`, `e2e.test.ts` |
@@ -161,6 +157,6 @@ free check-in → voucher submit → Boosted upgrade (permit) → $RLO deposit s
 - The dispute bond is paid in `$RLO` (approve + `openDispute`), not in a native token.
 - No `temperature` is sent to Claude (rejected by current models); Claude calls use structured JSON output plus server-side refusal fallback.
 - Gemini/OpenAI model ids are defaults and not verified against live APIs. The heuristic panel is for offline dev only.
-- Inactivity decay is applied relative to the undecayed EMA. The slash ledger row records amount 0 because the funds go on-chain (burn + pool), not back to the user.
-- On-chain disputes need the epoch root to be proposed first. Mid-epoch appeals work in simulated mode.
+- The slash ledger row records amount 0 because the funds go on-chain (burn + pool), not back to the user.
+- On-chain appeals need a published snapshot that includes the post (the next 6-hour sync). Off chain an appeal opens right after scoring.
 - `DailyCheckIn` allows a same-day Free → Boosted upgrade, which keeps the streak the attestor already synced.

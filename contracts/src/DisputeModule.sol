@@ -3,11 +3,11 @@ pragma solidity ^0.8.24;
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {IEpochScoreRoot, IRloToken, RloTransfer} from "./RialFiTypes.sol";
+import {IScoreRoot, IRloToken, RloTransfer} from "./RialFiTypes.sol";
 
 /// @title DisputeModule (spec §6.6)
-/// @notice Optimistic appeals/challenges inside the 48h epoch challenge window, bonded in $RLO
-///         (blueprint: `dispute_bond`). Open disputes block epoch finalization.
+/// @notice Optimistic challenges against a published standings snapshot, inside its 48h challenge window, bonded
+///         in $RLO (blueprint: `dispute_bond`). Open disputes block finalization; an upheld one voids the snapshot.
 contract DisputeModule is AccessControl, ReentrancyGuard {
     using RloTransfer for IRloToken;
 
@@ -23,7 +23,7 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     }
 
     struct Dispute {
-        uint32 epochId;
+        bytes32 root;
         bytes32 submissionHash;
         address challenger;
         uint256 bondAmount;
@@ -35,7 +35,7 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     }
 
     IRloToken public immutable rlo;
-    IEpochScoreRoot public immutable scoreRoot;
+    IScoreRoot public immutable scoreRoot;
     address public treasury;
     uint256 public minBondAmount;
     uint16 public upheldBonusBps = 5000; // bonus = bond * 50%, paid from the incentive pool if funded
@@ -52,12 +52,12 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     error BadBps();
 
     event DisputeOpened(
-        uint64 indexed disputeId, uint32 indexed epochId, bytes32 indexed submissionHash, address challenger, uint256 bond
+        uint64 indexed disputeId, bytes32 indexed root, bytes32 indexed submissionHash, address challenger, uint256 bond
     );
-    event DisputeResolved(uint64 indexed disputeId, uint32 indexed epochId, bool upheld, bytes32 amendedRoot);
-    event DisputeExpired(uint64 indexed disputeId, uint32 indexed epochId);
+    event DisputeResolved(uint64 indexed disputeId, bytes32 indexed root, bool upheld);
+    event DisputeExpired(uint64 indexed disputeId, bytes32 indexed root);
 
-    constructor(address admin, IRloToken rlo_, IEpochScoreRoot root_, address treasury_, uint256 minBond) {
+    constructor(address admin, IRloToken rlo_, IScoreRoot root_, address treasury_, uint256 minBond) {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         _grantRole(RESOLVER_ROLE, admin);
         rlo = rlo_;
@@ -74,7 +74,7 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     }
 
     function openDispute(
-        uint32 epochId,
+        bytes32 root,
         bytes32 submissionHash,
         uint8 reasonCode,
         string calldata evidenceCid,
@@ -82,11 +82,11 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     ) public nonReentrant returns (uint64 disputeId) {
         if (bondAmount < minBondAmount) revert BondTooLow();
         if (reasonCode == 0 || reasonCode > 4) revert InvalidReason();
-        scoreRoot.onDisputeOpened(epochId); // reverts outside the 48h window
+        scoreRoot.onDisputeOpened(root); // reverts outside the 48h window
         rlo.pull(msg.sender, address(this), bondAmount);
         disputeId = nextDisputeId++;
         disputes[disputeId] = Dispute({
-            epochId: epochId,
+            root: root,
             submissionHash: submissionHash,
             challenger: msg.sender,
             bondAmount: bondAmount,
@@ -96,11 +96,11 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
             status: Status.OPEN,
             panelAttestationHash: bytes32(0)
         });
-        emit DisputeOpened(disputeId, epochId, submissionHash, msg.sender, bondAmount);
+        emit DisputeOpened(disputeId, root, submissionHash, msg.sender, bondAmount);
     }
 
     function openDisputeWithPermit(
-        uint32 epochId,
+        bytes32 root,
         bytes32 submissionHash,
         uint8 reasonCode,
         string calldata evidenceCid,
@@ -112,17 +112,16 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
     ) external returns (uint64) {
         // tolerate a front-run permit: the transferFrom below still enforces allowance
         try rlo.permit(msg.sender, address(this), bondAmount, deadline, v, r, s) {} catch {}
-        return openDispute(epochId, submissionHash, reasonCode, evidenceCid, bondAmount);
+        return openDispute(root, submissionHash, reasonCode, evidenceCid, bondAmount);
     }
 
-    /// @notice Called by the escalation committee (5-model TEE panel / council multisig).
-    function resolveDispute(
-        uint64 disputeId,
-        bool upheld,
-        bytes32 amendedMerkleRoot,
-        string calldata amendedCid,
-        bytes calldata panelAttestation
-    ) external onlyRole(RESOLVER_ROLE) nonReentrant {
+    /// @notice Called by the escalation committee (5-model TEE panel / council multisig). Upholding voids the
+    ///         snapshot; the next leaderboard sync publishes corrected standings under a new root.
+    function resolveDispute(uint64 disputeId, bool upheld, bytes calldata panelAttestation)
+        external
+        onlyRole(RESOLVER_ROLE)
+        nonReentrant
+    {
         Dispute storage d = disputes[disputeId];
         if (d.status != Status.OPEN) revert NotOpen();
         d.panelAttestationHash = keccak256(panelAttestation);
@@ -132,29 +131,26 @@ contract DisputeModule is AccessControl, ReentrancyGuard {
             uint256 bonus = (d.bondAmount * upheldBonusBps) / 10_000;
             if (bonus > incentivePool) bonus = incentivePool;
             incentivePool -= bonus;
-            if (amendedMerkleRoot != bytes32(0)) {
-                scoreRoot.updateEpochRootAfterDispute(d.epochId, amendedMerkleRoot, amendedCid);
-            }
-            scoreRoot.onDisputeClosed(d.epochId);
+            scoreRoot.onDisputeClosed(d.root, true);
             rlo.send(d.challenger, d.bondAmount + bonus);
         } else {
             d.status = Status.REJECTED;
             uint256 toPool = (d.bondAmount * rejectedToPoolBps) / 10_000;
             incentivePool += toPool;
-            scoreRoot.onDisputeClosed(d.epochId);
+            scoreRoot.onDisputeClosed(d.root, false);
             rlo.send(treasury, d.bondAmount - toPool);
         }
-        emit DisputeResolved(disputeId, d.epochId, upheld, amendedMerkleRoot);
+        emit DisputeResolved(disputeId, d.root, upheld);
     }
 
-    /// @notice Liveness guard: if the committee does not resolve within 72h the bond is returned and the epoch unblocked.
+    /// @notice Liveness guard: if the committee does not resolve within 72h the bond is returned and the snapshot unblocked.
     function expireStaleDispute(uint64 disputeId) external nonReentrant {
         Dispute storage d = disputes[disputeId];
         if (d.status != Status.OPEN) revert NotOpen();
         if (block.timestamp < d.openedAt + RESOLUTION_TIMEOUT) revert NotExpired();
         d.status = Status.EXPIRED;
-        scoreRoot.onDisputeClosed(d.epochId);
+        scoreRoot.onDisputeClosed(d.root, false);
         rlo.send(d.challenger, d.bondAmount);
-        emit DisputeExpired(disputeId, d.epochId);
+        emit DisputeExpired(disputeId, d.root);
     }
 }

@@ -25,7 +25,6 @@ import { submissionHashFor } from "../chain";
 import type { Session } from "./auth";
 import { applyCheckinTx } from "./checkin";
 import { chargeRlo, onchainRlo, pendingPayouts, spendableRlo, verifyRloPayment } from "./rlo";
-import { ensureEpoch, epochIdAt } from "./epochs";
 import { buildExplainer } from "./explainer";
 
 export interface DemoContent {
@@ -110,7 +109,6 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   );
   const post = await snapshot(ctx, input.url, identity?.platform_user_id ?? null, identity?.handle ?? null, input.demoContent);
   const today = utcDay(ctx.now());
-  const epochId = epochIdAt(ctx, ctx.now());
 
   const campaign = input.campaignSlug
     ? await one<{ id: string; title: string; status: string; min_tier: number; allowed_platforms: string; starts_at: Date; ends_at: Date }>(
@@ -140,9 +138,9 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   const nearest = await one<{ sim: number }>(
     ctx.db,
     `SELECT 1 - (embedding <=> $1::vector) AS sim FROM submissions
-     WHERE epoch_id=$2 AND embedding IS NOT NULL AND status IN ${ACTIVE_STATUSES} AND NOT (platform=$3 AND external_post_id=$4)
+     WHERE embedding IS NOT NULL AND status IN ${ACTIVE_STATUSES} AND NOT (platform=$2 AND external_post_id=$3)
      ORDER BY embedding <=> $1::vector LIMIT 1`,
-    [toVector(embedding), epochId, platform, post.externalPostId],
+    [toVector(embedding), platform, post.externalPostId],
   );
   const duplicateSimilarity = Math.max(0, Number(nearest?.sim ?? 0));
 
@@ -196,7 +194,7 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   if (post.text.split(/\s+/).length < 25) warnings.push("The post is very short. Concrete technical explanations usually score higher on depth.");
 
   const failed = checks.find((c) => !c.ok);
-  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, epochId, existing, today, points, feeAtto, balanceAtto, onchain };
+  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, existing, today, points, feeAtto, balanceAtto, onchain };
 }
 
 export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
@@ -239,7 +237,7 @@ export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
 export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput) {
   const r = await runChecks(ctx, s, input);
   const submissionHash = submissionHashFor(s.address, r.post.canonicalUrl);
-  const baseCols = [r.epochId, r.campaign?.id ?? null, s.creatorId, r.platform, r.post.externalPostId, r.post.canonicalUrl, r.post.text, r.post.contentHash, r.post.postedAt];
+  const baseCols = [r.campaign?.id ?? null, s.creatorId, r.platform, r.post.externalPostId, r.post.canonicalUrl, r.post.text, r.post.contentHash, r.post.postedAt];
 
   // Hard failures that never create a record.
   for (const key of ["owner", "mention", "fresh", "new", "campaign", "tier", "platform"]) {
@@ -252,12 +250,11 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
   const terminal = isDuplicate(r.duplicateSimilarity) ? "duplicate_rejected" : !r.quota.allowed ? "rate_limited" : null;
   if (terminal) {
     const row = await tx(ctx.db, async (c) => {
-      await ensureEpoch(ctx, c, r.epochId);
       if (r.existing) await c.query("DELETE FROM submissions WHERE id=$1", [r.existing.id]);
       return one<{ id: string }>(
         c,
-        `INSERT INTO submissions(epoch_id, campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at, status, max_similarity, snapshot_source, submitted_at)
-         VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13,$14) RETURNING id`,
+        `INSERT INTO submissions(campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at, status, max_similarity, snapshot_source, submitted_at)
+         VALUES ($1,$2,$9,$3,$4,$5,$6,$7,$8,$10,$11,$12,$13) RETURNING id`,
         [...baseCols, r.identity!.id, terminal, r.duplicateSimilarity.toFixed(4), input.demoContent ? "demo" : "live", ctx.now()],
       );
     });
@@ -278,15 +275,14 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
       [s.creatorId, new Date(ctx.now().getTime() - 8 * 86_400_000)],
     );
     if (!quotaStatus(recount.map((x) => x.d), r.today).allowed) throw new ApiError(429, "CHECK_QUOTA", "you reached the submission limit; try again tomorrow");
-    await ensureEpoch(ctx, c, r.epochId);
     if (r.existing) await c.query("DELETE FROM submissions WHERE id=$1", [r.existing.id]);
     const row = await one<{ id: string }>(
       c,
-      `INSERT INTO submissions(epoch_id, campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at,
+      `INSERT INTO submissions(campaign_id, creator_id, social_identity_id, platform, external_post_id, canonical_url, content_text, content_hash, posted_at,
           media_urls, has_original_media, embedding, max_similarity, likes_count, reposts_count, replies_count, impressions_count, status,
           submission_hash, used_free_voucher, deposit_atto, deposit_tx_hash, deposit_status, is_thread, replies_sample, media_descriptions, snapshot_source, submitted_at,
           quoted_post_id, reply_to_post_id)
-       VALUES ($1,$2,$3,$10,$4,$5,$6,$7,$8,$9,$11,$12,$13::vector,$14,$15,$16,$17,$18,'evaluating',$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id`,
+       VALUES ($1,$2,$9,$3,$4,$5,$6,$7,$8,$10,$11,$12::vector,$13,$14,$15,$16,$17,'evaluating',$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING id`,
       [
         ...baseCols,
         r.identity!.id,
@@ -392,11 +388,14 @@ export async function listMySubmissions(ctx: Ctx, s: Session) {
   return many(
     ctx.db,
     `SELECT s.id, s.platform, s.canonical_url, left(s.content_text, 160) AS excerpt, s.status, s.final_points::float AS points, s.gate_scores,
-        s.deposit_atto::text AS deposit_atto, s.deposit_status, s.used_free_voucher, s.submitted_at, s.scored_at, s.epoch_id, cp.title AS campaign_title
+        s.deposit_atto::text AS deposit_atto, s.deposit_status, s.used_free_voucher, s.submitted_at, s.scored_at, cp.title AS campaign_title
      FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id WHERE s.creator_id=$1 ORDER BY s.submitted_at DESC LIMIT 50`,
     [s.creatorId],
   );
 }
+
+/** Engagement can be refreshed once, from 72 hours after posting until 7 days after the post was scored. */
+const REFRESH_WINDOW_MS = 7 * 86_400_000;
 
 export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: { txHash?: Hex; demoEngagement?: Partial<DemoContent> }) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(404, "NOT_FOUND", "submission not found");
@@ -404,8 +403,8 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
   if (!row) throw new ApiError(404, "NOT_FOUND", "submission not found");
   if (!["scored", "finalized"].includes(row.status as string)) throw new ApiError(409, "NOT_SCORED", "only posts that passed can be refreshed");
   if (row.engagement_refreshed) throw new ApiError(409, "ALREADY_REFRESHED", "engagement can be refreshed once per post");
-  const ep = await one<{ proposed_at: Date | null }>(ctx.db, "SELECT proposed_at FROM epochs WHERE epoch_id=$1", [row.epoch_id]);
-  if (ep?.proposed_at) throw new ApiError(409, "EPOCH_CLOSED", "this post's epoch is closed, so engagement can no longer be refreshed");
+  const lastDay = new Date((row.scored_at as Date).getTime() + REFRESH_WINDOW_MS);
+  if (ctx.now() > lastDay) throw new ApiError(409, "REFRESH_CLOSED", `engagement could be refreshed until ${lastDay.toISOString()}, 7 days after scoring`);
   const readyAt = new Date((row.posted_at as Date).getTime() + 72 * 3_600_000);
   if (ctx.now() < readyAt) throw new ApiError(409, "TOO_EARLY", `you can refresh from ${readyAt.toISOString()}`, { readyAt: readyAt.toISOString() });
 

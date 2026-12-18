@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {IEpochScoreRoot, IReputationPassport, LeafData, PassportData} from "./RialFiTypes.sol";
+import {IScoreRoot, IReputationPassport, LeafData, PassportData} from "./RialFiTypes.sol";
 
 /// @title AccessGate (spec §6.5)
 /// @notice Reputation-gated allowlist / beta / governance spots that any Rialo dApp can query with `hasAccess`.
@@ -10,8 +10,7 @@ contract AccessGate {
         uint8 minTier;
         uint16 minRepScore;
         uint32 minMindshareBps; // >0 requires the proof variant
-        uint32 requiredEpochId; // 0 = any finalized epoch
-        uint32 maxFreshnessEpochs; // 0 = no freshness requirement
+        uint64 maxAgeSeconds; // 0 = no freshness requirement; else the passport (or proof) must be this recent
         uint32 maxSpots; // 0 = unlimited
         bool active;
     }
@@ -23,7 +22,7 @@ contract AccessGate {
     }
 
     IReputationPassport public immutable passport;
-    IEpochScoreRoot public immutable scoreRoot;
+    IScoreRoot public immutable scoreRoot;
     uint64 public nextGateId = 1;
 
     mapping(uint64 => Gate) internal _gates;
@@ -40,13 +39,12 @@ contract AccessGate {
     error ProofRequired();
     error InvalidProof();
     error MindshareTooLow();
-    error WrongEpoch();
 
     event GateCreated(uint64 indexed gateId, address indexed owner, uint8 minTier, uint16 minRepScore, uint32 maxSpots);
-    event AccessGranted(uint64 indexed gateId, address indexed user, uint32 verifiedEpochId, uint8 tier);
+    event AccessGranted(uint64 indexed gateId, address indexed user, uint64 verifiedAsOf, uint8 tier);
     event GateStatusUpdated(uint64 indexed gateId, bool active);
 
-    constructor(IReputationPassport passport_, IEpochScoreRoot root_) {
+    constructor(IReputationPassport passport_, IScoreRoot root_) {
         passport = passport_;
         scoreRoot = root_;
     }
@@ -75,22 +73,23 @@ contract AccessGate {
 
     function claimAccessSpot(uint64 gateId) external {
         Gate storage g = _gates[gateId];
-        if (g.cfg.minMindshareBps > 0 || g.cfg.requiredEpochId > 0) revert ProofRequired();
+        if (g.cfg.minMindshareBps > 0) revert ProofRequired();
         PassportData memory p = _checkPassport(g, msg.sender);
-        _grant(gateId, g, msg.sender, p.lastEpochId, p.tier);
+        if (g.cfg.maxAgeSeconds > 0 && block.timestamp - p.lastAsOf > g.cfg.maxAgeSeconds) revert PassportStale();
+        _grant(gateId, g, msg.sender, p.lastAsOf, p.tier);
     }
 
-    /// @notice Variant for gates that also require a mindshare level in a specific finalized epoch.
-    function claimAccessSpotWithProof(uint64 gateId, LeafData calldata leaf, bytes32[] calldata proof) external {
+    /// @notice Variant for gates that also require an all-time mindshare level, proven against a finalized snapshot.
+    function claimAccessSpotWithProof(uint64 gateId, bytes32 root, LeafData calldata leaf, bytes32[] calldata proof)
+        external
+    {
         Gate storage g = _gates[gateId];
         if (leaf.creator != msg.sender) revert InvalidProof();
-        if (g.cfg.requiredEpochId != 0 && leaf.epochId != g.cfg.requiredEpochId) revert WrongEpoch();
-        if (!scoreRoot.isFinalized(leaf.epochId) || !scoreRoot.verifyLeaf(leaf.epochId, leaf, proof)) {
-            revert InvalidProof();
-        }
+        if (!scoreRoot.isFinalized(root) || !scoreRoot.verifyLeaf(root, leaf, proof)) revert InvalidProof();
+        if (g.cfg.maxAgeSeconds > 0 && block.timestamp - leaf.asOf > g.cfg.maxAgeSeconds) revert PassportStale();
         if (leaf.mindshareBps < g.cfg.minMindshareBps) revert MindshareTooLow();
         PassportData memory p = _checkPassport(g, msg.sender);
-        _grant(gateId, g, msg.sender, leaf.epochId, p.tier);
+        _grant(gateId, g, msg.sender, leaf.asOf, p.tier);
     }
 
     function _checkPassport(Gate storage g, address user) internal view returns (PassportData memory p) {
@@ -99,18 +98,14 @@ contract AccessGate {
         if (p.updatedAt == 0) revert NoPassport();
         if (p.tier < g.cfg.minTier) revert TierTooLow();
         if (p.repTotal < g.cfg.minRepScore) revert ScoreTooLow();
-        if (g.cfg.maxFreshnessEpochs > 0 && scoreRoot.latestFinalizedEpoch() - p.lastEpochId > g.cfg.maxFreshnessEpochs)
-        {
-            revert PassportStale();
-        }
     }
 
-    function _grant(uint64 gateId, Gate storage g, address user, uint32 epochId, uint8 tier) internal {
+    function _grant(uint64 gateId, Gate storage g, address user, uint64 asOf, uint8 tier) internal {
         if (accessGranted[gateId][user]) revert AlreadyGranted();
         if (g.cfg.maxSpots != 0 && g.usedSpots >= g.cfg.maxSpots) revert NoSpotsLeft();
         g.usedSpots += 1;
         accessGranted[gateId][user] = true;
-        emit AccessGranted(gateId, user, epochId, tier);
+        emit AccessGranted(gateId, user, asOf, tier);
     }
 
     function hasAccess(uint64 gateId, address user) external view returns (bool) {

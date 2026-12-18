@@ -11,8 +11,7 @@ import { SMART_ENGAGEMENT, smartEngagementWeight, substantiveLength, tierName, t
 import { ApiError, type Ctx } from "../context";
 import { many, one, type Queryable } from "../db";
 import type { Session } from "./auth";
-import { COUNTED } from "./epoch-close";
-import { epochIdAt } from "./epochs";
+import { COUNTED } from "./snapshots";
 import { snapshot, type DemoContent } from "./submissions";
 import { liveMindshare } from "./tiers";
 
@@ -59,9 +58,9 @@ export async function recordEngagement(ctx: Ctx, q: Queryable, i: RecordInput): 
   const weight = smartEngagementWeight(engager.current_tier, i.kind);
   const row = await one<{ id: string }>(
     q,
-    `INSERT INTO smart_engagements(epoch_id, engager_id, target_creator_id, target_submission_id, kind, engager_tier, weight, engager_post_id, engager_post_url, content_text, source, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING RETURNING id`,
-    [epochIdAt(ctx, ctx.now()), i.engagerId, target.creator_id, target.id, i.kind, engager.current_tier, weight.toFixed(3), i.engagerPostId, i.engagerPostUrl, i.text, i.source, ctx.now()],
+    `INSERT INTO smart_engagements(engager_id, target_creator_id, target_submission_id, kind, engager_tier, weight, engager_post_id, engager_post_url, content_text, source, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING id`,
+    [i.engagerId, target.creator_id, target.id, i.kind, engager.current_tier, weight.toFixed(3), i.engagerPostId, i.engagerPostUrl, i.text, i.source, ctx.now()],
   );
   if (!row) return fail(409, "ALREADY_COUNTED", "This reply or quote is already counted");
   return {
@@ -120,33 +119,31 @@ export async function recordFromSubmission(ctx: Ctx, q: Queryable, sub: { creato
   return r.ok ? r : null;
 }
 
-/** What I gave and what I received this epoch, plus my live mindshare. */
+/** What I gave and what I received (all time, newest 50 each), plus my live mindshare. */
 export async function myEngagements(ctx: Ctx, s: Session) {
-  const epochId = epochIdAt(ctx, ctx.now());
   const cols = `e.id, e.kind, e.weight::float8 AS weight, e.engager_tier, e.engager_post_url, left(e.content_text, 140) AS excerpt, e.source, e.created_at`;
   const [given, received, live] = await Promise.all([
     many(
       ctx.db,
       `SELECT ${cols}, t.rialo_address AS other_address, t.display_name AS other_name,
          (SELECT handle FROM social_identities si WHERE si.creator_id=t.id AND si.platform='x_manual' AND si.is_active LIMIT 1) AS other_handle
-       FROM smart_engagements e JOIN creators t ON t.id=e.target_creator_id WHERE e.engager_id=$1 AND e.epoch_id=$2 ORDER BY e.created_at DESC LIMIT 50`,
-      [s.creatorId, epochId],
+       FROM smart_engagements e JOIN creators t ON t.id=e.target_creator_id WHERE e.engager_id=$1 ORDER BY e.created_at DESC LIMIT 50`,
+      [s.creatorId],
     ),
     many(
       ctx.db,
       `SELECT ${cols}, g.rialo_address AS other_address, g.display_name AS other_name,
          (SELECT handle FROM social_identities si WHERE si.creator_id=g.id AND si.platform='x_manual' AND si.is_active LIMIT 1) AS other_handle
-       FROM smart_engagements e JOIN creators g ON g.id=e.engager_id WHERE e.target_creator_id=$1 AND e.epoch_id=$2 ORDER BY e.weight DESC, e.created_at DESC LIMIT 50`,
-      [s.creatorId, epochId],
+       FROM smart_engagements e JOIN creators g ON g.id=e.engager_id WHERE e.target_creator_id=$1 ORDER BY e.weight DESC, e.created_at DESC LIMIT 50`,
+      [s.creatorId],
     ),
-    liveMindshare(ctx.db, epochId),
+    liveMindshare(ctx.db),
   ]);
   const mine = live.get(s.creatorId);
   const dayStart = new Date(ctx.now());
   dayStart.setUTCHours(0, 0, 0, 0);
   const today = await one<{ n: number }>(ctx.db, "SELECT COUNT(*)::int AS n FROM smart_engagements WHERE engager_id=$1 AND created_at >= $2", [s.creatorId, dayStart]);
   return {
-    epochId,
     score: mine?.smartEngagement ?? 0,
     mindshareBps: mine?.mindshareBps ?? 0,
     loggedToday: today!.n,

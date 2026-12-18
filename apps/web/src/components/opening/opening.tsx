@@ -9,20 +9,13 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
-import { api, type Circles, type Ranking } from "@/lib/api";
-import { num, timeLeft } from "@/lib/format";
+import { api, type Circles, type Ranking, type SnapshotStatus } from "@/lib/api";
+import { num, timeUntil } from "@/lib/format";
 import { NumberTicker } from "@/components/fx";
 import { Arrow, cx } from "@/components/ui";
 import { NetworkScene, type Replier } from "./network-scene";
 
 gsap.registerPlugin(ScrollTrigger);
-
-export interface EpochNow {
-  epochId: number;
-  endsAt: string;
-  totalSubmissions: number;
-  activeCreators: number;
-}
 
 const CHAPTERS = 4;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -47,7 +40,7 @@ function useReducedMotion() {
 
 const headerHeight = () => (document.querySelector("header") as HTMLElement | null)?.offsetHeight ?? 64;
 
-export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null; ranking: Ranking | null; onConnect: () => void }) {
+export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus | null; ranking: Ranking | null; onConnect: () => void }) {
   const reduced = useReducedMotion();
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -250,8 +243,8 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
         <Chapter index={0} active={active} stacked={stacked}>
           <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl flex-col justify-end pb-36 md:justify-center md:pb-0">
             <Link href="/leaderboard" className="inline-flex w-fit items-center gap-2 rounded-[6px] border border-white/15 bg-[#0a0d12] py-1 pl-1 pr-2.5 text-[13px] text-[#9ba5b0] transition-colors hover:border-white/35">
-              <span className="rounded-[4px] bg-[#4fd1c5] px-1.5 py-0.5 text-xs font-semibold text-[#0a0d12]">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
-              {epoch ? `Open, ${timeLeft(epoch.endsAt)}` : "Loading"}
+              <span className="rounded-[4px] bg-[#4fd1c5] px-1.5 py-0.5 text-xs font-semibold text-[#0a0d12]">Leaderboard</span>
+              {ranking ? `Next sync ${timeUntil(ranking.sync.nextSyncAt)}` : "Loading"}
               <Arrow />
             </Link>
             <h1 className="mt-6 text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px]">Get your posts about Rialo scored, with the reasons.</h1>
@@ -335,12 +328,12 @@ export function Opening({ epoch, ranking, onConnect }: { epoch: EpochNow | null;
                 <dd className="mt-1 text-2xl">{ranking ? <NumberTicker value={ranking.ranked} /> : <span className="num">0</span>}</dd>
               </div>
               <div>
-                <dt className="text-[#6f7883]">Posts this epoch</dt>
-                <dd className="mt-1 text-2xl">{epoch ? <NumberTicker value={epoch.totalSubmissions} /> : <span className="num">0</span>}</dd>
+                <dt className="text-[#6f7883]">Posts scored</dt>
+                <dd className="mt-1 text-2xl">{status ? <NumberTicker value={status.scoredPosts} /> : <span className="num">0</span>}</dd>
               </div>
               <div>
-                <dt className="text-[#6f7883]">Creators this epoch</dt>
-                <dd className="mt-1 text-2xl">{epoch ? <NumberTicker value={epoch.activeCreators} /> : <span className="num">0</span>}</dd>
+                <dt className="text-[#6f7883]">Creators scored</dt>
+                <dd className="mt-1 text-2xl">{status ? <NumberTicker value={status.activeCreators} /> : <span className="num">0</span>}</dd>
               </div>
             </dl>
           </div>

@@ -1,7 +1,7 @@
 /**
  * DEV-ONLY deterministic stand-in for an LLM panel member (ALLOW_HEURISTIC_PANEL=1).
  * It reads only the sandboxed payload and applies transparent rules so the full pipeline
- * (median, escalation, $RLO settle, epochs) can run offline and in tests. Never use in production.
+ * (median, escalation, $RLO settle, snapshots) can run offline and in tests. Never use in production.
  */
 import { looksLikePromptInjection, type ModelOutput } from "@rialfi/core";
 import type { EvaluationRequest, EvaluationResult, Evaluator } from "./types";

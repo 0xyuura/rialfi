@@ -12,12 +12,12 @@ export const CONSISTENCY_POINTS: Record<CheckinMode, number> = {
   rlo_boosted: 15,
 };
 
-export type Milestone = "consistent_starter" | "weekly_refund_voucher" | "epoch_shield";
+export type Milestone = "consistent_starter" | "weekly_refund_voucher" | "fortnight_streak";
 
 export const MILESTONE_COPY: Record<Milestone, string> = {
   consistent_starter: "Badge Consistent Starter (+25 Trust Score)",
   weekly_refund_voucher: "This week's check-in stake back, plus 1 free submission voucher",
-  epoch_shield: "Epoch shield: your social score does not decay this epoch, plus a 5% Trust bonus",
+  fortnight_streak: "14-day streak: a 5% Trust bonus while the streak lasts",
 };
 
 export function utcDay(d: Date = new Date()): string {
@@ -75,7 +75,7 @@ export function applyCheckin(state: StreakState, today: string, mode: CheckinMod
   const milestones: Milestone[] = [];
   if (streak === 3) milestones.push("consistent_starter");
   if (streak % 7 === 0) milestones.push("weekly_refund_voucher");
-  if (streak % 14 === 0) milestones.push("epoch_shield");
+  if (streak % 14 === 0) milestones.push("fortnight_streak");
 
   return {
     next: { currentStreak: streak, bestStreak: Math.max(state.bestStreak, streak), lastCheckinDay: today, restDayUsedAt },

@@ -36,6 +36,16 @@ export function timeLeft(iso: string | null | undefined) {
   return `${Math.max(1, Math.floor(ms / 60_000))} min left`;
 }
 
+/** "in 3 h", "in 12 min", or "due now": for scheduled events such as the next leaderboard sync. */
+export function timeUntil(iso: string | null | undefined) {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return "due now";
+  const h = Math.floor(ms / 3_600_000);
+  if (h >= 1) return `in ${h} h`;
+  return `in ${Math.max(1, Math.floor(ms / 60_000))} min`;
+}
+
 export const STATUS_COPY: Record<string, { label: string; tone: "teal" | "amber" | "red" | "muted" | "cobalt" }> = {
   pending_fetch: { label: "Fetching post", tone: "muted" },
   evaluating: { label: "Scoring", tone: "cobalt" },

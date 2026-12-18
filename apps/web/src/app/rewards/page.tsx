@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
 import { AccessGateAbi, RLO_BALANCE, ReputationPassportAbi, SCORING, TIERS } from "@rialfi/core/client";
-import { api, mediaSrc } from "@/lib/api";
+import { api, mediaSrc, snapshotProof } from "@/lib/api";
 import { chainFaucet, chainName, explorerUrl, useWallet } from "@/lib/wallet";
 import { openWalletDialog } from "@/lib/dialogs";
 import { useApi } from "@/lib/use-api";
@@ -40,15 +40,16 @@ function PassportCard() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "teal" | "red"; text: string } | null>(null);
   const onchain = w.config?.rloMode === "onchain";
-  const canMint = onchain && me.latestEpoch?.finalized && me.tier > 0;
+  const final = me.finalSnapshot;
+  const canMint = onchain && Boolean(final) && (final?.tier ?? 0) > 0;
 
   const mint = async () => {
-    if (!me.latestEpoch || !w.config?.chain) return;
+    if (!final || !w.config?.chain) return;
     setBusy(true);
     setMsg(null);
     try {
-      const p = await api<{ leaf: Record<string, string | number>; proof: Hex[] }>(`/v1/epochs/${me.latestEpoch.epochId}/proof/${w.address}`);
-      await w.write({ address: w.config.chain.ReputationPassport as Address, abi: ReputationPassportAbi, functionName: "mintOrSyncPassport", args: [me.latestEpoch.epochId, { ...p.leaf, epochPointsScaled: BigInt(p.leaf.epochPointsScaled!) }, p.proof] });
+      const p = await snapshotProof(final.merkleRoot, w.address!);
+      await w.write({ address: w.config.chain.ReputationPassport as Address, abi: ReputationPassportAbi, functionName: "mintOrSyncPassport", args: [p.merkleRoot, p.leaf, p.proof] });
       setMsg({ tone: "teal", text: "Your Passport is up to date on chain." });
     } catch (e) {
       setMsg({ tone: "red", text: (e as Error).message.split("\n")[0]! });
@@ -129,11 +130,12 @@ function PassportCard() {
           </div>
         ))}
         <p className="border-t border-line pt-4 text-[13px] text-muted">
-          Updated every {SCORING.epochDays} days, when an epoch closes, and anchored on chain. The Passport cannot be transferred.
+          Read from the newest final standings snapshot: published at a {SCORING.snapshotHours}-hour sync, final after its {SCORING.challengeHours}-hour challenge window. The Passport cannot be
+          transferred.
         </p>
         {canMint && (
           <Button onClick={mint} loading={busy} variant="secondary" size="sm">
-            Update Passport on chain (epoch {me.latestEpoch!.epochId})
+            Update Passport on chain (snapshot of {dateShort(final!.asOf)})
           </Button>
         )}
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
@@ -155,8 +157,13 @@ function GateRow({ g }: { g: Gate }) {
     try {
       let txHash: Hex | undefined;
       if (w.config?.rloMode === "onchain" && w.config.chain) {
-        if (chk.data?.needsProof) throw new Error("This gate needs a mindshare proof. Claim it through the contract with your epoch proof.");
-        txHash = await w.write({ address: w.config.chain.AccessGate as Address, abi: AccessGateAbi, functionName: "claimAccessSpot", args: [BigInt(g.gate_id)] });
+        if (chk.data?.needsProof) {
+          // A mindshare floor is proven with the creator's leaf in the newest final snapshot.
+          const p = await snapshotProof("latest", w.address!);
+          txHash = await w.write({ address: w.config.chain.AccessGate as Address, abi: AccessGateAbi, functionName: "claimAccessSpotWithProof", args: [BigInt(g.gate_id), p.merkleRoot, p.leaf, p.proof] });
+        } else {
+          txHash = await w.write({ address: w.config.chain.AccessGate as Address, abi: AccessGateAbi, functionName: "claimAccessSpot", args: [BigInt(g.gate_id)] });
+        }
       }
       await api(`/v1/gates/${g.gate_id}/claim`, { body: { txHash } });
       await chk.reload();

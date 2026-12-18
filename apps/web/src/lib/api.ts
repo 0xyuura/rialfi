@@ -102,9 +102,48 @@ export interface RankEntry {
   tierName: string;
   totalPoints: number;
   posts: number;
-  epochPoints: number;
   smartEngagement: number;
   mindshareBps: number;
+}
+
+/** All-time figures right now; rank and tier follow at the next 6-hour sync. */
+export interface LiveStanding {
+  points: number;
+  scoredPosts: number;
+  smartEngagement: number;
+  mindshareBps: number;
+}
+
+/** A creator's leaf in one published standings snapshot. */
+export interface SnapshotEntry {
+  merkleRoot: string;
+  asOf: string;
+  finalized: boolean;
+  mindshareBps: number;
+  rank: number;
+  points: number;
+  tier: number;
+}
+
+export interface SnapshotView {
+  merkleRoot: string;
+  asOf: string;
+  status: "proposed" | "challenged" | "finalized" | "voided";
+  totalCreators: number;
+  challengeDeadline: string;
+  finalizedAt: string | null;
+  manifestCid: string;
+  proposeTx: string | null;
+}
+
+/** GET /v1/snapshots/status: the newest standings snapshot, the newest final one, and all-time totals. */
+export interface SnapshotStatus {
+  intervalHours: number;
+  challengeHours: number;
+  latest: SnapshotView | null;
+  latestFinalized: SnapshotView | null;
+  scoredPosts: number;
+  activeCreators: number;
 }
 
 /** The 6-hour leaderboard sync the board is showing. */
@@ -130,7 +169,6 @@ export interface Standing {
 }
 
 export interface Ranking {
-  epochId: number;
   ranked: number;
   sync: SyncInfo;
   movement: { compared: boolean; up: number; down: number; new: number; tierUps: number };
@@ -156,7 +194,6 @@ export interface EngagementRow {
 }
 
 export interface MyEngagements {
-  epochId: number;
   score: number;
   mindshareBps: number;
   loggedToday: number;
@@ -196,8 +233,10 @@ export interface Me {
   ranking: Standing;
   pointsFrom?: { quality: number; engagement: number };
   pillars: { social: number; onchain: number; trust: number };
-  latestEpoch: { epochId: number; mindshareBps: number; rank: number; points: number; finalized: boolean } | null;
-  currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
+  /** The newest published standings snapshot that includes this creator, and the newest final one (what the Passport uses). */
+  snapshot: SnapshotEntry | null;
+  finalSnapshot: SnapshotEntry | null;
+  live: LiveStanding;
   identities: Array<{ id: string; platform: string; handle: string; verified_at: string; via_x: boolean; display_name: string | null; avatar_url: string | null }>;
   /** Signed in with X: only these accounts count on the board. */
   xAuthorized: boolean;
@@ -255,7 +294,6 @@ export interface SubmissionDetail {
   engagement: { likes: number; reposts: number; replies: number; impressions: number; refreshed: boolean };
   dispute: { id: string; status: string; resolution_notes: string | null } | null;
   disputeDeadline: string | null;
-  epochId?: number;
   explainer: Explainer;
   modelEvaluations: Array<{ round: number; provider: string; modelId: string; scores: { gates: number[]; ep: number; tq: number; me: number }; reasoning: Record<string, string> }>;
 }
@@ -300,7 +338,7 @@ export interface Profile {
   perks: string | null;
   ranking: Standing;
   pointsFrom?: { quality: number; engagement: number };
-  currentEpoch: { epochId: number; provisionalPoints: number; scoredPosts: number; smartEngagement: number; mindshareBps: number };
+  live: LiveStanding;
   xAuthorized: boolean;
   xName: string | null;
   memberNumber: number | null;
@@ -311,3 +349,13 @@ export interface Profile {
 
 /** Where a creator's profile lives: their X handle when linked, else their address. */
 export const profileHref = (c: { xHandle?: string | null; address: string }) => `/u/${c.xHandle ?? c.address}`;
+
+/** A creator's leaf and Merkle proof in one snapshot ("latest" = the newest final one), shaped for the contracts. */
+export async function snapshotProof(root: string, address: string) {
+  const p = await api<{
+    merkleRoot: `0x${string}`;
+    leaf: { asOf: number; creator: `0x${string}`; repTotal: number; repSocial: number; repOnchain: number; repTrust: number; tier: number; mindshareBps: number; pointsScaled: string };
+    proof: `0x${string}`[];
+  }>(`/v1/snapshots/${root}/proof/${address}`);
+  return { merkleRoot: p.merkleRoot, proof: p.proof, leaf: { ...p.leaf, asOf: BigInt(p.leaf.asOf), pointsScaled: BigInt(p.leaf.pointsScaled) } };
+}

@@ -5,6 +5,7 @@ import { migrate } from "./scripts/migrate";
 import { runWorkerOnce } from "./services/worker";
 import { resolveOpenDisputes } from "./services/disputes";
 import { processPayouts } from "./services/rlo";
+import { maintainSnapshots } from "./services/snapshots";
 
 const cfg = loadConfig();
 const ctx = createContext(cfg);
@@ -19,6 +20,7 @@ const tick = async () => {
     await processPayouts(ctx, log);
     await runWorkerOnce(ctx, log);
     await resolveOpenDisputes(ctx, log);
+    await maintainSnapshots(ctx, log);
   } catch (e) {
     log(`tick failed: ${(e as Error).message}`);
   } finally {

@@ -12,7 +12,6 @@ import {
   TIERS,
   blendedMindshareBps,
   competitionRanks,
-  epochPoints,
   groupCircles,
   nextTierTarget,
   rankTier,
@@ -22,8 +21,7 @@ import {
 } from "@rialfi/core";
 import type { Ctx } from "../context";
 import { many, one, tx, type Db, type Queryable } from "../db";
-import { epochIdAt } from "./epochs";
-import { COUNTED } from "./epoch-close";
+import { COUNTED } from "./snapshots";
 import { mediaUrl } from "./media";
 import { X_OAUTH } from "./identities";
 
@@ -70,21 +68,20 @@ export async function computeRanking(q: Queryable, cutoff: Date) {
   return { list, ranked };
 }
 
-type SyncEnv = { db: Db; cfg: { epochGenesis: Date }; now: () => Date };
+type SyncEnv = { db: Db; now: () => Date };
 
 /** Builds and stores one sync. Returns false when it already existed (and `replace` was not asked). */
 async function buildSync(c: Queryable, env: SyncEnv, slot: Date, cutoff: Date, opts: { replace?: boolean; writeTiers?: boolean }) {
   const hit = await one(c, "SELECT 1 FROM leaderboard_syncs WHERE slot_at=$1", [slot]);
   if (hit && !opts.replace) return false;
   if (hit) await c.query("DELETE FROM leaderboard_syncs WHERE slot_at=$1", [slot]);
-  const epochId = epochIdAt(env, cutoff);
-  const [{ list, ranked }, live] = await Promise.all([computeRanking(c, cutoff), liveMindshare(c, epochId, cutoff)]);
-  await c.query("INSERT INTO leaderboard_syncs(slot_at, cutoff_at, epoch_id, ranked) VALUES ($1,$2,$3,$4)", [slot, cutoff, epochId, ranked]);
+  const [{ list, ranked }, live] = await Promise.all([computeRanking(c, cutoff), liveMindshare(c, cutoff)]);
+  await c.query("INSERT INTO leaderboard_syncs(slot_at, cutoff_at, ranked) VALUES ($1,$2,$3)", [slot, cutoff, ranked]);
   const rows = list.filter((r) => r.rank > 0);
   if (rows.length) {
     await c.query(
-      `INSERT INTO leaderboard_rows(slot_at, creator_id, rank, tier, total_points, posts, epoch_points, smart_engagement, mindshare_bps)
-       SELECT $1, * FROM unnest($2::uuid[], $3::int[], $4::smallint[], $5::numeric[], $6::int[], $7::numeric[], $8::numeric[], $9::int[])`,
+      `INSERT INTO leaderboard_rows(slot_at, creator_id, rank, tier, total_points, posts, smart_engagement, mindshare_bps)
+       SELECT $1, * FROM unnest($2::uuid[], $3::int[], $4::smallint[], $5::numeric[], $6::int[], $7::numeric[], $8::int[])`,
       [
         slot,
         rows.map((r) => r.id),
@@ -92,7 +89,6 @@ async function buildSync(c: Queryable, env: SyncEnv, slot: Date, cutoff: Date, o
         rows.map((r) => r.tier),
         rows.map((r) => r.total_points.toFixed(4)),
         rows.map((r) => r.posts),
-        rows.map((r) => (live.get(r.id)?.epochPoints ?? 0).toFixed(4)),
         rows.map((r) => (live.get(r.id)?.smartEngagement ?? 0).toFixed(4)),
         rows.map((r) => live.get(r.id)?.mindshareBps ?? 0),
       ],
@@ -123,7 +119,8 @@ export async function syncLeaderboard(env: SyncEnv, opts: { force?: boolean } = 
     await c.query("SELECT pg_advisory_xact_lock(hashtext('rialfi.leaderboard_sync'))");
     const prev = new Date(slot.getTime() - SLOT_MS);
     await buildSync(c, env, prev, prev, {});
-    await buildSync(c, env, slot, opts.force ? now : slot, { replace: opts.force, writeTiers: true });
+    // A forced sync cuts off at the current whole second: snapshots and ScoreRoot count time in seconds.
+    await buildSync(c, env, slot, opts.force ? new Date(Math.floor(now.getTime() / 1000) * 1000) : slot, { replace: opts.force, writeTiers: true });
     await c.query("DELETE FROM leaderboard_syncs WHERE slot_at < $1", [new Date(slot.getTime() - KEEP_MS)]);
   });
   return slot;
@@ -138,12 +135,12 @@ function syncInfo(slot: Date, cutoff: Date | null) {
   };
 }
 
-/** Smart engagement score per creator for one epoch. */
-export async function smartEngagementByCreator(q: Queryable, epochId: number, cutoff?: Date): Promise<Map<string, number>> {
+/** All-time smart engagement score per creator (up to `cutoff` when given). */
+export async function smartEngagementByCreator(q: Queryable, cutoff?: Date): Promise<Map<string, number>> {
   const rows = await many<{ target_creator_id: string; engager_id: string; weight: number }>(
     q,
-    "SELECT target_creator_id, engager_id, weight::float8 AS weight FROM smart_engagements WHERE epoch_id=$1 AND ($2::timestamptz IS NULL OR created_at <= $2)",
-    [epochId, cutoff ?? null],
+    "SELECT target_creator_id, engager_id, weight::float8 AS weight FROM smart_engagements WHERE ($1::timestamptz IS NULL OR created_at <= $1)",
+    [cutoff ?? null],
   );
   const byTarget = new Map<string, Array<{ engager: string; weight: number }>>();
   for (const r of rows) {
@@ -154,22 +151,22 @@ export async function smartEngagementByCreator(q: Queryable, epochId: number, cu
   return new Map([...byTarget].map(([id, items]) => [id, smartEngagementScore(items)]));
 }
 
-/** Provisional mindshare for an open epoch (up to `cutoff` when given): points share blended with smart engagement share. */
-export async function liveMindshare(q: Queryable, epochId: number, cutoff?: Date) {
-  const pts = await many<{ creator_id: string; points: number[] }>(
+/** All-time mindshare (up to `cutoff` when given): share of all-time points^α blended with share of smart engagement. */
+export async function liveMindshare(q: Queryable, cutoff?: Date) {
+  const pts = await many<{ creator_id: string; points: number }>(
     q,
-    `SELECT creator_id, array_agg(final_points::float8) AS points FROM submissions
-     WHERE epoch_id=$1 AND status IN ${COUNTED} AND ($2::timestamptz IS NULL OR COALESCE(scored_at, submitted_at) <= $2) GROUP BY creator_id`,
-    [epochId, cutoff ?? null],
+    `SELECT s.creator_id, SUM(s.final_points)::float8 AS points FROM submissions s JOIN creators c ON c.id=s.creator_id
+     WHERE NOT c.is_suspended AND s.status IN ${COUNTED} AND ($1::timestamptz IS NULL OR COALESCE(s.scored_at, s.submitted_at) <= $1) GROUP BY s.creator_id`,
+    [cutoff ?? null],
   );
-  const smart = await smartEngagementByCreator(q, epochId, cutoff);
+  const smart = await smartEngagementByCreator(q, cutoff);
   const ids = [...new Set([...pts.map((p) => p.creator_id), ...smart.keys()])];
-  const epochPts = new Map(pts.map((p) => [p.creator_id, epochPoints(p.points)]));
+  const allPts = new Map(pts.map((p) => [p.creator_id, p.points]));
   const bps = blendedMindshareBps(
-    ids.map((id) => epochPts.get(id) ?? 0),
+    ids.map((id) => allPts.get(id) ?? 0),
     ids.map((id) => smart.get(id) ?? 0),
   );
-  return new Map(ids.map((id, i) => [id, { epochPoints: epochPts.get(id) ?? 0, smartEngagement: smart.get(id) ?? 0, mindshareBps: bps[i]! }]));
+  return new Map(ids.map((id, i) => [id, { points: allPts.get(id) ?? 0, smartEngagement: smart.get(id) ?? 0, mindshareBps: bps[i]! }]));
 }
 
 export function tierTable(ranked: number) {
@@ -188,7 +185,6 @@ interface SyncRow {
   tier: number;
   total_points: number;
   posts: number;
-  epoch_points: number;
   smart_engagement: number;
   mindshare_bps: number;
   address: string;
@@ -202,11 +198,11 @@ interface SyncRow {
 
 /** One stored sync with each row's place at the sync before it. Profile fields (name, handle, picture) are read live. */
 async function readSync(q: Queryable, slot: Date) {
-  const head = await one<{ cutoff_at: Date; epoch_id: number; ranked: number }>(q, "SELECT cutoff_at, epoch_id, ranked FROM leaderboard_syncs WHERE slot_at=$1", [slot]);
+  const head = await one<{ cutoff_at: Date; ranked: number }>(q, "SELECT cutoff_at, ranked FROM leaderboard_syncs WHERE slot_at=$1", [slot]);
   const prevSlot = await one<{ slot_at: Date }>(q, "SELECT slot_at FROM leaderboard_syncs WHERE slot_at < $1 ORDER BY slot_at DESC LIMIT 1", [slot]);
   const rows = await many<SyncRow>(
     q,
-    `SELECT r.creator_id, r.rank, r.tier, r.total_points::float8 AS total_points, r.posts, r.epoch_points::float8 AS epoch_points,
+    `SELECT r.creator_id, r.rank, r.tier, r.total_points::float8 AS total_points, r.posts,
        r.smart_engagement::float8 AS smart_engagement, r.mindshare_bps,
        c.rialo_address AS address, c.display_name, c.avatar_media_id,
        xi.handle AS x_handle, xi.avatar_url AS x_avatar,
@@ -219,7 +215,7 @@ async function readSync(q: Queryable, slot: Date) {
      ORDER BY r.rank, r.total_points DESC, c.rialo_address`,
     [slot, prevSlot?.slot_at ?? null],
   );
-  return { cutoff: head?.cutoff_at ?? slot, epochId: head?.epoch_id ?? 1, ranked: head?.ranked ?? 0, hasPrevious: Boolean(prevSlot), rows };
+  return { cutoff: head?.cutoff_at ?? slot, ranked: head?.ranked ?? 0, hasPrevious: Boolean(prevSlot), rows };
 }
 
 function entryOf(r: SyncRow, hasPrevious: boolean) {
@@ -237,7 +233,6 @@ function entryOf(r: SyncRow, hasPrevious: boolean) {
     tierName: tierName(r.tier),
     totalPoints: Math.round(r.total_points * 10) / 10,
     posts: r.posts,
-    epochPoints: Math.round(r.epoch_points * 10) / 10,
     smartEngagement: r.smart_engagement,
     mindshareBps: r.mindshare_bps,
   };
@@ -264,7 +259,6 @@ export async function leaderboard(ctx: Ctx, opts: { limit?: number; offset?: num
     pending = { livePoints: Math.round(live * 10) / 10, syncedPoints: mineRow ? Math.round(mineRow.total_points * 10) / 10 : 0 };
   }
   return {
-    epochId: s.epochId,
     ranked: s.ranked,
     sync: syncInfo(slot, s.cutoff),
     movement: {

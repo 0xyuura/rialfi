@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @notice Shared epoch leaf format (spec §6.2). Must match packages/core/src/merkle.ts `leafHash`.
+/// @notice Shared standings leaf format (spec §6.2). Must match packages/core/src/merkle.ts `leafHash`.
+///         `asOf` is the unix time of the all-time standings snapshot the leaf belongs to.
 struct LeafData {
-    uint32 epochId;
+    uint64 asOf;
     address creator;
     uint16 repTotal;
     uint16 repSocial;
@@ -11,14 +12,14 @@ struct LeafData {
     uint16 repTrust;
     uint8 tier;
     uint32 mindshareBps; // 1e6 = 100%
-    uint256 epochPointsScaled; // points * 1e6
+    uint256 pointsScaled; // all-time points * 1e6
 }
 
 library LeafLib {
     function hash(LeafData calldata l) internal pure returns (bytes32) {
         return keccak256(
             abi.encode(
-                l.epochId,
+                l.asOf,
                 l.creator,
                 l.repTotal,
                 l.repSocial,
@@ -26,7 +27,7 @@ library LeafLib {
                 l.repTrust,
                 l.tier,
                 l.mindshareBps,
-                l.epochPointsScaled
+                l.pointsScaled
             )
         );
     }
@@ -42,18 +43,17 @@ interface IRloToken {
     function balanceOf(address account) external view returns (uint256);
 }
 
-interface IEpochScoreRoot {
-    function verifyLeaf(uint32 epochId, LeafData calldata data, bytes32[] calldata proof) external view returns (bool);
-    function isFinalized(uint32 epochId) external view returns (bool);
-    function latestFinalizedEpoch() external view returns (uint32);
-    function isInChallengeWindow(uint32 epochId) external view returns (bool);
-    function onDisputeOpened(uint32 epochId) external;
-    function onDisputeClosed(uint32 epochId) external;
-    function updateEpochRootAfterDispute(uint32 epochId, bytes32 newMerkleRoot, string calldata newIpfsCid) external;
+interface IScoreRoot {
+    function verifyLeaf(bytes32 root, LeafData calldata data, bytes32[] calldata proof) external view returns (bool);
+    function isFinalized(bytes32 root) external view returns (bool);
+    function latestFinalizedAsOf() external view returns (uint64);
+    function isInChallengeWindow(bytes32 root) external view returns (bool);
+    function onDisputeOpened(bytes32 root) external;
+    function onDisputeClosed(bytes32 root, bool voidRoot) external;
 }
 
 struct PassportData {
-    uint32 lastEpochId;
+    uint64 lastAsOf;
     uint16 repTotal;
     uint16 repSocial;
     uint16 repOnchain;

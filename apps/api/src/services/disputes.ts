@@ -1,6 +1,8 @@
 /**
- * 48h appeals / challenges (spec AC-08). $RLO bond → 5-model re-evaluation → upheld (bond + bonus back, scores amended)
- * or rejected (bond slashed: 50% incentive pool, 50% treasury).
+ * 48h appeals / challenges (spec AC-08). $RLO bond → 5-model re-evaluation → upheld (bond + bonus back, score amended,
+ * the challenged snapshot voided) or rejected (bond slashed: 50% incentive pool, 50% treasury).
+ * A post can be appealed for 48 hours after it is scored. On chain, the appeal challenges the newest published snapshot
+ * that includes the post; the next 6-hour sync publishes corrected standings under a new root.
  */
 import { spendRlo } from "./rlo";
 import { keccak256, stringToHex } from "viem";
@@ -8,13 +10,12 @@ import { RLO_CONFIG, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one, tx } from "../db";
 import type { Session } from "./auth";
-import { computeAndStoreEpoch } from "./epoch-close";
+import { CHALLENGE_MS, challengeableSnapshot } from "./snapshots";
 import { runPanel, scoreFromPanel } from "./worker";
 
 export const REASON_CODES = { MISSCORED_AI: 1, PLAGIARISM: 2, BOT_ENGAGEMENT: 3, FACTUAL_ERROR: 4 } as const;
 export type ReasonCode = keyof typeof REASON_CODES;
 
-const WINDOW_MS = 48 * 3_600_000;
 
 interface OpenInput {
   submissionId: string;
@@ -28,19 +29,17 @@ const isUuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{
 async function loadTarget(ctx: Ctx, submissionId: string) {
   const s = await one<Record<string, unknown>>(
     ctx.db,
-    `SELECT s.*, e.proposed_at, e.challenge_deadline, e.is_finalized FROM submissions s JOIN epochs e ON e.epoch_id=s.epoch_id WHERE s.id=$1`,
+    "SELECT s.* FROM submissions s WHERE s.id=$1",
     [submissionId],
   );
   if (!s) throw new ApiError(404, "NOT_FOUND", "submission not found");
   return s;
 }
 
-/** Window: 48h after scoring, or the epoch root's 48h challenge window. On-chain bonds need the root to be proposed. */
+/** Window: 48 hours after the post was scored. */
 export function disputeWindow(s: Record<string, unknown>, now: Date) {
-  const scoredDeadline = s.scored_at ? new Date((s.scored_at as Date).getTime() + WINDOW_MS) : null;
-  const rootDeadline = (s.challenge_deadline as Date | null) ?? null;
-  const deadline = [scoredDeadline, rootDeadline].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-  return { deadline, open: Boolean(deadline && now < deadline && !s.is_finalized) };
+  const deadline = s.scored_at ? new Date((s.scored_at as Date).getTime() + CHALLENGE_MS) : null;
+  return { deadline, open: Boolean(deadline && now < deadline && s.status !== "finalized") };
 }
 
 export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
@@ -50,7 +49,7 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
   const evidence = (body.evidence ?? "").trim();
   if (evidence.length < 10 || evidence.length > 2000) throw new ApiError(400, "EVIDENCE_REQUIRED", "explain the appeal in 10 to 2000 characters");
   const s = await loadTarget(ctx, body.submissionId);
-  if (!["scored", "gate_failed"].includes(s.status as string)) throw new ApiError(409, "NOT_DISPUTABLE", "only scored submissions can be appealed");
+  if (!["scored", "gate_failed", "finalized"].includes(s.status as string)) throw new ApiError(409, "NOT_DISPUTABLE", "only scored submissions can be appealed");
   const own = s.creator_id === sess.creatorId;
   if (own && body.reasonCode !== "MISSCORED_AI") throw new ApiError(400, "INVALID_REASON", "for your own post, choose 'The AI scored it wrong'");
   if (!own && body.reasonCode === "MISSCORED_AI") throw new ApiError(400, "INVALID_REASON", "'The AI scored it wrong' is only for your own posts");
@@ -63,16 +62,19 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
   const bond = RLO_CONFIG.disputeBond;
   let onchainId: bigint | null = null;
   let txHash: Hex | null = null;
+  // The appeal also challenges the newest published snapshot that includes the post, so that root waits for the verdict.
+  const snapshotRoot: Hex | null = (await challengeableSnapshot(ctx.db, s.scored_at as Date, ctx.now()))?.merkle_root ?? null;
   if (ctx.chain.enabled) {
-    if (!s.proposed_at) {
-      throw new ApiError(409, "EPOCH_NOT_PROPOSED", "on-chain appeals open once the epoch root is proposed, for 48 hours after the epoch closes", { deadline: w.deadline?.toISOString() });
+    if (!snapshotRoot) {
+      throw new ApiError(409, "SNAPSHOT_PENDING", "on-chain appeals open once a leaderboard snapshot includes this post (every 6 hours)", { deadline: w.deadline?.toISOString() });
     }
     if (!body.txHash) {
       return {
         requiresTx: true,
         bondAtto: bond.toString(),
         to: ctx.chain.deployment!.DisputeModule,
-        calldata: ctx.chain.disputeCalldata(s.epoch_id as number, s.submission_hash as Hex, REASON_CODES[body.reasonCode], evidenceCid, bond),
+        calldata: ctx.chain.disputeCalldata(snapshotRoot, s.submission_hash as Hex, REASON_CODES[body.reasonCode], evidenceCid, bond),
+        snapshotRoot,
         evidenceCid,
       };
     }
@@ -86,10 +88,11 @@ export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
   const id = await tx(ctx.db, async (c) => {
     const row = await one<{ id: string }>(
       c,
-      `INSERT INTO disputes(onchain_dispute_id, submission_id, challenger_id, reason_code, evidence_cid, bond_amount_atto, status, deadline, onchain_tx_hash, previous_points, evidence_text)
-       VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10) RETURNING id`,
-      [onchainId?.toString() ?? null, s.id, sess.creatorId, body.reasonCode, evidenceCid, bond.toString(), w.deadline, txHash, s.final_points, evidence],
+      `INSERT INTO disputes(onchain_dispute_id, submission_id, challenger_id, reason_code, evidence_cid, bond_amount_atto, status, deadline, onchain_tx_hash, previous_points, evidence_text, snapshot_root)
+       VALUES ($1,$2,$3,$4,$5,$6,'open',$7,$8,$9,$10,$11) RETURNING id`,
+      [onchainId?.toString() ?? null, s.id, sess.creatorId, body.reasonCode, evidenceCid, bond.toString(), w.deadline, txHash, s.final_points, evidence, snapshotRoot],
     );
+    if (snapshotRoot) await c.query("UPDATE snapshots SET status='challenged' WHERE merkle_root=$1 AND status='proposed'", [snapshotRoot]);
     // Only one open appeal per post, even when several arrive at once.
     const flipped = await c.query("UPDATE submissions SET status='disputed' WHERE id=$1 AND status<>'disputed'", [s.id]);
     if (!flipped.rowCount) throw new ApiError(409, "DISPUTE_EXISTS", "this submission already has an open appeal");
@@ -112,7 +115,7 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
   try {
     const s = await one<Record<string, unknown>>(
       ctx.db,
-      `SELECT s.*, cp.knowledge_base, e.proposed_at FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id JOIN epochs e ON e.epoch_id=s.epoch_id WHERE s.id=$1`,
+      `SELECT s.*, cp.knowledge_base FROM submissions s LEFT JOIN campaigns cp ON cp.id=s.campaign_id WHERE s.id=$1`,
       [d.submission_id],
     );
     const { agg } = await runPanel(ctx, s!, { forceFive: true });
@@ -151,20 +154,14 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
       }
     });
 
-    // An upheld dispute changes points now; rank and tier follow at the next 6-hour leaderboard sync.
-    // Amend the epoch root if it was already proposed and the scores changed.
-    let amendedRoot: Hex | null = null;
-    let amendedCid = "";
-    if (upheld && s!.proposed_at) {
-      const r = await computeAndStoreEpoch(ctx, s!.epoch_id as number, { amend: true });
-      amendedRoot = r.result.merkleRoot;
-      amendedCid = r.cid;
-    }
+    // An upheld dispute changes points now; rank and tier follow at the next 6-hour leaderboard sync,
+    // which also publishes the corrected standings under a new snapshot root.
     const attestation = keccak256(stringToHex(JSON.stringify({ disputeId, upheld, points: sc.points, gates: agg.gates })));
     let resolveTx: Hex | null = null;
     if (ctx.chain.enabled && d.onchain_dispute_id) {
-      resolveTx = await ctx.chain.resolveDispute(BigInt(String(d.onchain_dispute_id)), upheld, amendedRoot, amendedCid, attestation);
+      resolveTx = await ctx.chain.resolveDispute(BigInt(String(d.onchain_dispute_id)), upheld, attestation);
     }
+    const voidedRoot = upheld && d.snapshot_root ? (d.snapshot_root as string) : null;
     const notes = upheld
       ? `Appeal upheld by a 5-model panel: score ${prev.toFixed(1)} → ${sc.points.toFixed(1)}. Bond refunded with a 50% bonus.`
       : `Appeal rejected: a 5-model panel gave ${sc.points.toFixed(1)} points (was ${prev.toFixed(1)}). The bond is kept: 50% to the incentive pool, 50% to the treasury.`;
@@ -173,8 +170,18 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
         disputeId,
         upheld ? "upheld" : "rejected",
         notes,
-        JSON.stringify({ gates: agg.gates, points: sc.points, previousPoints: prev, slopFlags: agg.slopFlags, amendedRoot, resolveTx }),
+        JSON.stringify({ gates: agg.gates, points: sc.points, previousPoints: prev, slopFlags: agg.slopFlags, voidedRoot, resolveTx }),
       ]);
+      if (d.snapshot_root) {
+        // Mirrors ScoreRoot.onDisputeClosed: upheld voids the root; otherwise it goes back to waiting out its window.
+        if (upheld) await c.query("UPDATE snapshots SET status='voided' WHERE merkle_root=$1", [d.snapshot_root]);
+        else
+          await c.query(
+            `UPDATE snapshots SET status='proposed' WHERE merkle_root=$1 AND status='challenged'
+               AND NOT EXISTS (SELECT 1 FROM disputes x WHERE x.snapshot_root=$1 AND x.id<>$2 AND x.status IN ('open','re_evaluating'))`,
+            [d.snapshot_root, disputeId],
+          );
+      }
       if (upheld) {
         await c.query("INSERT INTO rlo_ledger(creator_id, submission_id, tx_type, amount_atto, onchain_tx_hash) VALUES ($1,$2,'dispute_refund',$3,$4)", [
           d.challenger_id,
@@ -184,7 +191,7 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
         ]);
       }
     });
-    return { disputeId, upheld, points: sc.points, previousPoints: prev, amendedRoot };
+    return { disputeId, upheld, points: sc.points, previousPoints: prev, voidedRoot };
   } catch (e) {
     await ctx.db.query("UPDATE disputes SET status='open' WHERE id=$1 AND status='re_evaluating'", [disputeId]);
     throw e;

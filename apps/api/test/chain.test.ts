@@ -2,7 +2,7 @@
  * On-chain integration: a fresh anvil + the real contracts, driven through the API.
  * Covers identity attestation (AC-01), the $RLO economy (welcome grant and check-in rewards sent from
  * the treasury key, the post fee paid by wallet transfer and usable once),
- * epoch root propose → 48h → finalize (AC-06), soulbound passport mint from the API's Merkle proof,
+ * standings snapshot root propose → 48h → finalize (AC-06), soulbound passport mint from the API's Merkle proof,
  * AccessGate claim (AC-07) and an on-chain dispute resolution (AC-08).
  * Skips automatically when anvil/forge are not installed.
  */
@@ -15,7 +15,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import {
   AccessGateAbi,
   DailyCheckInAbi,
-  EpochScoreRootAbi,
+  ScoreRootAbi,
   IdentityRegistryAbi,
   ONE_RLO,
   PLATFORM_ID,
@@ -84,6 +84,7 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
   let alice: Awaited<ReturnType<typeof loginKey>>;
   let bob: Awaited<ReturnType<typeof loginKey>>;
   const ids: Record<string, string> = {};
+  let root = "" as VHex;
 
   beforeAll(async () => {
     anvil = spawn(anvilBin, ["--port", String(PORT), "--silent"], { stdio: "ignore" });
@@ -122,7 +123,6 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
       scorerKey: KEYS[1] as VHex,
       deployment: d,
       faucetEnabled: true,
-      epochGenesis: new Date(utcDay(new Date(chainNow)) + "T00:00:00Z"),
     };
     const db = createDb(cfg.databaseUrl);
     await seed(db, cfg);
@@ -303,41 +303,48 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
     expect(day).toBeGreaterThan(0);
   });
 
-  it("AC-06/08: root proposed on-chain, an on-chain dispute blocks finalize until the 5-model panel resolves it", async () => {
-    const close = await call(h.app, "POST", "/v1/admin/epochs/1/close", { admin: "test-admin", body: { force: true } });
-    expect(close.status).toBe(200);
-    expect(close.json.onchainTxHash).toMatch(/^0x/);
-    const rec = await read<readonly unknown[]>(d.EpochScoreRoot, EpochScoreRootAbi, "epochs", [1]);
-    expect(rec[0]).toBe(close.json.merkleRoot); // on-chain root == API root
+  it("AC-06/08: snapshot root proposed on-chain, an on-chain dispute blocks finalize until the 5-model panel resolves it", async () => {
+    await new Promise((r) => setTimeout(r, 1000 - (Date.now() % 1000) + 5)); // the sync cuts off at a whole second; step past the posts above
+    await call(h.app, "POST", "/v1/admin/leaderboard/sync", { admin: "test-admin" }); // take the sync now, so it counts every post so far
+    const run = await call(h.app, "POST", "/v1/admin/snapshots/run", { admin: "test-admin" });
+    expect(run.status).toBe(200);
+    expect(run.json.published.onchainTxHash).toMatch(/^0x/);
+    root = run.json.published.merkleRoot as VHex;
+    const rec = await read<readonly unknown[]>(d.ScoreRoot, ScoreRootAbi, "snapshots", [root]);
+    expect(Number(rec[1])).toBe(Date.parse(run.json.published.asOf) / 1000); // on-chain asOf == API asOf
+    expect(Number(rec[4])).toBe(1); // PROPOSED
 
-    // Bob challenges alice's post on-chain with a 10 $RLO bond.
+    // Bob challenges alice's post on-chain with a 10 $RLO bond; the appeal targets the snapshot above.
     const open = await call(h.app, "POST", "/v1/disputes", { token: bob.token, body: { submissionId: ids.s2, reasonCode: "PLAGIARISM", evidence: "Menurut saya ini disalin dari thread lain." } });
     expect(open.json.requiresTx).toBe(true);
+    expect(open.json.snapshotRoot).toBe(root);
     await send(bob.key, d.RloToken, RloTokenAbi, "approve", [d.DisputeModule, BigInt(open.json.bondAtto)]);
     const wallet = createWalletClient({ account: bob.account, chain, transport: http(RPC) });
     const dtx = await wallet.sendTransaction({ to: open.json.to, data: open.json.calldata });
     expect((await pub.waitForTransactionReceipt({ hash: dtx })).status).toBe("success");
     const reg = await call(h.app, "POST", "/v1/disputes", { token: bob.token, body: { submissionId: ids.s2, reasonCode: "PLAGIARISM", evidence: "Menurut saya ini disalin dari thread lain.", txHash: dtx } });
     expect(reg.status).toBe(201);
-    expect(await read<number>(d.EpochScoreRoot, EpochScoreRootAbi, "openDisputes", [1])).toBe(1);
+    expect(await read<number>(d.ScoreRoot, ScoreRootAbi, "openDisputes", [root])).toBe(1);
 
     await resolveOpenDisputes(h.ctx);
     const dd = await call(h.app, "GET", `/v1/disputes/${reg.json.disputeId}`);
     expect(dd.json.status).toBe("rejected");
-    expect(await read<number>(d.EpochScoreRoot, EpochScoreRootAbi, "openDisputes", [1])).toBe(0);
+    expect(await read<number>(d.ScoreRoot, ScoreRootAbi, "openDisputes", [root])).toBe(0);
 
     await pub.request({ method: "evm_increaseTime" as never, params: [49 * 3600] as never });
     await pub.request({ method: "evm_mine" as never, params: [] as never });
     h.offsetMs += 49 * 3_600_000;
-    const fin = await call(h.app, "POST", "/v1/admin/epochs/1/finalize", { admin: "test-admin" });
-    expect(fin.status).toBe(200);
-    expect(await read<boolean>(d.EpochScoreRoot, EpochScoreRootAbi, "isFinalized", [1])).toBe(true);
+    const fin = await call(h.app, "POST", "/v1/admin/snapshots/run", { admin: "test-admin" });
+    expect(fin.json.finalized).toContain(root);
+    expect(await read<boolean>(d.ScoreRoot, ScoreRootAbi, "isFinalized", [root])).toBe(true);
+    expect(await read<string>(d.ScoreRoot, ScoreRootAbi, "latestFinalizedRoot", [])).toBe(root);
   });
 
   it("AC-06/07: passport minted from the API proof is soulbound and unlocks the AccessGate", async () => {
-    const p = await call(h.app, "GET", `/v1/epochs/1/proof/${alice.account.address}`);
-    const leaf = { ...p.json.leaf, epochPointsScaled: BigInt(p.json.leaf.epochPointsScaled) };
-    await send(alice.key, d.ReputationPassport, ReputationPassportAbi, "mintOrSyncPassport", [1, leaf, p.json.proof]);
+    const p = await call(h.app, "GET", `/v1/snapshots/latest/proof/${alice.account.address}`);
+    expect(p.json.merkleRoot).toBe(root);
+    const leaf = { ...p.json.leaf, asOf: BigInt(p.json.leaf.asOf), pointsScaled: BigInt(p.json.leaf.pointsScaled) };
+    await send(alice.key, d.ReputationPassport, ReputationPassportAbi, "mintOrSyncPassport", [root, leaf, p.json.proof]);
     const passport = await read<{ tier: number; repTotal: number }>(d.ReputationPassport, ReputationPassportAbi, "getPassport", [alice.account.address]);
     expect(passport.tier).toBe(leaf.tier);
     expect(passport.repTotal).toBe(leaf.repTotal);

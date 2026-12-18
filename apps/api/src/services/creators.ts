@@ -6,8 +6,7 @@ import { many, one } from "../db";
 import type { Session } from "./auth";
 import { checkinStatus } from "./checkin";
 import { WALLET_MOVE_COOLDOWN_DAYS, X_OAUTH, listIdentities, nextWalletMove } from "./identities";
-import { COUNTED } from "./epoch-close";
-import { epochIdAt } from "./epochs";
+import { COUNTED, snapshotProof } from "./snapshots";
 import { liveMindshare, standing } from "./tiers";
 import { mediaUrl } from "./media";
 
@@ -18,29 +17,44 @@ async function creatorByAddress(ctx: Ctx, raw: string) {
   return c;
 }
 
+/** The creator's leaf in the newest published snapshot (not voided), and in the newest final one. */
 async function latestScore(ctx: Ctx, creatorId: string) {
-  return one<Record<string, unknown>>(
-    ctx.db,
-    `SELECT es.epoch_id, es.rep_total, es.rep_social, es.rep_onchain, es.rep_trust, es.tier, es.mindshare_bps, es.rank_in_epoch, es.raw_epoch_points::float AS points,
-        e.is_finalized, e.merkle_root
-     FROM epoch_scores es JOIN epochs e ON e.epoch_id=es.epoch_id WHERE es.creator_id=$1 ORDER BY es.epoch_id DESC LIMIT 1`,
-    [creatorId],
-  );
+  const cols = `l.rep_total, l.rep_social, l.rep_onchain, l.rep_trust, l.tier, l.mindshare_bps, l.rank, l.points::float AS points, s.merkle_root, s.as_of, s.status`;
+  const [latest, final] = await Promise.all([
+    one<Record<string, unknown>>(
+      ctx.db,
+      `SELECT ${cols} FROM snapshot_leaves l JOIN snapshots s ON s.merkle_root=l.merkle_root WHERE l.creator_id=$1 AND s.status<>'voided' ORDER BY s.as_of DESC LIMIT 1`,
+      [creatorId],
+    ),
+    one<Record<string, unknown>>(
+      ctx.db,
+      `SELECT ${cols} FROM snapshot_leaves l JOIN snapshots s ON s.merkle_root=l.merkle_root WHERE l.creator_id=$1 AND s.status='finalized' ORDER BY s.as_of DESC LIMIT 1`,
+      [creatorId],
+    ),
+  ]);
+  return { latest, final };
+}
+
+function snapshotEntry(r: Record<string, unknown> | null) {
+  if (!r) return null;
+  return {
+    merkleRoot: r.merkle_root as string,
+    asOf: (r.as_of as Date).toISOString(),
+    finalized: r.status === "finalized",
+    mindshareBps: r.mindshare_bps as number,
+    rank: r.rank as number,
+    points: r.points as number,
+    tier: r.tier as number,
+  };
 }
 
 async function profile(ctx: Ctx, c: Record<string, unknown>) {
   const id = c.id as string;
-  const score = await latestScore(ctx, id);
+  const { latest: score, final } = await latestScore(ctx, id);
   const rep = c.current_rep_score as number;
-  const epochId = epochIdAt(ctx, ctx.now());
-  const [live, rank, mindshare, posts] = await Promise.all([
-    one<{ pts: number; n: number }>(
-      ctx.db,
-      "SELECT COALESCE(SUM(final_points),0)::float AS pts, COUNT(*)::int AS n FROM submissions WHERE creator_id=$1 AND epoch_id=$2 AND status IN ('scored','disputed','finalized')",
-      [id, epochId],
-    ),
+  const [rank, mindshare, posts] = await Promise.all([
     standing(ctx, id),
-    liveMindshare(ctx.db, epochId),
+    liveMindshare(ctx.db),
     many<{ p: number; q: number; e: number }>(
       ctx.db,
       `SELECT final_points::float8 AS p, q_qual::float8 AS q, q_eng::float8 AS e FROM submissions WHERE creator_id=$1 AND status IN ${COUNTED}`,
@@ -80,13 +94,13 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     ranking: { rank: rank.rank, ranked: rank.ranked, totalPoints: rank.totalPoints, syncedPoints: rank.syncedPoints, change: rank.change, isNew: rank.isNew, sync: rank.sync, next: rank.next },
     pointsFrom: { quality: Math.round(split.quality * 10) / 10, engagement: Math.round(split.engagement * 10) / 10 },
     pillars: score ? { social: score.rep_social, onchain: score.rep_onchain, trust: score.rep_trust } : { social: 0, onchain: 0, trust: 0 },
-    latestEpoch: score
-      ? { epochId: score.epoch_id, mindshareBps: score.mindshare_bps, rank: score.rank_in_epoch, points: score.points, finalized: score.is_finalized }
-      : null,
-    currentEpoch: {
-      epochId,
-      provisionalPoints: live?.pts ?? 0,
-      scoredPosts: live?.n ?? 0,
+    /** The newest published standings snapshot that includes this creator, and the newest final one (what the Passport can use). */
+    snapshot: snapshotEntry(score),
+    finalSnapshot: snapshotEntry(final),
+    /** All-time figures right now; rank and tier follow at the next sync. */
+    live: {
+      points: Math.round((ms?.points ?? 0) * 10) / 10,
+      scoredPosts: posts.length,
       smartEngagement: ms?.smartEngagement ?? 0,
       mindshareBps: ms?.mindshareBps ?? 0,
     },
@@ -185,40 +199,19 @@ export async function publicCreator(ctx: Ctx, address: string) {
      FROM submissions s WHERE s.creator_id=$1 AND s.status IN ('scored','finalized','gate_failed','disputed') ORDER BY s.submitted_at DESC LIMIT 20`,
     [c.id],
   );
-  const epochs = await many(ctx.db, "SELECT epoch_id, rep_total, tier, mindshare_bps, rank_in_epoch FROM epoch_scores WHERE creator_id=$1 ORDER BY epoch_id DESC LIMIT 12", [c.id]);
-  return { ...p, history, epochs };
+  const snapshots = await many(
+    ctx.db,
+    `SELECT s.merkle_root, s.as_of, s.status, l.rep_total, l.tier, l.mindshare_bps, l.rank, l.points::float AS points
+     FROM snapshot_leaves l JOIN snapshots s ON s.merkle_root=l.merkle_root WHERE l.creator_id=$1 AND s.status<>'voided' ORDER BY s.as_of DESC LIMIT 12`,
+    [c.id],
+  );
+  return { ...p, history, snapshots };
 }
 
-export async function epochProof(ctx: Ctx, epochId: number, address: string) {
+/** Leaf + Merkle proof for a creator in one snapshot (`latest` = newest finalized). */
+export async function creatorProof(ctx: Ctx, root: string, address: string) {
   const c = await creatorByAddress(ctx, address);
-  const r = await one<Record<string, unknown>>(
-    ctx.db,
-    `SELECT es.*, e.merkle_root, e.is_finalized, e.challenge_deadline, e.ipfs_manifest_cid FROM epoch_scores es JOIN epochs e ON e.epoch_id=es.epoch_id
-     WHERE es.epoch_id=$1 AND es.creator_id=$2 AND e.proposed_at IS NOT NULL`,
-    [epochId, c.id],
-  );
-  if (!r) throw new ApiError(404, "NOT_FOUND", "no final score for this epoch yet");
-  return {
-    epochId,
-    merkleRoot: r.merkle_root,
-    finalized: r.is_finalized,
-    challengeDeadline: r.challenge_deadline,
-    manifestCid: r.ipfs_manifest_cid,
-    leaf: {
-      epochId,
-      creator: c.rialo_address,
-      repTotal: r.rep_total,
-      repSocial: r.rep_social,
-      repOnchain: r.rep_onchain,
-      repTrust: r.rep_trust,
-      tier: r.tier,
-      mindshareBps: r.mindshare_bps,
-      epochPointsScaled: BigInt(Math.round(Number(r.raw_epoch_points) * 1_000_000)).toString(),
-    },
-    leafHash: r.merkle_leaf_hash,
-    proof: r.merkle_proof,
-    passportAddress: ctx.chain.deployment?.ReputationPassport ?? null,
-  };
+  return snapshotProof(ctx, root, c.id as string, c.rialo_address as string);
 }
 
 /* ---------------- $RLO ledger ---------------- */
@@ -281,7 +274,7 @@ export async function ledger(ctx: Ctx, s: Session) {
 export async function listGates(ctx: Ctx) {
   return many(
     ctx.db,
-    `SELECT g.gate_id::text AS gate_id, g.name, g.partner_address, g.min_tier, g.min_rep_score, g.min_mindshare_bps, g.required_epoch_id, g.max_claims, g.claimed_count, g.is_active,
+    `SELECT g.gate_id::text AS gate_id, g.name, g.partner_address, g.min_tier, g.min_rep_score, g.min_mindshare_bps, g.max_age_seconds, g.max_claims, g.claimed_count, g.is_active,
        (SELECT slug FROM campaigns c WHERE c.access_gate_id=g.gate_id LIMIT 1) AS campaign_slug
      FROM access_gates g WHERE g.is_active ORDER BY g.min_tier, g.gate_id`,
   );
@@ -298,17 +291,22 @@ export async function checkGate(ctx: Ctx, gateId: string, address: string) {
   if (tier < (g.min_tier as number)) missing.push({ key: "tier", label: `Tier ${tierName(g.min_tier as number)} or higher`, have: tier, need: g.min_tier as number });
   if (rep < (g.min_rep_score as number)) missing.push({ key: "rep", label: `Reputation score ${g.min_rep_score} or more`, have: rep, need: g.min_rep_score as number });
   let mindshare = 0;
-  if ((g.min_mindshare_bps as number) > 0 || g.required_epoch_id) {
-    const ep = g.required_epoch_id as number | null;
+  const maxAge = g.max_age_seconds === null || g.max_age_seconds === undefined ? null : Number(g.max_age_seconds);
+  if ((g.min_mindshare_bps as number) > 0 || maxAge) {
+    // Mindshare is proven from the newest final snapshot; a freshness limit applies to that snapshot's time.
     const s = c
-      ? await one<{ mindshare_bps: number; is_finalized: boolean }>(
+      ? await one<{ mindshare_bps: number; as_of: Date }>(
           ctx.db,
-          `SELECT es.mindshare_bps, e.is_finalized FROM epoch_scores es JOIN epochs e ON e.epoch_id=es.epoch_id WHERE es.creator_id=$1 ${ep ? "AND es.epoch_id=$2" : ""} AND e.is_finalized ORDER BY es.epoch_id DESC LIMIT 1`,
-          ep ? [c.id, ep] : [c.id],
+          `SELECT l.mindshare_bps, s.as_of FROM snapshot_leaves l JOIN snapshots s ON s.merkle_root=l.merkle_root
+           WHERE l.creator_id=$1 AND s.status='finalized' ORDER BY s.as_of DESC LIMIT 1`,
+          [c.id],
         )
       : null;
     mindshare = s?.mindshare_bps ?? 0;
-    if (!s) missing.push({ key: "epoch", label: ep ? `A final score in epoch ${ep}` : "A score in a finalized epoch", have: 0, need: 1 });
+    if (!s) missing.push({ key: "snapshot", label: "A score in a final standings snapshot", have: 0, need: 1 });
+    else if (maxAge && ctx.now().getTime() - s.as_of.getTime() > maxAge * 1000) {
+      missing.push({ key: "fresh", label: `A final snapshot from the last ${Math.round(maxAge / 86_400)} days`, have: 0, need: 1 });
+    }
     if (mindshare < (g.min_mindshare_bps as number)) missing.push({ key: "mindshare", label: `Mindshare of ${((g.min_mindshare_bps as number) / 10_000).toFixed(2)}% or more`, have: mindshare, need: g.min_mindshare_bps as number });
   }
   const claimed = c ? Boolean(await one(ctx.db, "SELECT 1 FROM access_gate_claims WHERE gate_id=$1 AND creator_id=$2", [gateId, c.id])) : false;
@@ -322,7 +320,7 @@ export async function checkGate(ctx: Ctx, gateId: string, address: string) {
     alreadyClaimed: claimed,
     missingRequirements: missing,
     spotsLeft: g.max_claims === null ? null : Math.max(0, (g.max_claims as number) - (g.claimed_count as number)),
-    needsProof: (g.min_mindshare_bps as number) > 0 || Boolean(g.required_epoch_id),
+    needsProof: (g.min_mindshare_bps as number) > 0,
     contract: ctx.chain.deployment?.AccessGate ?? null,
   };
 }

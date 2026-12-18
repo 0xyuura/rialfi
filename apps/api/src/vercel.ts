@@ -11,6 +11,7 @@ import { createApp, createContext } from "./app";
 import { loadConfig } from "./config";
 import type { Ctx } from "./context";
 import { resolveOpenDisputes } from "./services/disputes";
+import { maintainSnapshots } from "./services/snapshots";
 import { runWorkerOnce } from "./services/worker";
 import { processPayouts } from "./services/rlo";
 
@@ -48,7 +49,7 @@ export async function handle(req: Request): Promise<Response> {
 }
 
 let busy = false;
-/** One worker pass: sends queued $RLO, scores due submissions and settles finished appeals. Safe to call often. */
+/** One worker pass: sends queued $RLO, scores due submissions, settles finished appeals and publishes/finalizes snapshots. Safe to call often. */
 export async function kick(): Promise<void> {
   if (busy) return;
   busy = true;
@@ -57,6 +58,7 @@ export async function kick(): Promise<void> {
     await processPayouts(ctx, (m) => console.log(`[rlo] ${m}`));
     await runWorkerOnce(ctx);
     await resolveOpenDisputes(ctx);
+    await maintainSnapshots(ctx, (m) => console.log(`[snapshot] ${m}`));
   } catch (e) {
     console.error(`[worker] ${(e as Error).message}`);
   } finally {

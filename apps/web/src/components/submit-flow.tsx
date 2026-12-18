@@ -79,7 +79,7 @@ function blockText(pf: Preflight): string {
     case "new":
       return "You already submitted this post";
     case "duplicate":
-      return `It is too close to a post already submitted this epoch (${(pf.duplicateSimilarity * 100).toFixed(1)}% similar, the limit is 88%)`;
+      return `It is too close to a post already submitted on RialFi (${(pf.duplicateSimilarity * 100).toFixed(1)}% similar, the limit is 88%)`;
     case "quota":
       return `You reached the limit: ${pf.quota.dailyUsed} of ${pf.quota.dailyMax} today, ${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`;
     case "balance":

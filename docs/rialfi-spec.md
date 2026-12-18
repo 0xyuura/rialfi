@@ -4,6 +4,8 @@
 > **Target Ekosistem:** Rialo (`@RialoHQ`, Subzero Labs — RISC-V / SVM-compatible REX Runtime dengan Native TEE Web Calls & Reactive Transactions) `[DOKUMENTASI: https://rialo.io]`
 > **Konsep Inti:** Penilaian kualitas konten multi-LLM ala **Rally** + skor reputasi & paspor pembuka akses ala **Nucleus**, dengan data terjangkar on-chain di Rialo (Merkle Root per epoch + SBT Reputation Passport).
 
+> **Revisi (Desember 2026): sistem epoch dihapus.** Poin, mindshare, dan tier kini dihitung sepanjang waktu (tanpa EMA dan tanpa decay). Setiap sinkronisasi leaderboard 6 jam yang mengubah standings menerbitkan satu snapshot (Merkle root) ke kontrak `ScoreRoot`; snapshot itu final setelah jendela challenge 48 jam tanpa banding terbuka. Banding berlaku 48 jam setelah sebuah post dinilai. Bagian spesifikasi di bawah yang menyebut "epoch" adalah rancangan awal dan tidak lagi berlaku.
+
 ---
 
 ## 1. Batasan Desain & Arsitektur Kepatuhan (Kebijakan X Januari 2026)

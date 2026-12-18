@@ -35,7 +35,7 @@ function representative(evals: Row[]): Row | null {
 export function buildExplainer(s: Row, evals: Row[]) {
   const status = s.status as string;
   if (status === "duplicate_rejected")
-    return { headline: "Rejected: too similar to another post", summary: "This post is at least 88% similar to one already submitted this epoch. No AI judge ran and no $RLO was spent.", gates: [], quality: [], tips: ["Write from your own angle, for example what happened when you tried a Rialo feature."] };
+    return { headline: "Rejected: too similar to another post", summary: "This post is at least 88% similar to one already submitted on RialFi. No AI judge ran and no $RLO was spent.", gates: [], quality: [], tips: ["Write from your own angle, for example what happened when you tried a Rialo feature."] };
   if (status === "rate_limited")
     return { headline: "Daily limit reached", summary: "You can submit 2 posts a day and 7 a week. Try again tomorrow; this link can be submitted again.", gates: [], quality: [], tips: [] };
   if (["evaluating", "escalated", "pending_fetch"].includes(status))

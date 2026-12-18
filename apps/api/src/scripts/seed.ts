@@ -1,5 +1,5 @@
 /**
- * Seeds the current epoch, three beginner-first campaigns (beginner / intermediate / builder) and their partner access gates.
+ * Seeds three beginner-first campaigns (beginner / intermediate / builder) and their partner access gates.
  * Idempotent: re-running updates rows in place.
  */
 import { pathToFileURL } from "node:url";
@@ -40,7 +40,7 @@ Predicates can read onchain state, state changes from other programs in the same
 At the end of each block Rialo deterministically evaluates predicates whose inputs changed; triggered transactions are enqueued and run in the same or a following block, guaranteed by consensus.
 A conditional transaction can create further conditional transactions, so workflows can wait and resume over hours or days.
 Named use cases: lending liquidations and circuit breakers, keeper-free perps, adaptive AMM fees, RWA coupons and NAV updates, prediction market settlement, DCA, stop-loss, subscriptions.
-RialFi itself uses the pattern: EpochScoreRoot.finalizeEpoch is permissionless and meant to be scheduled at the 48h deadline.`;
+RialFi itself uses the pattern: ScoreRoot.finalize is permissionless and meant to be scheduled at each snapshot's 48h deadline.`;
 
 const SUPERMODULAR_KB = `${DEFAULT_KB}
 Double marginalization: when several middleware layers (feeds, indexers, keepers, bridges) each add their own markup, the markups stack and amplify each other, prices rise, demand falls and total profit across the system goes down. ${SRC("rialo-foundations-i-double-marginalization-in-crypto")}
@@ -299,8 +299,10 @@ export async function seed(db: Db, cfg = loadConfig(), clock: () => Date = () =>
       [g.gateId, PARTNER, g.name, g.minTier, g.minRep, g.minMindshare, g.maxClaims],
     );
   }
-  const now = new Date();
-  const starts = new Date(Math.min(now.getTime(), cfg.epochGenesis.getTime()));
+  const now = clock();
+  // Start campaigns at the earlier of the injected clock and the real time, so a
+  // seeded campaign is already running for any request made after seeding.
+  const starts = new Date(Math.min(now.getTime(), Date.now()));
   const ends = new Date(now.getTime() + 60 * 86_400_000);
   for (const c of SEED_CAMPAIGNS) {
     await db.query(
@@ -334,7 +336,7 @@ export async function seed(db: Db, cfg = loadConfig(), clock: () => Date = () =>
     );
   }
   // Take the current 6-hour leaderboard sync if nobody has yet (it also sets every creator's tier).
-  await syncLeaderboard({ db, cfg, now: clock });
+  await syncLeaderboard({ db, now: clock });
   return { campaigns: SEED_CAMPAIGNS.length, gates: SEED_GATES.length };
 }
 

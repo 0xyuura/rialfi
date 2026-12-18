@@ -1,6 +1,6 @@
 /**
  * On-chain bridge (viem). Every $RLO claim the API accepts is verified from the tx receipt's events;
- * the scorer key settles deposits, proposes epoch roots and signs identity attestations.
+ * the scorer key settles deposits, proposes standings snapshot roots and signs identity attestations.
  * When no chain is configured the API runs off-chain only (simulated $RLO must be explicitly allowed).
  */
 import {
@@ -24,7 +24,7 @@ import {
   AccessGateAbi,
   DailyCheckInAbi,
   DisputeModuleAbi,
-  EpochScoreRootAbi,
+  ScoreRootAbi,
   IdentityRegistryAbi,
   RloTokenAbi,
   SubmissionFeeEscrowAbi,
@@ -78,13 +78,15 @@ export interface Chain {
   verifyRloTransfer(txHash: Hex, from: Hex, to: Hex, minAmount: bigint): Promise<{ amount: bigint }>;
   verifyDisputeOpened(txHash: Hex, challenger: Hex, submissionHash: Hex): Promise<{ disputeId: bigint; bond: bigint }>;
   settleSubmission(submissionHash: Hex, passed: boolean): Promise<Hex>;
-  proposeEpochRoot(epochId: number, root: Hex, cid: string, totalCreators: number, pRef95Scaled: bigint): Promise<Hex>;
+  /** Proposes a standings snapshot root to ScoreRoot; `asOf` is unix seconds. */
+  proposeSnapshot(root: Hex, cid: string, asOf: number, totalCreators: number, pRef95Scaled: bigint): Promise<Hex>;
   recordFreeCheckIns(addresses: Hex[], utcDayIndex: number): Promise<Hex>;
   attestIdentity(creator: Hex, platform: SocialPlatform, idHash: Hex, proofHash: Hex): Promise<{ signature: Hex; calldata: Hex }>;
-  disputeCalldata(epochId: number, submissionHash: Hex, reasonCode: number, evidenceCid: string, bond: bigint): Hex;
+  disputeCalldata(root: Hex, submissionHash: Hex, reasonCode: number, evidenceCid: string, bond: bigint): Hex;
   faucet(to: Hex, rlo: bigint, eth: bigint): Promise<Hex[]>;
-  resolveDispute(disputeId: bigint, upheld: boolean, amendedRoot: Hex | null, amendedCid: string, attestation: Hex): Promise<Hex>;
-  finalizeEpoch(epochId: number): Promise<Hex>;
+  /** Upholding voids the challenged snapshot on chain. */
+  resolveDispute(disputeId: bigint, upheld: boolean, attestation: Hex): Promise<Hex>;
+  finalizeSnapshot(root: Hex): Promise<Hex>;
   hasAccess(gateId: bigint, user: Hex): Promise<boolean>;
 }
 
@@ -233,9 +235,9 @@ export function createChain(cfg: Config): Chain {
       return send(d.SubmissionFeeEscrow, SubmissionFeeEscrowAbi, "settleSubmissionDeposit", [submissionHash, passed]);
     },
 
-    async proposeEpochRoot(epochId, root, cid, totalCreators, pRef95Scaled) {
+    async proposeSnapshot(root, cid, asOf, totalCreators, pRef95Scaled) {
       const { d } = need();
-      return send(d.EpochScoreRoot, EpochScoreRootAbi, "proposeEpochRoot", [epochId, root, cid, totalCreators, pRef95Scaled]);
+      return send(d.ScoreRoot, ScoreRootAbi, "propose", [root, cid, BigInt(asOf), totalCreators, pRef95Scaled]);
     },
 
     async recordFreeCheckIns(addresses, day) {
@@ -257,19 +259,18 @@ export function createChain(cfg: Config): Chain {
       return { signature, calldata };
     },
 
-    disputeCalldata(epochId, submissionHash, reasonCode, evidenceCid, bond) {
-      return encodeFunctionData({ abi: DisputeModuleAbi, functionName: "openDispute", args: [epochId, submissionHash, reasonCode, evidenceCid, bond] });
+    disputeCalldata(root, submissionHash, reasonCode, evidenceCid, bond) {
+      return encodeFunctionData({ abi: DisputeModuleAbi, functionName: "openDispute", args: [root, submissionHash, reasonCode, evidenceCid, bond] });
     },
 
-    async resolveDispute(disputeId, upheld, amendedRoot, amendedCid, attestation) {
+    async resolveDispute(disputeId, upheld, attestation) {
       const { d } = need();
-      const zero = "0x0000000000000000000000000000000000000000000000000000000000000000";
-      return send(d.DisputeModule, DisputeModuleAbi, "resolveDispute", [disputeId, upheld, amendedRoot ?? zero, amendedCid, attestation]);
+      return send(d.DisputeModule, DisputeModuleAbi, "resolveDispute", [disputeId, upheld, attestation]);
     },
 
-    async finalizeEpoch(epochId) {
+    async finalizeSnapshot(root) {
       const { d } = need();
-      return send(d.EpochScoreRoot, EpochScoreRootAbi, "finalizeEpoch", [epochId]);
+      return send(d.ScoreRoot, ScoreRootAbi, "finalize", [root]);
     },
 
     async hasAccess(gateId, user) {

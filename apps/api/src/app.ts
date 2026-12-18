@@ -12,10 +12,9 @@ import { searchCreators } from "./services/search";
 import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
 import { checkinStatus, doCheckin } from "./services/checkin";
 import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions";
-import { currentEpoch } from "./services/epochs";
-import { closeEpoch, finalizeEpoch } from "./services/epoch-close";
-import { campaignLeaderboard, createCampaign, epochLeaderboard, getCampaign, listCampaigns } from "./services/campaigns";
-import { checkGate, claimGate, epochProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, publicProfile, updateMe } from "./services/creators";
+import { maintainSnapshots, snapshotStatus } from "./services/snapshots";
+import { campaignLeaderboard, createCampaign, getCampaign, listCampaigns } from "./services/campaigns";
+import { checkGate, claimGate, creatorProof, faucet, ledger, listGates, me, myGateClaims, publicCreator, publicProfile, updateMe } from "./services/creators";
 import { MEDIA_LIMITS, parseKind, readMedia, removeMedia, uploadMedia } from "./services/media";
 import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./services/disputes";
 import { runWorkerOnce } from "./services/worker";
@@ -47,12 +46,6 @@ async function body<T = Record<string, unknown>>(c: Context): Promise<T> {
   if (JSON.stringify(v).includes("\\u0000")) throw new ApiError(400, "INVALID_JSON", "request body contains a NUL character");
   return v as T;
 }
-
-const intParam = (v: string | undefined, name: string) => {
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 1 || n > 2_147_483_647) throw new ApiError(400, "INVALID_PARAM", `${name} is not valid`);
-  return n;
-};
 
 export function createApp(ctx: Ctx) {
   const app = new Hono();
@@ -192,11 +185,9 @@ export function createApp(ctx: Ctx) {
     return c.json(await refreshEngagement(ctx, s, c.req.param("id")!, await body(c).catch(() => ({}))));
   });
 
-  /* epochs & leaderboards */
-  app.get("/v1/epochs/current", async (c) => c.json(await currentEpoch(ctx)));
-  app.get("/v1/leaderboard", async (c) => c.json(await epochLeaderboard(ctx)));
-  app.get("/v1/epochs/:id/leaderboard", async (c) => c.json(await epochLeaderboard(ctx, intParam(c.req.param("id"), "epoch"))));
-  app.get("/v1/epochs/:id/proof/:address", async (c) => c.json(await epochProof(ctx, intParam(c.req.param("id"), "epoch"), c.req.param("address")!)));
+  /* standings snapshots (all-time, one per 6-hour sync, anchored on ScoreRoot) */
+  app.get("/v1/snapshots/status", async (c) => c.json(await snapshotStatus(ctx)));
+  app.get("/v1/snapshots/:root/proof/:address", async (c) => c.json(await creatorProof(ctx, c.req.param("root")!, c.req.param("address")!)));
 
   /* points ranking (tiers) and smart engagement */
   app.get("/v1/ranking", async (c) => {
@@ -256,14 +247,10 @@ export function createApp(ctx: Ctx) {
   app.post("/v1/dev/faucet", async (c) => c.json(await faucet(ctx, await auth(c))));
 
   /* admin / ops */
-  app.post("/v1/admin/epochs/:id/close", async (c) => {
+  app.post("/v1/admin/snapshots/run", async (c) => {
     admin(c);
-    const b = await body<{ force?: boolean }>(c).catch(() => ({}) as { force?: boolean });
-    return c.json(await closeEpoch(ctx, intParam(c.req.param("id"), "epoch"), { force: Boolean(b.force) }));
-  });
-  app.post("/v1/admin/epochs/:id/finalize", async (c) => {
-    admin(c);
-    return c.json(await finalizeEpoch(ctx, intParam(c.req.param("id"), "epoch")));
+    const out = await maintainSnapshots(ctx, (m) => console.log(`[snapshots] ${m}`));
+    return c.json({ syncedAt: out.slot.toISOString(), published: out.published, finalized: out.finalized });
   });
   app.post("/v1/admin/leaderboard/sync", async (c) => {
     admin(c);

@@ -5,15 +5,15 @@ import { useState, type ReactNode } from "react";
 import { RLO_BALANCE, RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS, TOP_TIER } from "@rialfi/core/client";
 import { chainName, useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
-import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking } from "@/lib/api";
-import { dateShort, num, pct, rlo, shortAddr, timeLeft, weight } from "@/lib/format";
+import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking, type SnapshotStatus } from "@/lib/api";
+import { dateShort, num, pct, rlo, shortAddr, timeUntil, weight } from "@/lib/format";
 import { CampaignGrid } from "@/components/campaign-card";
 import { Avatar, NumberTicker, SpotlightCard, TierChip, Trace, avatarColor, tierTone } from "@/components/fx";
 import { CheckInCard } from "@/components/checkin";
 import { TierProgress } from "@/components/tier";
 import { ConnectModal } from "@/components/shell";
 import { ConnectXModal } from "@/components/connect-x";
-import { Opening, type EpochNow } from "@/components/opening/opening";
+import { Opening } from "@/components/opening/opening";
 import { Arrow, Button, ButtonLink, Card, Metric, PanelHead, Skeleton, TextLink, cx } from "@/components/ui";
 
 const W = SCORING.qualWeights;
@@ -22,13 +22,13 @@ const W = SCORING.qualWeights;
 
 const who = (e: RankEntry) => e.displayName ?? (e.xHandle ? `@${e.xHandle}` : shortAddr(e.address));
 
-/** The epoch board: the live figures across the top, the top five underneath, all from the API. */
-function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; epoch: EpochNow | null; campaigns: C[] | null }) {
+/** The board: all-time figures across the top, the top five underneath, all from the API. */
+function Board({ ranking, status, campaigns }: { ranking: Ranking | null; status: SnapshotStatus | null; campaigns: C[] | null }) {
   const top = ranking?.entries.slice(0, 5) ?? [];
   const maxShare = Math.max(1, ...top.map((e) => e.mindshareBps));
   const figs: Array<[string, number | null, string?]> = [
-    ["Posts this epoch", epoch ? epoch.totalSubmissions : null],
-    ["Creators this epoch", epoch ? epoch.activeCreators : null],
+    ["Posts scored", status ? status.scoredPosts : null],
+    ["Creators scored", status ? status.activeCreators : null],
     ["Ranked creators", ranking ? ranking.ranked : null],
     ["Open campaigns", campaigns ? campaigns.length : null],
   ];
@@ -36,8 +36,8 @@ function EpochBoard({ ranking, epoch, campaigns }: { ranking: Ranking | null; ep
     <div data-fx="frame" className="relative overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
         <div className="flex items-center gap-3">
-          <span className="text-sm font-semibold">{epoch ? `Epoch ${epoch.epochId}` : "Epoch"}</span>
-          <span className="text-sm text-muted">{epoch ? `Closes ${dateShort(epoch.endsAt)}, ${timeLeft(epoch.endsAt)}` : ""}</span>
+          <span className="text-sm font-semibold">All-time standings</span>
+          <span className="text-sm text-muted">{ranking ? `Synced ${dateShort(ranking.sync.syncedAt)}, next ${timeUntil(ranking.sync.nextSyncAt)}` : ""}</span>
         </div>
         <TextLink href="/leaderboard">Full leaderboard</TextLink>
       </div>
@@ -246,14 +246,14 @@ function Costs() {
 
 function Landing({ campaigns }: { campaigns: C[] | null }) {
   const [open, setOpen] = useState(false);
-  const epoch = useApi<EpochNow>("/v1/epochs/current").data;
+  const status = useApi<SnapshotStatus>("/v1/snapshots/status").data;
   const ranking = useApi<Ranking>("/v1/ranking?limit=5").data;
   return (
     <div className="space-y-24 sm:space-y-32">
-      <Opening epoch={epoch} ranking={ranking} onConnect={() => setOpen(true)} />
+      <Opening status={status} ranking={ranking} onConnect={() => setOpen(true)} />
 
-      <section id="after-intro" aria-label="This epoch" className="scroll-mt-24">
-        <EpochBoard ranking={ranking} epoch={epoch} campaigns={campaigns} />
+      <section id="after-intro" aria-label="Standings" className="scroll-mt-24">
+        <Board ranking={ranking} status={status} campaigns={campaigns} />
       </section>
 
       <HowScoring />
@@ -362,8 +362,8 @@ export default function Home() {
               </div>
               <TierProgress ranking={me.ranking} />
               <p className="mt-3 text-[13px] text-muted">
-                This epoch so far: <span className="font-semibold tabular-nums text-ink">{num(me.currentEpoch.provisionalPoints, 1)}</span> points from {me.currentEpoch.scoredPosts} passing{" "}
-                {me.currentEpoch.scoredPosts === 1 ? "post" : "posts"}, <span className="font-semibold tabular-nums text-ink">{pct(me.currentEpoch.mindshareBps)}</span> mindshare.
+                Live now: <span className="font-semibold tabular-nums text-ink">{num(me.live.points, 1)}</span> points from {me.live.scoredPosts} passing{" "}
+                {me.live.scoredPosts === 1 ? "post" : "posts"}, <span className="font-semibold tabular-nums text-ink">{pct(me.live.mindshareBps)}</span> mindshare. Rank and tier follow at the next sync.
               </p>
             </div>
             </div>

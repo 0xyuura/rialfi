@@ -158,7 +158,7 @@ function PointsSplit({ points, engagementWord }: { points: NonNullable<Explainer
             {num(points.engagement, 1)}
             {engagementWord && <span className="ml-2 text-[13px] font-medium text-muted">{engagementWord}</span>}
           </dd>
-          <dd className="text-[13px] text-muted">Refreshed once, 72 hours after posting, if the epoch is still open.</dd>
+          <dd className="text-[13px] text-muted">Can be refreshed once, from 72 hours after posting until 7 days after scoring.</dd>
         </div>
       </dl>
     </section>

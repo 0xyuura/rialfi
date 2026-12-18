@@ -8,15 +8,14 @@ import {LeafData, IAccessGate} from "../src/RialFiTypes.sol";
 
 /// AC-07: AccessGate (minTier 3) + CampaignVault (ACCESS_ALLOWLIST) and the X-policy invariant.
 contract AccessVaultTest is RialFiBase {
-    function _gate(uint8 minTier, uint32 minMs, uint32 reqEpoch, uint32 spots) internal returns (uint64 id) {
+    function _gate(uint8 minTier, uint32 minMs, uint64 maxAge, uint32 spots) internal returns (uint64 id) {
         vm.prank(partner);
         id = gate.createGate(
             AccessGate.GateConfig({
                 minTier: minTier,
                 minRepScore: 0,
                 minMindshareBps: minMs,
-                requiredEpochId: reqEpoch,
-                maxFreshnessEpochs: 2,
+                maxAgeSeconds: maxAge,
                 maxSpots: spots,
                 active: true
             })
@@ -24,7 +23,7 @@ contract AccessVaultTest is RialFiBase {
     }
 
     function test_AC07_tier3GrantedTier2Rejected() public {
-        _mintPassports(1);
+        _mintPassports();
         uint64 g = _gate(3, 0, 0, 0);
         vm.prank(alice);
         gate.claimAccessSpot(g);
@@ -45,27 +44,38 @@ contract AccessVaultTest is RialFiBase {
     }
 
     function test_spotsAndMindshareProofGate() public {
-        (LeafData[] memory leaves, bytes32[] memory hashes) = _mintPassports(1);
-        uint64 g = _gate(2, 500_000, 1, 1);
+        (LeafData[] memory leaves, bytes32[] memory hashes) = _mintPassports();
+        uint64 g = _gate(2, 500_000, 0, 1);
         vm.prank(alice);
         vm.expectRevert(AccessGate.ProofRequired.selector);
         gate.claimAccessSpot(g);
 
         vm.prank(bob); // tier 2 but only 40% mindshare
         vm.expectRevert(AccessGate.MindshareTooLow.selector);
-        gate.claimAccessSpotWithProof(g, leaves[1], _proof(hashes, 1));
+        gate.claimAccessSpotWithProof(g, snapRoot, leaves[1], _proof(hashes, 1));
 
         vm.prank(bob); // cannot use alice's leaf
         vm.expectRevert(AccessGate.InvalidProof.selector);
-        gate.claimAccessSpotWithProof(g, leaves[0], _proof(hashes, 0));
+        gate.claimAccessSpotWithProof(g, snapRoot, leaves[0], _proof(hashes, 0));
 
         vm.prank(alice);
-        gate.claimAccessSpotWithProof(g, leaves[0], _proof(hashes, 0));
+        gate.claimAccessSpotWithProof(g, snapRoot, leaves[0], _proof(hashes, 0));
         assertTrue(gate.hasAccess(g, alice));
     }
 
+    function test_maxAgeRejectsStalePassport() public {
+        _mintPassports(); // snapshot asOf = t0, now = t0 + 48h
+        uint64 g = _gate(1, 0, 3 days, 0);
+        vm.prank(alice);
+        gate.claimAccessSpot(g);
+        vm.warp(block.timestamp + 2 days);
+        vm.prank(bob);
+        vm.expectRevert(AccessGate.PassportStale.selector);
+        gate.claimAccessSpot(g);
+    }
+
     function test_maxSpotsAndInactive() public {
-        _mintPassports(1);
+        _mintPassports();
         uint64 g = _gate(1, 0, 0, 1);
         vm.prank(alice);
         gate.claimAccessSpot(g);
@@ -85,14 +95,18 @@ contract AccessVaultTest is RialFiBase {
         uint64 g = _gate(3, 0, 0, 0);
         vm.prank(partner);
         vm.expectRevert(CampaignVault.ErrNonCompliantRewardMode.selector);
-        vault.createCampaign(keccak256("c"), 0, g, address(rlo), 0, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+        vault.createCampaign(
+            keccak256("c"), 0, g, address(rlo), 0, uint64(block.timestamp), uint64(block.timestamp + 1 days)
+        );
         vm.prank(partner);
         vm.expectRevert(CampaignVault.ErrNonCompliantRewardMode.selector);
-        vault.createCampaign(keccak256("c"), 9, g, address(rlo), 0, uint64(block.timestamp), uint64(block.timestamp + 1 days));
+        vault.createCampaign(
+            keccak256("c"), 9, g, address(rlo), 0, uint64(block.timestamp), uint64(block.timestamp + 1 days)
+        );
     }
 
     function test_AC07_allowlistCampaign() public {
-        _mintPassports(1);
+        _mintPassports();
         uint64 g = _gate(3, 0, 0, 0);
         bytes32 cid = keccak256("rialo-beta");
         vm.prank(partner);
@@ -114,7 +128,7 @@ contract AccessVaultTest is RialFiBase {
     }
 
     function test_grantCampaignFeeMerkleAndWithdraw() public {
-        _mintPassports(1);
+        _mintPassports();
         uint64 g = _gate(2, 0, 0, 0);
         bytes32 cid = keccak256("builder-grant");
         uint256 budget = 10_000 * ONE;

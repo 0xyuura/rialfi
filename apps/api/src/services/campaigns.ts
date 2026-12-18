@@ -1,9 +1,8 @@
 import { keccak256, stringToHex, isAddress, getAddress } from "viem";
-import { ENABLED_PLATFORMS, epochPoints, isEnabledPlatform, mindshareBps, type Hex } from "@rialfi/core";
+import { ENABLED_PLATFORMS, topKPoints, isEnabledPlatform, mindshareBps, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
-import { COUNTED } from "./epoch-close";
-import { epochIdAt } from "./epochs";
+import { COUNTED } from "./snapshots";
 import { X_OAUTH } from "./identities";
 
 /** Live boards list only creators who signed in with X: the join gives their handle and drops everyone else. */
@@ -96,35 +95,12 @@ export async function campaignLeaderboard(ctx: Ctx, slug: string) {
 interface BoardRow { address: string; display_name: string | null; x_handle: string; tier: number; points: number[] }
 
 function rankRows(rows: BoardRow[]) {
-  const pts = rows.map((r) => epochPoints(r.points));
+  const pts = rows.map((r) => topKPoints(r.points));
   const ms = mindshareBps(pts);
   return rows
     .map((r, i) => ({ address: r.address, displayName: r.display_name, xHandle: r.x_handle, tier: r.tier, points: Math.round(pts[i]! * 100) / 100, mindshareBps: ms[i]!, posts: r.points.length }))
     .sort((a, b) => b.points - a.points || a.address.localeCompare(b.address))
     .map((r, i) => ({ rank: i + 1, ...r }));
-}
-
-/** Epoch leaderboard: the stored (closed) epoch if available, otherwise a live provisional ranking. */
-export async function epochLeaderboard(ctx: Ctx, epochId?: number, limit = 50) {
-  const id = epochId ?? epochIdAt(ctx, ctx.now());
-  const ep = await one<{ merkle_root: string | null; is_finalized: boolean; proposed_at: Date | null }>(ctx.db, "SELECT merkle_root, is_finalized, proposed_at FROM epochs WHERE epoch_id=$1", [id]);
-  if (ep?.proposed_at) {
-    const rows = await many(
-      ctx.db,
-      `SELECT es.rank_in_epoch AS rank, c.rialo_address AS address, c.display_name, es.tier, es.rep_total, es.mindshare_bps, es.raw_epoch_points::float AS points, es.valid_submissions AS posts
-       FROM epoch_scores es JOIN creators c ON c.id=es.creator_id WHERE es.epoch_id=$1 ORDER BY es.rank_in_epoch LIMIT $2`,
-      [id, limit],
-    );
-    return { epochId: id, provisional: false, finalized: ep.is_finalized, merkleRoot: ep.merkle_root, entries: rows };
-  }
-  const rows = await many<BoardRow>(
-    ctx.db,
-    `SELECT cr.rialo_address AS address, cr.display_name, xi.handle AS x_handle, cr.current_tier AS tier, array_agg(s.final_points::float8 ORDER BY s.final_points DESC) AS points
-     FROM submissions s JOIN creators cr ON cr.id=s.creator_id ${X_SIGNED_IN}
-     WHERE s.epoch_id=$1 AND s.status IN ${COUNTED} GROUP BY cr.id, xi.handle`,
-    [id],
-  );
-  return { epochId: id, provisional: true, finalized: false, merkleRoot: null, entries: rankRows(rows).slice(0, limit) };
 }
 
 export interface CampaignInput {

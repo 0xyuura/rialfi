@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  epochPoints,
+  topKPoints,
   engagementWord,
   pointsSplit,
   qualityWord,
@@ -51,19 +51,19 @@ describe("§3.2 quality & engagement", () => {
   });
 });
 
-describe("§3.3 submission & epoch points", () => {
+describe("§3.3 submission & campaign points", () => {
   it("P_sub scales with M_gate and lambda (clamped)", () => {
     expect(submissionPoints(1.5, 1, 1, 1)).toBeCloseTo(150, 10);
     expect(submissionPoints(1, 1, 1, 9)).toBeCloseTo(115, 10);
     expect(submissionPoints(0, 1, 1)).toBe(0);
   });
   it("top-K 1/√k weighting matches the spec example", () => {
-    expect(epochPoints([120])).toBe(120);
-    expect(epochPoints([120, 120]) - 120).toBeCloseTo(84.85, 2);
+    expect(topKPoints([120])).toBe(120);
+    expect(topKPoints([120, 120]) - 120).toBeCloseTo(84.85, 2);
     const ten = Array(10).fill(120);
-    expect(epochPoints(ten) - epochPoints(ten.slice(0, 9))).toBeCloseTo(37.95, 2);
+    expect(topKPoints(ten) - topKPoints(ten.slice(0, 9))).toBeCloseTo(37.95, 2);
     // the 11th post adds nothing
-    expect(epochPoints(Array(11).fill(120))).toBeCloseTo(epochPoints(ten), 10);
+    expect(topKPoints(Array(11).fill(120))).toBeCloseTo(topKPoints(ten), 10);
   });
 });
 
@@ -79,18 +79,13 @@ describe("§3.4 mindshare", () => {
 });
 
 describe("§3.5 reputation", () => {
-  it("inactive creators decay by exactly 5% relative to the undecayed EMA", () => {
-    const active = socialScore({ prev: 600, epochPoints: 0, pRef95: 200, active: true });
-    const inactive = socialScore({ prev: 600, epochPoints: 0, pRef95: 200, active: false });
-    expect(inactive).toBeCloseTo(active * 0.95, 10);
-    expect(inactive).toBeCloseTo(0.95 * 0.7 * 600, 10);
+  it("social score is log-scaled against P_ref95 and capped at 1000", () => {
+    expect(socialScore(200, 200)).toBeCloseTo(1000, 10);
+    expect(socialScore(5000, 200)).toBe(1000);
+    expect(socialScore(0, 200)).toBe(0);
+    expect(socialScore(50, 200)).toBeCloseTo((1000 * Math.log1p(50)) / Math.log1p(200), 10);
   });
-  it("14-day streak shield disables inactivity decay", () => {
-    expect(socialScore({ prev: 600, epochPoints: 0, pRef95: 200, active: false, streakShield: true })).toBeCloseTo(0.7 * 600, 10);
-  });
-  it("social current term caps at 1000 at P_ref", () => {
-    expect(socialScore({ prev: 0, epochPoints: 200, pRef95: 200, active: true })).toBeCloseTo(300, 10);
-  });
+  it("social score is 0 when nobody has points yet", () => expect(socialScore(10, 0)).toBe(0));
   it("retention curve matches the validated Nucleus points", () => {
     expect(retentionDelta(0)).toBe(-100);
     expect(retentionDelta(0.25)).toBe(-25);

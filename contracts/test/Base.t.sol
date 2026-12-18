@@ -4,14 +4,14 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {RloToken} from "../src/RloToken.sol";
 import {IdentityRegistry} from "../src/IdentityRegistry.sol";
-import {EpochScoreRoot} from "../src/EpochScoreRoot.sol";
+import {ScoreRoot} from "../src/ScoreRoot.sol";
 import {ReputationPassport} from "../src/ReputationPassport.sol";
 import {AccessGate} from "../src/AccessGate.sol";
 import {CampaignVault} from "../src/CampaignVault.sol";
 import {DisputeModule} from "../src/DisputeModule.sol";
 import {DailyCheckIn} from "../src/DailyCheckIn.sol";
 import {SubmissionFeeEscrow} from "../src/SubmissionFeeEscrow.sol";
-import {IRloToken, IEpochScoreRoot, IReputationPassport, IAccessGate, IDailyCheckIn, LeafData} from "../src/RialFiTypes.sol";
+import {IRloToken, IScoreRoot, IReputationPassport, IAccessGate, IDailyCheckIn, LeafData} from "../src/RialFiTypes.sol";
 
 abstract contract RialFiBase is Test {
     uint256 constant ONE = 1e18;
@@ -32,7 +32,8 @@ abstract contract RialFiBase is Test {
 
     RloToken rlo;
     IdentityRegistry identity;
-    EpochScoreRoot root;
+    ScoreRoot root;
+    bytes32 snapRoot; // root of the last snapshot built by _finalizedSnapshot
     ReputationPassport passport;
     AccessGate gate;
     CampaignVault vault;
@@ -49,11 +50,11 @@ abstract contract RialFiBase is Test {
         vm.startPrank(admin);
         rlo = new RloToken("Rialo", "RLO", admin, admin, 1_000_000_000 * ONE, 100_000_000 * ONE);
         identity = new IdentityRegistry(admin, tee);
-        root = new EpochScoreRoot(admin, scorer);
-        passport = new ReputationPassport(IEpochScoreRoot(address(root)));
-        gate = new AccessGate(IReputationPassport(address(passport)), IEpochScoreRoot(address(root)));
+        root = new ScoreRoot(admin, scorer);
+        passport = new ReputationPassport(IScoreRoot(address(root)));
+        gate = new AccessGate(IReputationPassport(address(passport)), IScoreRoot(address(root)));
         vault = new CampaignVault(admin, IAccessGate(address(gate)), treasury, 300);
-        dispute = new DisputeModule(admin, IRloToken(address(rlo)), IEpochScoreRoot(address(root)), treasury, 10 * ONE);
+        dispute = new DisputeModule(admin, IRloToken(address(rlo)), IScoreRoot(address(root)), treasury, 10 * ONE);
         root.grantRole(root.DISPUTE_MODULE_ROLE(), address(dispute));
         checkin = new DailyCheckIn(admin, IRloToken(address(rlo)), treasury, pool, ONE);
         escrow = new SubmissionFeeEscrow(
@@ -70,7 +71,15 @@ abstract contract RialFiBase is Test {
     function _leafHash(LeafData memory l) internal pure returns (bytes32) {
         return keccak256(
             abi.encode(
-                l.epochId, l.creator, l.repTotal, l.repSocial, l.repOnchain, l.repTrust, l.tier, l.mindshareBps, l.epochPointsScaled
+                l.asOf,
+                l.creator,
+                l.repTotal,
+                l.repSocial,
+                l.repOnchain,
+                l.repTrust,
+                l.tier,
+                l.mindshareBps,
+                l.pointsScaled
             )
         );
     }
@@ -113,9 +122,13 @@ abstract contract RialFiBase is Test {
         return out;
     }
 
-    function _leaf(uint32 epochId, address who, uint16 rep, uint8 tier, uint32 ms) internal pure returns (LeafData memory) {
+    function _leaf(uint64 asOf, address who, uint16 rep, uint8 tier, uint32 ms)
+        internal
+        pure
+        returns (LeafData memory)
+    {
         return LeafData({
-            epochId: epochId,
+            asOf: asOf,
             creator: who,
             repTotal: rep,
             repSocial: rep,
@@ -123,33 +136,32 @@ abstract contract RialFiBase is Test {
             repTrust: rep,
             tier: tier,
             mindshareBps: ms,
-            epochPointsScaled: uint256(rep) * 1e6
+            pointsScaled: uint256(rep) * 1e6
         });
     }
 
-    /// @dev Proposes + finalizes an epoch with alice (tier 3), bob (tier 2), carol (tier 0).
-    function _finalizedEpoch(uint32 epochId)
-        internal
-        returns (LeafData[] memory leaves, bytes32[] memory hashes)
-    {
+    /// @dev Proposes + finalizes a snapshot taken now with alice (tier 3), bob (tier 2), carol (tier 0).
+    function _finalizedSnapshot() internal returns (LeafData[] memory leaves, bytes32[] memory hashes) {
+        uint64 asOf = uint64(block.timestamp);
         leaves = new LeafData[](3);
-        leaves[0] = _leaf(epochId, alice, 520, 3, 600_000);
-        leaves[1] = _leaf(epochId, bob, 320, 2, 400_000);
-        leaves[2] = _leaf(epochId, carol, 50, 0, 0);
+        leaves[0] = _leaf(asOf, alice, 520, 3, 600_000);
+        leaves[1] = _leaf(asOf, bob, 320, 2, 400_000);
+        leaves[2] = _leaf(asOf, carol, 50, 0, 0);
         hashes = new bytes32[](3);
         for (uint256 i = 0; i < 3; i++) {
             hashes[i] = _leafHash(leaves[i]);
         }
+        snapRoot = _root(hashes);
         vm.prank(scorer);
-        root.proposeEpochRoot(epochId, _root(hashes), "ipfs://manifest", 3, 120e6);
+        root.propose(snapRoot, "ipfs://manifest", asOf, 3, 120e6);
         vm.warp(block.timestamp + 48 hours);
-        root.finalizeEpoch(epochId);
+        root.finalize(snapRoot);
     }
 
-    function _mintPassports(uint32 epochId) internal returns (LeafData[] memory leaves, bytes32[] memory hashes) {
-        (leaves, hashes) = _finalizedEpoch(epochId);
-        passport.mintOrSyncPassport(epochId, leaves[0], _proof(hashes, 0));
-        passport.mintOrSyncPassport(epochId, leaves[1], _proof(hashes, 1));
+    function _mintPassports() internal returns (LeafData[] memory leaves, bytes32[] memory hashes) {
+        (leaves, hashes) = _finalizedSnapshot();
+        passport.mintOrSyncPassport(snapRoot, leaves[0], _proof(hashes, 0));
+        passport.mintOrSyncPassport(snapRoot, leaves[1], _proof(hashes, 1));
     }
 
     function _permitSig(uint256 key, address owner, address spender, uint256 value, uint256 deadline)

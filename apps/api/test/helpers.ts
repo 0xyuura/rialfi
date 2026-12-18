@@ -17,7 +17,6 @@ export function testConfig(): Config {
     allowSimulatedRlo: true,
     allowHeuristicPanel: true,
     faucetEnabled: false,
-    epochGenesis: new Date("2026-12-01T00:00:00Z"),
     rpcUrl: null,
     scorerKey: null,
     deployment: null,

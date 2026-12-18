@@ -1,13 +1,14 @@
 /**
- * Epoch Merkle tree compatible with OpenZeppelin MerkleProof (sorted-pair keccak256).
- * Leaf = keccak256(abi.encode(epochId, creator, repTotal, repSocial, repOnchain, repTrust, tier, mindshareBps, epochPointsScaled))
- * exactly as EpochScoreRoot.sol (spec §6.2).
+ * Standings Merkle tree compatible with OpenZeppelin MerkleProof (sorted-pair keccak256).
+ * Leaf = keccak256(abi.encode(asOf, creator, repTotal, repSocial, repOnchain, repTrust, tier, mindshareBps, pointsScaled))
+ * exactly as ScoreRoot.sol / RialFiTypes.sol LeafLib (spec §6.2).
  */
 import { encodeAbiParameters, keccak256, concat, getAddress } from "viem";
 import type { Hex } from "./types";
 
 export interface LeafData {
-  epochId: number;
+  /** Unix seconds of the snapshot (uint64 on chain). */
+  asOf: number;
   creator: Hex;
   repTotal: number;
   repSocial: number;
@@ -15,7 +16,7 @@ export interface LeafData {
   repTrust: number;
   tier: number;
   mindshareBps: number;
-  epochPointsScaled: bigint; // points × 1e6
+  pointsScaled: bigint; // all-time points × 1e6
 }
 
 export const POINTS_SCALE = 1_000_000;
@@ -28,7 +29,7 @@ export function leafHash(l: LeafData): Hex {
   return keccak256(
     encodeAbiParameters(
       [
-        { type: "uint32" },
+        { type: "uint64" },
         { type: "address" },
         { type: "uint16" },
         { type: "uint16" },
@@ -38,7 +39,7 @@ export function leafHash(l: LeafData): Hex {
         { type: "uint32" },
         { type: "uint256" },
       ],
-      [l.epochId, getAddress(l.creator), l.repTotal, l.repSocial, l.repOnchain, l.repTrust, l.tier, l.mindshareBps, l.epochPointsScaled],
+      [BigInt(l.asOf), getAddress(l.creator), l.repTotal, l.repSocial, l.repOnchain, l.repTrust, l.tier, l.mindshareBps, l.pointsScaled],
     ),
   );
 }

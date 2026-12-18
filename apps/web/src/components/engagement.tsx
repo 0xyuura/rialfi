@@ -12,7 +12,7 @@ import { Button, Card, Notice, PanelHead, cx, fieldCls } from "./ui";
 const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
 
 function EngagementList({ rows, dir }: { rows: EngagementRow[]; dir: "given" | "received" }) {
-  if (!rows.length) return <p className="py-3 text-[13px] text-muted">{dir === "given" ? "Nothing logged this epoch." : "No ranked creator has replied to or quoted you this epoch."}</p>;
+  if (!rows.length) return <p className="py-3 text-[13px] text-muted">{dir === "given" ? "Nothing logged yet." : "No ranked creator has replied to or quoted you yet."}</p>;
   return (
     <ul data-fx="rows" className="divide-y divide-line">
       {rows.slice(0, 6).map((r) => (
@@ -74,7 +74,7 @@ export function SmartEngagement() {
       </PanelHead>
       <dl data-fx="cols" className="mt-5 grid grid-cols-3 gap-4 border-y border-line py-4">
         <div>
-          <dt className="text-xs text-muted">Received this epoch</dt>
+          <dt className="text-xs text-muted">Received, all time</dt>
           <dd className="mt-1 text-xl">{d ? <NumberTicker value={d.score} format={(n) => num(n, 2)} /> : <span className="num">…</span>}</dd>
         </div>
         <div>
@@ -114,7 +114,7 @@ export function SmartEngagement() {
         )}
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         <p className="text-xs text-muted">
-          Quotes count {num(SMART_ENGAGEMENT.kindWeight.quote, 1)}, replies {num(SMART_ENGAGEMENT.kindWeight.reply, 1)}, times the tier weight of whoever engaged. The same pair counts {SMART_ENGAGEMENT.perPairCap} times per epoch, each half the last.
+          Quotes count {num(SMART_ENGAGEMENT.kindWeight.quote, 1)}, replies {num(SMART_ENGAGEMENT.kindWeight.reply, 1)}, times the tier weight of whoever engaged. The same pair counts at most {SMART_ENGAGEMENT.perPairCap} times, each half the last.
           Replies under {SMART_ENGAGEMENT.minChars} characters, likes and reposts do not count.
         </p>
       </div>

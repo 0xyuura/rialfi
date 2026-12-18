@@ -3,8 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { SMART_ENGAGEMENT, SCORING } from "@rialfi/core/client";
-import { api, mediaSrc, profileHref, type Circles as C, type Ranking as R, type RankEntry } from "@/lib/api";
-import type { EpochNow } from "@/components/opening/opening";
+import { api, mediaSrc, profileHref, type Circles as C, type Ranking as R, type RankEntry, type SnapshotStatus } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
 import { num, pct, shortAddr } from "@/lib/format";
@@ -57,7 +56,7 @@ export default function Leaderboard() {
   const [version, setVersion] = useState(0);
   const board = useBoard(version);
   const data = board.data;
-  const epoch = useApi<EpochNow>("/v1/epochs/current").data;
+  const snap = useApi<SnapshotStatus>("/v1/snapshots/status").data;
   const [view, setView] = useState<"creators" | "circles">("creators");
 
   // When the next sync time passes, take it: fetch the board again (the server syncs on that first request).
@@ -93,8 +92,10 @@ export default function Leaderboard() {
             <dd className="mt-1.5 text-4xl font-semibold tracking-[-0.04em]">{leader ? <NumberTicker value={leader.totalPoints} format={(n) => num(n, 1)} /> : <span className="num text-faint">0</span>}</dd>
           </div>
           <div>
-            <dt className="label">Epoch {epoch?.epochId ?? ""} ends</dt>
-            <dd className="num mt-1.5 text-4xl font-semibold tracking-[-0.04em]">{epoch && now !== null ? daysLeft(new Date(epoch.endsAt).getTime() - now) : <span className="text-faint">0d</span>}</dd>
+            <dt className="label">Last snapshot</dt>
+            <dd className="num mt-1.5 text-4xl font-semibold tracking-[-0.04em]">
+              {snap?.latest && now !== null ? ago(now - new Date(snap.latest.asOf).getTime()) : <span className="text-faint">None</span>}
+            </dd>
           </div>
         </dl>
       </header>
@@ -128,11 +129,11 @@ export default function Leaderboard() {
   );
 }
 
-function daysLeft(ms: number) {
-  if (ms <= 0) return "now";
+function ago(ms: number) {
+  if (ms < 3_600_000) return `${Math.max(1, Math.floor(ms / 60_000))}m ago`;
   const d = Math.floor(ms / 86_400_000);
   const h = Math.floor((ms % 86_400_000) / 3_600_000);
-  return d > 0 ? `${d}d ${h}h` : `${h}h`;
+  return d > 0 ? `${d}d ${h}h ago` : `${h}h ago`;
 }
 
 /** The sync clock: when the board last synced, when it syncs next, and what moved at the last sync. */
@@ -548,8 +549,8 @@ function Standing({ data }: { data: R | null }) {
         </div>
       )}
       <p className="mt-4 border-t border-line pt-3 text-xs text-muted">
-        Epoch {w.me.currentEpoch.epochId} so far: {num(w.me.currentEpoch.provisionalPoints, 1)} points from {num(w.me.currentEpoch.scoredPosts)} {w.me.currentEpoch.scoredPosts === 1 ? "post" : "posts"},{" "}
-        {num(w.me.currentEpoch.smartEngagement, 2)} smart engagement.
+        Live now: {num(w.me.live.points, 1)} points from {num(w.me.live.scoredPosts)} {w.me.live.scoredPosts === 1 ? "post" : "posts"}, {num(w.me.live.smartEngagement, 2)} smart engagement,{" "}
+        {pct(w.me.live.mindshareBps)} mindshare.
       </p>
     </Card>
   );
@@ -602,9 +603,16 @@ function HowItWorks({ hours }: { hours: number }) {
         <div>
           <dt className="font-medium">Mindshare</dt>
           <dd className="mt-0.5 text-muted">
-            {Math.round((1 - SMART_ENGAGEMENT.mindshareWeight) * 100)}% from your points this epoch, raised to the power {SCORING.alpha} before the shares are taken.{" "}
+            {Math.round((1 - SMART_ENGAGEMENT.mindshareWeight) * 100)}% from your all-time points, raised to the power {SCORING.alpha} before the shares are taken.{" "}
             {Math.round(SMART_ENGAGEMENT.mindshareWeight * 100)}% from smart engagement: replies and quotes from other ranked creators, weighted by their tier (
             {SMART_ENGAGEMENT.tierWeight.slice(1).join(", ")} from Stone to Legend).
+          </dd>
+        </div>
+        <div>
+          <dt className="font-medium">On chain</dt>
+          <dd className="mt-0.5 text-muted">
+            A sync that changes the standings publishes them as one Merkle root. Anyone can challenge it for {SCORING.challengeHours} hours; after that it is final, and your Passport and gate
+            claims prove your place against it.
           </dd>
         </div>
         <div>

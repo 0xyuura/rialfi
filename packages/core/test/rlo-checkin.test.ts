@@ -41,7 +41,7 @@ describe("Daily Check-In streaks", () => {
       seen.push(...r.milestones.map((m) => `${d}:${m}`));
     }
     expect(s.currentStreak).toBe(14);
-    expect(seen).toEqual(["3:consistent_starter", "7:weekly_refund_voucher", "14:weekly_refund_voucher", "14:epoch_shield"]);
+    expect(seen).toEqual(["3:consistent_starter", "7:weekly_refund_voucher", "14:weekly_refund_voucher", "14:fortnight_streak"]);
   });
   it("boosted gives 15 points, free 5", () => {
     expect(applyCheckin(empty, "2026-12-01", "rlo_boosted").consistencyPoints).toBe(15);

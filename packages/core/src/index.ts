@@ -8,6 +8,6 @@ export * from "./checkin";
 export * from "./quota";
 export * from "./similarity";
 export * from "./merkle";
-export * from "./epoch";
+export * from "./standings";
 export * from "./adapters/index";
 export * from "./abis";
