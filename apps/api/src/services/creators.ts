@@ -86,7 +86,7 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
   return {
     address: c.rialo_address,
     displayName: c.display_name,
-    avatarUrl: mediaUrl(c.avatar_media_id as string | null) ?? x?.avatar_url ?? null,
+    avatarUrl: x?.avatar_url ?? mediaUrl(c.avatar_media_id as string | null) ?? null, // the X picture, whenever X is connected
     coverUrl: mediaUrl(c.cover_media_id as string | null) ?? x?.banner_url ?? null,
     /** From X, refreshed at each Sign in with X. */
     bio: x?.bio ?? null,

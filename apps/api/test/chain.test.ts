@@ -72,7 +72,8 @@ async function loginKey(key: (typeof KEYS)[number], handle: string): Promise<Use
   const account = privateKeyToAccount(key);
   const n = await call(h.app, "POST", "/v1/auth/nonce", { body: { address: account.address } });
   const signature = await account.signMessage({ message: n.json.message });
-  const v = await call(h.app, "POST", "/v1/auth/verify", { body: { address: account.address, nonce: n.json.nonce, signature } });
+  const v = await call(h.app, "POST", "/v1/auth/verify", { body: { address: account.address, nonce: n.json.nonce, signature }, headers: { "x-session-transport": "bearer" } });
+  if (v.status !== 200) throw new Error(`login failed: ${JSON.stringify(v.json)}`);
   return { account, token: v.json.accessToken, handle, key };
 }
 

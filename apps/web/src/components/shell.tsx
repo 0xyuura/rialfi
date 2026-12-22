@@ -10,6 +10,7 @@ import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
 import { ConnectXModal, XMark, XReturn } from "./connect-x";
 import { CreatorSearch } from "./creator-search";
+import { Mark } from "./mark";
 import { WALLET_DIALOG_EVENT, openWalletDialog, type WalletDialogMode } from "@/lib/dialogs";
 
 /** Five navigation items. Posts are submitted from their campaign page, so there is no Submit item. */
@@ -86,7 +87,7 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
   const w = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const go = async (kind: "injected" | "burner" | "walletconnect", rdns?: string) => {
+  const go = async (kind: "injected" | "walletconnect", rdns?: string) => {
     setBusy(rdns ?? kind);
     setErr(null);
     try {
@@ -96,6 +97,16 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
       const m = (e as Error).message.split("\n")[0] ?? "Could not connect";
       setErr(/reject|denied|cancel|reset|closed/i.test(m) ? "The request was cancelled in the wallet." : m);
     } finally {
+      setBusy(null);
+    }
+  };
+  const withX = async () => {
+    setBusy("x");
+    setErr(null);
+    try {
+      await w.signInWithX();
+    } catch (e) {
+      setErr((e as Error).message);
       setBusy(null);
     }
   };
@@ -159,20 +170,28 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
             No EVM wallet extension found in this browser. {w.walletConnect ? "Use WalletConnect with a wallet app, or install" : "Install"} MetaMask, Rabby or Coinbase Wallet{w.walletConnect ? "." : ", or open this page in your wallet app's browser on mobile."}
           </div>
         )}
-        {/* A demo key lives in this browser's storage: offered only on a demo server, never with real value at stake. */}
-        {w.config?.demoMode && (
-          <button onClick={() => go("burner")} disabled={!!busy} className={option}>
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-sm font-semibold text-muted">D</span>
+      </div>
+      {!switchFrom && w.config?.xSignIn && (
+        <>
+          <div className="my-4 flex items-center gap-3 text-xs text-faint" aria-hidden>
+            <span className="h-px flex-1 bg-line" />
+            or
+            <span className="h-px flex-1 bg-line" />
+          </div>
+          <button onClick={withX} disabled={!!busy} className={option}>
+            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-ink text-canvas" aria-hidden>
+              <XMark className="size-3.5" />
+            </span>
             <span className="min-w-0">
               <span className="block font-semibold">
-                Demo wallet
-                {busy === "burner" && connecting}
+                Continue with X
+                {busy === "x" && connecting}
               </span>
-              <span className="block text-[13px] text-muted">{switchFrom && w.kind === "burner" ? "The same demo key as now: this browser keeps one." : "A key created for you and kept in this browser only."}</span>
+              <span className="block text-[13px] text-muted">For accounts that already linked X to their wallet. New here? Connect a wallet first.</span>
             </span>
           </button>
-        )}
-      </div>
+        </>
+      )}
       {err && <Notice tone="red" className="mt-4">{err}</Notice>}
     </Modal>
   );
@@ -213,7 +232,9 @@ function WalletButton() {
     return (
       <>
         <Button size="sm" onClick={() => openWalletDialog()} aria-label="Connect wallet">
-          Connect<span className="max-[380px]:hidden">&nbsp;wallet</span>
+          <span>
+            Connect<span className="max-[380px]:hidden">&nbsp;wallet</span>
+          </span>
         </Button>
       </>
     );
@@ -240,7 +261,7 @@ function WalletButton() {
         <div className="fx-rise absolute right-0 top-11 z-40 w-72 rounded-[var(--radius-panel)] border border-line bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
           <div className="px-3 py-2.5">
             {w.me && <TierChip tier={w.me.tier} name={w.me.tierName} className="mb-2" />}
-            <div className="text-xs text-muted">{w.kind === "burner" ? "Demo wallet, stored in this browser" : (w.walletName ?? "Browser wallet")}</div>
+            <div className="text-xs text-muted">{w.walletName ?? "Browser wallet"}</div>
             <div className="code mt-1 break-all text-[13px]">{w.address}</div>
           </div>
           <div className="my-1 border-t border-line" />
@@ -313,23 +334,20 @@ function ServerError() {
 }
 
 /** The RialFi mark: two people joined head to head, inside the tile that holds them. Yours is ink, the other is teal. */
-function Mark() {
-  return (
-    <span aria-hidden className="grid size-7 place-items-center rounded-[6px] bg-ink text-canvas">
-      <svg viewBox="0 0 16 16" className="size-[18px]" fill="currentColor">
-        <circle cx="4.2" cy="6.2" r="2" />
-        <path d="M.8 13.4a3.4 3.2 0 0 1 6.8 0z" />
-        <path d="M6.4 6.2h3.2" stroke="currentColor" strokeWidth="1.2" />
-        <circle cx="11.8" cy="6.2" r="2" className="fill-[#2fb3a7] dark:fill-[#0a8a80]" />
-        <path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" className="fill-[#2fb3a7] dark:fill-[#0a8a80]" />
-      </svg>
-    </span>
-  );
-}
 
 const FOOT = [
   { title: "Create", links: [["Campaigns", "/campaigns"], ["Leaderboard", "/leaderboard"]] },
   { title: "You", links: [["Your profile", "/profile"], ["Rewards", "/rewards"]] },
+  {
+    title: "Rialo",
+    links: [
+      ["Website", "https://www.rialo.io"],
+      ["Docs", "https://www.rialo.io/docs"],
+      ["X", "https://x.com/RialoHQ"],
+      ["Blog", "https://www.rialo.io/blog"],
+      ["Reddit", "https://www.reddit.com/r/Rialo"],
+    ],
+  },
 ] as const;
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -383,8 +401,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <footer className="border-t border-line">
-        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))]">
-          <div>
+        <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 sm:grid-cols-3 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+          <div className="sm:col-span-3 md:col-span-1">
             <span className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.03em]">
               <Mark />
               RialFi
@@ -399,9 +417,17 @@ export function Shell({ children }: { children: ReactNode }) {
               <ul className="mt-3 space-y-2 text-sm">
                 {c.links.map(([label, href]) => (
                   <li key={href}>
-                    <Link href={href} className="text-muted transition-colors hover:text-ink">
-                      {label}
-                    </Link>
+                    {href.startsWith("https://") ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-muted transition-colors hover:text-ink">
+                        {label}
+                        <svg viewBox="0 0 12 12" aria-hidden className="size-2.5 opacity-60" fill="none" stroke="currentColor" strokeWidth={1.5}><path d="M4 2.5h5.5V8M9.5 2.5 2.5 9.5" /></svg>
+                        <span className="sr-only"> (Rialo, opens in a new tab)</span>
+                      </a>
+                    ) : (
+                      <Link href={href} className="text-muted transition-colors hover:text-ink">
+                        {label}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>

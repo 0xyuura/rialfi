@@ -1,16 +1,45 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import Lenis from "lenis";
 
-/* Plays each `data-fx` entrance once, when its element first comes into view (DESIGN.md, revision 7).
+/* Plays each one-shot `data-fx` entrance (title, odo, seq, bar, ladder, reveal) once, when its element first
+   comes into view; panels, cards and rows are scroll-driven in CSS instead (DESIGN.md, revision 8).
    `data-in="1"` starts it; `data-in="done"` afterwards removes every entrance rule, so rows a reader adds later by
    filtering, searching or loading more appear at once. Content that mounts right after a click or a key press that
    was not a link is a toggle the reader made, and it appears at once too. Under reduced motion `html.fx` is never
    set, so nothing is hidden and nothing here runs. */
 
-const SETTLE_MS: Record<string, number> = { frame: 1100, rows: 1300, cols: 1200, odo: 1500, title: 900 };
+const SETTLE_MS: Record<string, number> = { odo: 1700, title: 1100, seq: 900, bar: 1100, reveal: 1000 };
+
+let lenis: Lenis | null = null;
+
+/** Scrolling with weight (DESIGN.md, revision 8): Lenis eases each wheel or trackpad scroll over 1.15s with an
+ *  exponential ease-out. Touch keeps the device's own scrolling. Off under reduced motion. */
+function useSmoothScroll() {
+  const path = usePathname();
+  useEffect(() => {
+    if (!document.documentElement.classList.contains("fx")) return;
+    lenis = new Lenis({ duration: 1.15, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true, anchors: { offset: -88 } });
+    let id = requestAnimationFrame(function raf(time) {
+      lenis?.raf(time);
+      id = requestAnimationFrame(raf);
+    });
+    return () => {
+      cancelAnimationFrame(id);
+      lenis?.destroy();
+      lenis = null;
+    };
+  }, []);
+  // A new page starts at the top, without easing back from where the last one was.
+  useEffect(() => {
+    lenis?.scrollTo(0, { immediate: true, force: true });
+  }, [path]);
+}
 
 export function FxRoot() {
+  useSmoothScroll();
   useEffect(() => {
     const root = document.documentElement;
     if (!root.classList.contains("fx")) return;
@@ -24,6 +53,7 @@ export function FxRoot() {
 
     const settle = (el: Element) => {
       const kinds = (el.getAttribute("data-fx") ?? "").split(" ");
+      if (!kinds.some((k) => k in SETTLE_MS)) return; // scroll-driven kinds never take data-in="done"
       const ms = Math.max(900, ...kinds.map((k) => SETTLE_MS[k] ?? 0));
       window.setTimeout(() => el.setAttribute("data-in", "done"), ms);
     };

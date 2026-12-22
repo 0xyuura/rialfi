@@ -6,8 +6,8 @@ import type { Profile } from "./api";
 import { pct } from "./format";
 
 /** Tier colours on the card's ink ground (the dark theme's values), Unranked to Legend. */
-export const FLEX_TIER_INK = ["#687079", "#99a1aa", "#b8c4d3", "#efb553", "#63d18f", "#8396ff", "#b49dff"] as const;
-export const FLEX_INK = { ground: "#0b0d10", panel: "#101318", line: "#232930", text: "#eef0f2", muted: "#99a1aa", faint: "#687079", teal: "#4fd1c5" } as const;
+export const FLEX_TIER_INK = ["#8c897f", "#a39f94", "#b8c4d3", "#efb553", "#63d18f", "#8396ff", "#b49dff"] as const;
+export const FLEX_INK = { ground: "#010101", panel: "#0a0a0a", line: "#2a2925", text: "#e8e3d5", muted: "#a39f94", faint: "#8c897f", teal: "#a9ddd3" } as const;
 
 export interface FlexData {
   key: string;

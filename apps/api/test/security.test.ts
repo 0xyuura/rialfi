@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SignJWT } from "jose";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { parseSiweMessage } from "viem/siwe";
-import { call, setupHarness } from "./helpers";
+import { call, linkX, login, setupHarness } from "./helpers";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 const SITE = "http://localhost:3000";
@@ -166,5 +166,51 @@ describe("sessions", () => {
     expect(r.headers.get("x-frame-options")).toBe("DENY");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  });
+});
+
+describe("Continue with X", () => {
+  /** Start → /go (state cookie) → callback, as the browser does it without a wallet session. */
+  async function continueWithX(code: string, opts: { origin?: string; cookie?: string | null } = {}) {
+    const start = await call(h.app, "POST", "/v1/auth/x/start", { body: { returnTo: "/campaigns" }, headers: { origin: opts.origin ?? SITE } });
+    if (start.status !== 200) return { start, location: null as string | null, cookies: [] as string[] };
+    const go = await h.app.request(new URL(start.json.authorizeUrl).pathname + new URL(start.json.authorizeUrl).search);
+    const authorize = new URL(go.headers.get("location")!);
+    const stateCookie = opts.cookie === undefined ? (/rialfi_x_state=[^;]+/.exec(go.headers.get("set-cookie") ?? "")?.[0] ?? "") : (opts.cookie ?? "");
+    const q = new URLSearchParams({ state: authorize.searchParams.get("state")!, code });
+    const cb = await h.app.request(`/v1/identities/x/callback?${q}`, { headers: { ...(stateCookie ? { cookie: stateCookie } : {}), "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0" } });
+    return { start, location: cb.headers.get("location"), cookies: cb.headers.getSetCookie() };
+  }
+
+  it("signs in the creator whose wallet holds the X account, with an HttpOnly session", async () => {
+    const owner = await login(h.app, "quinn");
+    await linkX(h.app, owner);
+    const r = await continueWithX("quinn");
+    expect(r.location).toBe(`${SITE}/campaigns?x=signedin`);
+    const session = r.cookies.find((c) => c.startsWith("rialfi_session="))!;
+    expect(session).toMatch(/HttpOnly/);
+    expect(session).toMatch(/SameSite=Strict/);
+    const cookie = session.split(";")[0]!;
+    const who = await call(h.app, "GET", "/v1/auth/session", { headers: { cookie } });
+    expect(who.status).toBe(200);
+    expect(who.json.address).toBe(owner.account.address);
+    const sessions = await call(h.app, "GET", "/v1/auth/sessions", { headers: { cookie } });
+    expect(sessions.json.sessions.find((s: { current: boolean }) => s.current).device).toBe("Chrome on Linux, with X");
+    // The profile picture is the X one.
+    const me = await call(h.app, "GET", "/v1/creators/me", { headers: { cookie } });
+    expect(me.json.avatarUrl).toMatch(/^https:\/\/pbs\.twimg\.com\/profile_images\/1\/quinn_400x400\.jpg$/);
+  });
+
+  it("sends an X account no wallet holds back with x=unlinked and no session", async () => {
+    const r = await continueWithX("nobody_yet");
+    expect(r.location).toBe(`${SITE}/campaigns?x=unlinked`);
+    expect(r.cookies.some((c) => c.startsWith("rialfi_session="))).toBe(false);
+  });
+
+  it("refuses a start from another site and a callback without the state cookie", async () => {
+    expect((await continueWithX("quinn", { origin: "https://evil.example" })).start.status).toBe(403);
+    const r = await continueWithX("quinn", { cookie: null });
+    expect(r.location).toBe(`${SITE}/campaigns?x=failed`);
+    expect(r.cookies.some((c) => c.startsWith("rialfi_session="))).toBe(false);
   });
 });

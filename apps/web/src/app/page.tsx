@@ -362,8 +362,8 @@ export default function Home() {
               </div>
               <TierProgress ranking={me.ranking} />
               <p className="mt-3 text-[13px] text-muted">
-                Live now: <span className="font-semibold tabular-nums text-ink">{num(me.live.points, 1)}</span> points from {me.live.scoredPosts} passing{" "}
-                {me.live.scoredPosts === 1 ? "post" : "posts"}, <span className="font-semibold tabular-nums text-ink">{pct(me.live.mindshareBps)}</span> mindshare. Rank and tier follow at the next sync.
+                Live now: <span className="font-semibold num text-ink">{num(me.live.points, 1)}</span> points from {me.live.scoredPosts} passing{" "}
+                {me.live.scoredPosts === 1 ? "post" : "posts"}, <span className="font-semibold num text-ink">{pct(me.live.mindshareBps)}</span> mindshare. Rank and tier follow at the next sync.
               </p>
             </div>
             </div>

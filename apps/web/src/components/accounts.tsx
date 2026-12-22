@@ -38,7 +38,7 @@ export function ConnectedAccounts() {
   const x = me.identities.find((i) => i.platform === "x_manual" && i.via_x);
   const legacy = !x ? me.identities.find((i) => i.platform === "x_manual") : undefined;
   const walletIcon = w.kind === "injected" ? w.browserWallets.find((b) => b.name === w.walletName)?.icon : null;
-  const walletLabel = w.kind === "burner" ? "Demo wallet" : w.kind === "walletconnect" ? (w.walletName ?? "WalletConnect") : (w.walletName ?? "Browser wallet");
+  const walletLabel = w.walletName ?? (w.kind === "walletconnect" ? "WalletConnect" : "Browser wallet");
 
   return (
     <Card>

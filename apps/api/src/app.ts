@@ -10,7 +10,7 @@ import type { Config } from "./config";
 import { createNonce, deviceLabel, listSessions, revokeAllSessions, revokeSession, sessionCookie, sessionFromRequest, signInSite, verifyLogin, type ReqLike, type Session } from "./services/auth";
 import { disconnectX, listIdentities } from "./services/identities";
 import { searchCreators } from "./services/search";
-import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
+import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXLogin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
 import { checkinStatus, doCheckin } from "./services/checkin";
 import { createSubmission, getSubmission, listMySubmissions, preflight, refreshEngagement } from "./services/submissions";
 import { maintainSnapshots, snapshotStatus } from "./services/snapshots";
@@ -175,14 +175,28 @@ export function createApp(ctx: Ctx) {
   });
   app.get("/v1/identities/x/callback", async (c) => {
     const cookie = /(?:^|;\s*)rialfi_x_state=([^;]+)/.exec(c.req.header("cookie") ?? "")?.[1];
-    const to = await finishXSignIn(ctx, { state: c.req.query("state"), code: c.req.query("code"), error: c.req.query("error"), cookie }).catch((e) => {
+    const done = await finishXSignIn(ctx, { state: c.req.query("state"), code: c.req.query("code"), error: c.req.query("error"), cookie, device: deviceLabel(c.req.header("user-agent")) }).catch((e) => {
       // A used or unknown link (a refresh, a second tab): back to the Passport rather than a JSON error.
       if (!(e instanceof ApiError)) throw e;
-      return `${appBase(ctx, requestOrigin(c.req.url, { get: (n) => c.req.header(n) }))}/profile?x=expired`;
+      return { to: `${appBase(ctx, requestOrigin(c.req.url, { get: (n) => c.req.header(n) }))}/profile?x=expired`, session: undefined };
     });
     c.header("set-cookie", `${STATE_COOKIE}=; Path=${cookiePath(ctx)}; Max-Age=0; HttpOnly; SameSite=Lax`);
+    if (done.session) c.header("set-cookie", sessionCookie(ctx, R(c), done.session.token, ctx.cfg.sessionTtlHours * 3600), { append: true });
     c.header("cache-control", "no-store");
-    return c.redirect(to, 302);
+    return c.redirect(done.to, 302);
+  });
+  /* Continue with X: sign in without a wallet session, for a creator whose wallet already holds the X account. */
+  app.post("/v1/auth/x/start", async (c) => {
+    const site = signInSite(ctx, R(c));
+    const b = await body<{ returnTo?: string }>(c).catch(() => ({}) as { returnTo?: string });
+    c.header("cache-control", "no-store");
+    return c.json(await startXLogin(ctx, site, { url: c.req.url, headers: { get: (n) => c.req.header(n) } }, b));
+  });
+  /* Who the session cookie belongs to: how the page learns it was signed in by Continue with X. */
+  app.get("/v1/auth/session", async (c) => {
+    const s = await auth(c);
+    c.header("cache-control", "no-store");
+    return c.json({ address: s.address, creatorId: s.creatorId });
   });
   app.get("/v1/identities", async (c) => c.json(await listIdentities(ctx, (await auth(c)).creatorId)));
   app.delete("/v1/identities/x", async (c) => c.json(await disconnectX(ctx, await auth(c))));

@@ -12,6 +12,7 @@ import { Markdown } from "@/components/markdown";
 import { Badge, Button, Card, Empty, Notice, PanelHead, Skeleton, Tabs, cx } from "@/components/ui";
 import { SubmitFlow } from "@/components/submit-flow";
 import { NumberTicker } from "@/components/fx";
+import { CampaignBanner } from "@/components/campaign-banner";
 import { CampaignCover } from "@/components/campaign-cover";
 
 interface Detail extends CampaignCard {
@@ -20,7 +21,7 @@ interface Detail extends CampaignCard {
   knowledgeBaseCid: string;
   checklist: string[];
   examplePost: string | null;
-  startsAt?: string;
+  startsAt: string;
   keyPoints?: string[];
   mustMention?: string[];
   avoid?: string[];
@@ -46,7 +47,7 @@ const RUBRIC: Array<{ t: string; d: ReactNode }> = [
     t: "Four gates",
     d: (
       <>
-        About Rialo, accurate, follows the rules, original. Each judge rates them 0, 1 or 2. A 0 on any gate means no points. Passing all four at 2 multiplies the score by <span className="tabular-nums">{1 + SCORING.gateBeta}</span>.
+        About Rialo, accurate, follows the rules, original. Each judge rates them 0, 1 or 2. A 0 on any gate means no points. Passing all four at 2 multiplies the score by <span className="num">{1 + SCORING.gateBeta}</span>.
       </>
     ),
   },
@@ -114,7 +115,9 @@ export default function CampaignDetail() {
         <Link href="/campaigns" className="text-sm text-muted hover:text-ink">
           ← Campaigns
         </Link>
-        <CampaignCover slug={c.slug} title={c.title} className="mt-3" />
+        <div data-fx="reveal" className="relative mt-3 aspect-[25/6] overflow-hidden rounded-[var(--radius-panel)] border border-line bg-[#010101] max-sm:aspect-[25/9]">
+          <CampaignBanner slug={c.slug} title={c.title} className="size-full" />
+        </div>
         <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
             <h1 data-fx="title" className="text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
@@ -126,7 +129,7 @@ export default function CampaignDetail() {
                   ["Counts toward", c.benefitLabel],
                   ["Platforms", c.allowedPlatforms.map((p) => PLATFORM_NAME[p] ?? p).join(", ")],
                   ["Ends", dateShort(c.endsAt)],
-                  ["Creators", <span key="p" className="tabular-nums">{c.participants}</span>],
+                  ["Creators", <span key="p" className="num">{c.participants}</span>],
                 ]}
               />
             </div>
@@ -159,6 +162,8 @@ export default function CampaignDetail() {
           {tab === "brief" && (
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               <div className="min-w-0 space-y-6">
+                {/* The idea drawn out: the same picture a good post would explain. */}
+                <CampaignCover slug={c.slug} title={c.title} />
                 <Card>
                   <Markdown source={c.briefMarkdown} />
                 </Card>
@@ -187,11 +192,11 @@ export default function CampaignDetail() {
                   <Card>
                     <PanelHead title={c.gate.name}>Partner access this campaign counts toward.</PanelHead>
                     <p className="mt-3 text-sm">
-                      Needs {tierName(c.gate.min_tier)} tier or higher{c.gate.min_rep_score > 0 && <> and a reputation score of <span className="tabular-nums">{c.gate.min_rep_score}</span></>}.
+                      Needs {tierName(c.gate.min_tier)} tier or higher{c.gate.min_rep_score > 0 && <> and a reputation score of <span className="num">{c.gate.min_rep_score}</span></>}.
                       {c.gate.max_claims !== null && (
                         <>
                           {" "}
-                          <span className="tabular-nums">{c.gate.max_claims - c.gate.claimed_count}</span> of <span className="tabular-nums">{c.gate.max_claims}</span> spots left.
+                          <span className="num">{c.gate.max_claims - c.gate.claimed_count}</span> of <span className="num">{c.gate.max_claims}</span> spots left.
                         </>
                       )}
                     </p>

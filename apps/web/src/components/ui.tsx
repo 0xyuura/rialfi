@@ -4,28 +4,25 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-/** The outline a panel draws around itself the first time it comes into view (DESIGN.md, revision 7). */
+/** Withdrawn in Revision 8 (the self-drawing outline). Kept as a no-op so panels need no edit. */
 export function Trace() {
-  return (
-    <svg aria-hidden className="fx-trace" preserveAspectRatio="none">
-      <rect x="0" y="0" width="100%" height="100%" rx="10" ry="10" pathLength={100} />
-    </svg>
-  );
+  return null;
 }
 
 const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 export { cx };
 
 type Variant = "primary" | "secondary" | "ghost" | "teal" | "danger";
+/* Revision 8: actions are pills. Primary is ink, teal is the accent (joining, claiming), secondary is outlined. */
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-action text-action-ink hover:opacity-85 active:opacity-100",
-  teal: "bg-teal text-white hover:opacity-90 dark:text-canvas",
-  secondary: "bg-surface text-ink ring-1 ring-inset ring-line-strong hover:ring-ink/40",
+  primary: "bg-action text-action-ink hover:bg-action/88 hover:shadow-[0_10px_24px_-14px_rgb(0_0_0/0.5)]",
+  teal: "bg-teal text-teal-ink hover:shadow-[var(--shadow-lift)] hover:brightness-[1.06]",
+  secondary: "bg-surface/60 text-ink ring-1 ring-inset ring-line-strong hover:bg-surface hover:ring-ink/35",
   ghost: "text-ink hover:bg-sunken",
   danger: "text-red ring-1 ring-inset ring-red/30 hover:bg-red-soft",
 };
-const SIZE = { sm: "h-8 px-3 text-[13px]", md: "h-10 px-4 text-sm", lg: "h-12 px-5 text-[15px]" } as const;
-const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-control)] font-medium transition-[opacity,background-color,box-shadow,color,transform] duration-[120ms] ease-[var(--ease-out)] active:scale-[0.97]";
+const SIZE = { sm: "h-8 px-3.5 text-[13px]", md: "h-10 px-5 text-sm", lg: "h-12 px-6 text-[15px]" } as const;
+const base = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-[580] transition-[background-color,box-shadow,color,transform,filter] duration-[180ms] ease-[var(--ease-out-quint)] active:scale-[0.97]";
 
 /** The arrow on a button that leads somewhere; it moves on hover. */
 export const Arrow = () => (
@@ -99,7 +96,7 @@ const TONE: Record<Tone, string> = {
   cobalt: "bg-cobalt-soft text-cobalt",
 };
 export function Badge({ tone = "muted", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
-  return <span className={cx("inline-flex items-center whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-xs font-medium", TONE[tone], className)}>{children}</span>;
+  return <span className={cx("inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-[560]", TONE[tone], className)}>{children}</span>;
 }
 
 /** One of at most 3 headline numbers per screen (blueprint §1). */
@@ -109,7 +106,7 @@ export function Metric({ label, value, unit, hint, text }: { label: string; valu
     <div className="min-w-0">
       <div className="label">{label}</div>
       <div className="mt-1.5 truncate">
-        <span className={cx("text-[28px] font-semibold tracking-[-0.04em] sm:text-[34px]", !text && "num")}>{value}</span>
+        <span className={cx("text-[28px] font-[720] tracking-[-0.03em] [font-stretch:112%] sm:text-[34px]", !text && "num")}>{value}</span>
         {unit && <span className="ml-1.5 text-sm text-muted">{unit}</span>}
       </div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
@@ -145,7 +142,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
-          className={cx("-mb-px h-10 shrink-0 border-b-2 text-sm font-medium transition-colors", value === t.id ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink")}
+          className={cx("-mb-px h-10 shrink-0 border-b-2 text-sm font-[560] transition-colors", value === t.id ? "border-teal text-ink" : "border-transparent text-muted hover:text-ink")}
         >
           {t.label}
         </button>
@@ -164,7 +161,7 @@ export function Segmented<T extends string>({ options, value, onChange, label }:
           role="radio"
           aria-checked={value === o.id}
           onClick={() => onChange(o.id)}
-          className={cx("h-8 shrink-0 whitespace-nowrap rounded-[var(--radius-control)] px-3 text-[13px] font-medium ring-1 ring-inset transition-colors duration-[120ms]", value === o.id ? "bg-action text-action-ink ring-action" : "text-muted ring-line hover:text-ink hover:ring-line-strong")}
+          className={cx("h-9 shrink-0 whitespace-nowrap rounded-full px-4 text-[13px] font-[560] ring-1 ring-inset transition-[background-color,color,box-shadow] duration-[180ms]", value === o.id ? "bg-action text-action-ink ring-action" : "text-muted ring-line hover:text-ink hover:ring-line-strong")}
         >
           {o.label}
         </button>
@@ -187,7 +184,7 @@ export function Skeleton({ className }: { className?: string }) {
   return <div className={cx("animate-pulse rounded-[var(--radius-control)] bg-sunken", className)} />;
 }
 
-export const fieldCls = "w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-ink focus:ring-2 focus:ring-ink/10";
+export const fieldCls = "w-full rounded-[var(--radius-control)] border border-line-strong bg-surface px-3.5 text-[15px] outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-teal focus:ring-4 focus:ring-teal/15";
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -248,12 +245,12 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
   }, [open]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#05070a]/60 sm:items-center sm:p-4">
+    <div data-lenis-prevent className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
       <button aria-hidden tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative outline-none max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[var(--radius-panel)] border border-line bg-surface p-6 shadow-[0_24px_64px_-24px_rgb(0_0_0/0.5)] sm:rounded-[var(--radius-panel)]">
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative outline-none max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[22px] border border-line bg-surface p-6 shadow-[0_32px_80px_-28px_rgb(0_0_0/0.6)] sm:rounded-[22px] sm:p-7">
         <div className="mb-3 flex items-start justify-between gap-4">
-          <h2 className="text-xl">{title}</h2>
-          <button onClick={onClose} className="-mr-2 -mt-1.5 min-h-10 rounded-[var(--radius-control)] px-3 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
+          <h2 className="text-[22px]">{title}</h2>
+          <button onClick={onClose} className="-mr-2 -mt-1.5 min-h-10 rounded-full px-3.5 py-1 text-sm text-muted hover:bg-sunken hover:text-ink">
             Close
           </button>
         </div>

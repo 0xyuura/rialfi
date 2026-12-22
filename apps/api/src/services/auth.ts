@@ -129,18 +129,34 @@ export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, s
     return { creator: cr!, sessionId: s!.id };
   });
 
-  const accessToken = await new SignJWT({ addr: address })
-    .setProtectedHeader({ alg: "HS256" })
-    .setSubject(creator.id)
-    .setJti(sessionId)
-    .setIssuedAt(ctx.now())
-    .setExpirationTime(expiresAt)
-    .sign(secret(ctx));
+  const accessToken = await signSession(ctx, creator.id, address, sessionId, expiresAt);
   return {
     accessToken,
     expiresAt,
     creator: { id: creator.id, address, displayName: creator.display_name, tier: creator.current_tier, repScore: creator.current_rep_score },
   };
+}
+
+/** The token for one server-side session: its id is the JWT id, so revoking the row ends the token. */
+function signSession(ctx: Ctx, creatorId: string, address: string, sessionId: string, expiresAt: Date) {
+  return new SignJWT({ addr: address })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(creatorId)
+    .setJti(sessionId)
+    .setIssuedAt(ctx.now())
+    .setExpirationTime(expiresAt)
+    .sign(secret(ctx));
+}
+
+/**
+ * Opens a session for a creator who proved who they are some other way than a wallet signature
+ * (Continue with X). The session acts for the creator's wallet address, but every payment still has to be
+ * signed by that wallet.
+ */
+export async function openSession(ctx: Ctx, creatorId: string, address: string, device: string | null) {
+  const expiresAt = new Date(ctx.now().getTime() + ctx.cfg.sessionTtlHours * 3600_000);
+  const s = await one<{ id: string }>(ctx.db, "INSERT INTO auth_sessions(creator_id, rialo_address, device, expires_at) VALUES ($1,$2,$3,$4) RETURNING id", [creatorId, address, device, expiresAt]);
+  return { token: await signSession(ctx, creatorId, address, s!.id, expiresAt), expiresAt };
 }
 
 function readCookie(header: string | undefined, name: string): string | null {

@@ -160,6 +160,8 @@ const RETURN_TEXT: Record<string, { tone: "teal" | "amber" | "red"; text: string
   taken: { tone: "red", text: "That X account is already connected to another wallet. Disconnect it there first." },
   cooldown: { tone: "amber", text: "That X account changed wallets in the last 30 days. An X account can move to another wallet once every 30 days." },
   expired: { tone: "amber", text: "That sign-in had expired. Start again with Connect X." },
+  signedin: { tone: "teal", text: "Signed in with X. To sign or pay on-chain, your wallet asks when it is needed." },
+  unlinked: { tone: "amber", text: "That X account is not linked to a RialFi wallet yet. Connect your wallet once, then sign in with X from your profile. After that, Continue with X signs you straight in." },
   failed: { tone: "red", text: "X did not finish the sign-in. Try again." },
   refused: { tone: "red", text: "X did not finish the sign-in. Try again." },
 };
@@ -185,7 +187,7 @@ export function XReturn() {
     window.history.replaceState(null, "", u.pathname + u.search + u.hash);
   }, []);
   useEffect(() => {
-    if ((status === "connected" || status === "same") && w.address) void w.refreshMe();
+    if ((status === "connected" || status === "same" || status === "signedin") && w.address) void w.refreshMe();
     // refresh once the session is back after the page load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, w.address]);
@@ -196,7 +198,7 @@ export function XReturn() {
   }, [status]);
   if (!status) return null;
   const m = RETURN_TEXT[status]!;
-  const handle = status === "connected" || status === "same" ? w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x)?.handle : null;
+  const handle = status === "connected" || status === "same" || status === "signedin" ? w.me?.identities.find((i) => i.platform === "x_manual" && i.via_x)?.handle : null;
   return (
     <div role="status" className="fx-rise fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[45] lg:bottom-5 mx-auto flex w-[min(92vw,30rem)] items-start gap-3 rounded-[var(--radius-panel)] border border-line bg-surface p-4 text-sm shadow-[0_16px_40px_-16px_rgb(0_0_0/0.35)]">
       <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", m.tone === "teal" ? "bg-teal" : m.tone === "amber" ? "bg-amber" : "bg-red")} />
@@ -208,6 +210,10 @@ export function XReturn() {
         ) : handle && status === "same" ? (
           <>
             X sent back <b>@{handle}</b> again. To use another account, switch accounts on x.com first, then try again.
+          </>
+        ) : handle && status === "signedin" ? (
+          <>
+            Signed in with X as <b>@{handle}</b>.
           </>
         ) : handle ? (
           <>

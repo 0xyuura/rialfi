@@ -56,7 +56,7 @@ function AppealModal({ s, onClose, onDone }: { s: SubmissionDetail; onClose: () 
   return (
     <Modal open onClose={onClose} title="Appeal this score">
       <p className="text-sm text-muted">
-        Five AI judges will score the post again. The appeal needs a bond of <b className="tabular-nums text-ink">{rlo(bond)}</b>. If they agree the score was wrong, the bond comes back with a bonus of up to 50%. If not, it is kept: half to the incentive pool, half to the treasury.
+        Five AI judges will score the post again. The appeal needs a bond of <b className="num text-ink">{rlo(bond)}</b>. If they agree the score was wrong, the bond comes back with a bonus of up to 50%. If not, it is kept: half to the incentive pool, half to the treasury.
       </p>
       <label className="mt-5 block">
         <span className="text-sm font-semibold">What did the judges get wrong?</span>
@@ -126,14 +126,14 @@ function HistoryItem({ s }: { s: MySubmission }) {
                 </a>
                 {detail.deposit.feeAtto && detail.deposit.feeAtto !== "0" ? (
                   <span>
-                    Fee <span className="tabular-nums">{rlo(detail.deposit.feeAtto)}</span>
+                    Fee <span className="num">{rlo(detail.deposit.feeAtto)}</span>
                   </span>
                 ) : detail.deposit.usedFreeVoucher ? (
                   <span>Free first post</span>
                 ) : (
                   detail.deposit.atto !== "0" && (
                     <span>
-                      Deposit <span className="tabular-nums">{rlo(detail.deposit.atto)}</span>, {DEPOSIT_COPY[detail.deposit.status] ?? detail.deposit.status}
+                      Deposit <span className="num">{rlo(detail.deposit.atto)}</span>, {DEPOSIT_COPY[detail.deposit.status] ?? detail.deposit.status}
                     </span>
                   )
                 )}

@@ -407,7 +407,7 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
             <PanelHead title="The post">by @{pf.preview.author}</PanelHead>
             <blockquote className="mt-4 line-clamp-6 whitespace-pre-line border-l-2 border-line-strong pl-4 text-[15px] leading-relaxed">{pf.preview.text}</blockquote>
             <p className="mt-3 text-xs text-muted">
-              {pf.preview.media.length} {pf.preview.media.length === 1 ? "image" : "images"}, <span className="tabular-nums">{pf.preview.engagement.likes}</span> likes, <span className="tabular-nums">{pf.preview.engagement.reposts}</span> reposts, <span className="tabular-nums">{pf.preview.engagement.replies}</span> replies
+              {pf.preview.media.length} {pf.preview.media.length === 1 ? "image" : "images"}, <span className="num">{pf.preview.engagement.likes}</span> likes, <span className="num">{pf.preview.engagement.reposts}</span> reposts, <span className="num">{pf.preview.engagement.replies}</span> replies
             </p>
           </Card>
 

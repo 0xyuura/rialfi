@@ -18,7 +18,8 @@ cannot be stolen or reused.
 | The wallet switched to another account | Every signature must come from the signed-in address. Otherwise the request stops and asks the creator to switch back. | `apps/web/src/lib/wallet.tsx` |
 | Clickjacking: RialFi framed inside another site | `frame-ancestors 'none'` and `X-Frame-Options: DENY`. | `apps/web/next.config.ts` |
 | Data sent to a host an injected script picks | A Content Security Policy limits scripts to RialFi's own origin and network calls to RialFi, its RPC and WalletConnect. HSTS, nosniff, a strict referrer policy, and a Permissions-Policy that turns off the camera, microphone and payment APIs. | `next.config.ts`, the API's `secureHeaders` |
-| A demo key in browser storage | The demo wallet is offered only on a demo server (`DEMO_MODE=1`), never in production. | `components/shell.tsx` |
+| A key kept in browser storage | There is none: the demo wallet was removed. RialFi signs in only with the creator's own wallet, or with X for an account whose wallet already linked it. | `lib/wallet.tsx` |
+| Continue with X | Signs in only the creator whose wallet already holds that X account (OAuth 2.0 with PKCE, state bound to a cookie in the browser that started it). The session can read and act on the account, but every payment is still signed by that wallet. | `services/x-oauth.ts` |
 
 ## Trusted execution environments (TEE)
 

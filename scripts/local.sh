@@ -99,6 +99,6 @@ PIDS+=($!)
 wait_port 3000 120 || { tail -20 "$LOGS/web.log"; fail "Web app did not start. Full log in .local/web.log"; }
 
 say "Ready: open http://localhost:3000"
-echo "Connect wallet, choose Demo wallet, then Get test \$RLO on the Passport page."
+echo "Connect a browser wallet on the local chain (127.0.0.1:8545, chain 31337) with an anvil test key, then Get test \$RLO on Rewards."
 echo "Ctrl-C stops everything."
 wait

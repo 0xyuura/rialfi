@@ -34,8 +34,8 @@ export function FlexCard({ f, avatarSrc }: { f: FlexData; avatarSrc: string | nu
                 <circle cx="4.2" cy="6.2" r="2" fill={K.ground} />
                 <path d="M.8 13.4a3.4 3.2 0 0 1 6.8 0z" fill={K.ground} />
                 <path d="M6.4 6.2h3.2" stroke={K.ground} strokeWidth="1.2" />
-                <circle cx="11.8" cy="6.2" r="2" fill="#087a71" />
-                <path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#087a71" />
+                <circle cx="11.8" cy="6.2" r="2" fill="#a9ddd3" />
+                <path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#a9ddd3" />
               </g>
             </svg>
             <span style={{ fontSize: u(30), fontWeight: 600 }}>RialFi</span>

@@ -45,7 +45,7 @@ export async function searchCreators(ctx: Ctx, raw: string, limitRaw?: number) {
     results: rows.map((r) => ({
       handle: r.handle,
       displayName: r.display_name ?? r.x_name,
-      avatarUrl: mediaUrl(r.avatar_media_id) ?? r.x_avatar,
+      avatarUrl: r.x_avatar ?? mediaUrl(r.avatar_media_id),
       tier: r.tier,
       tierName: tierName(r.tier),
       rank: r.rank,

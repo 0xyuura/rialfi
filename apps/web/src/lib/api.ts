@@ -261,10 +261,13 @@ export interface CampaignCard {
   minTier: number;
   allowedPlatforms: string[];
   status: string;
+  startsAt: string;
   endsAt: string;
   accessGateId: string | null;
   validSubmissions: number;
   participants: number;
+  /** Items on the campaign's checklist: what a post has to include. */
+  taskCount: number;
 }
 
 export interface Explainer {

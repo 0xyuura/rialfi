@@ -18,6 +18,36 @@ No hype verbs, no emoji, no em dashes, no slogans in threes. Crypto words only w
 ($RLO, wallet, on-chain), each explained once where it first appears. One name per action:
 "Submit a post", "Check in", "Claim", "Appeal".
 
+## Revision 8 (December 2026): Rialo's house
+
+The owner found the Scoreboard still read as generic, asked for campaign banners in the style of
+app.rally.fun/campaigns made for Rialo, and for scrolling that has weight. The thesis now: **RialFi wears
+Rialo's own colours, campaigns are shown as brand banners, and motion follows the scroll.**
+
+Sources: Rialo's palette is read from rialo.io's own stylesheet (`css/simplified.css`: `--bg #010101`,
+`--bg-elevated #0a0a0a`, `--text #e8e3d5`, `--accent rgba(169,221,211,.9)`). The card anatomy is Rally's
+`CampaignItem` component from its public bundle (docs/research/rally-fun-rea-breakdown.md): a 25:6 banner,
+the publisher row, the reward line, chips, then time left and a pill that joins.
+
+Allowed patterns (this revision replaces Revision 4's where they disagree):
+
+- Colour: dark mode is Rialo's own ground, `#010101` with bone `#e8e3d5` ink. Light mode inverts it:
+  black ink on a bone paper ground. Seafoam (`#a9ddd3` dark, `#2c7a6d` light) is the one accent: live
+  states, the primary action, "passed". Amber marks a campaign closing within a day.
+- Type: Mona Sans Variable. Headlines use its expanded width (125%) at a heavy weight; body text the normal
+  width. Figures use Mona Sans' proportional digits; its tabular cut (slashed, code-like) only for a ticking clock. Geist Mono stays for addresses and hashes only.
+- Campaign banners: every campaign has a 25:6 banner drawn in Rialo's palette, with the campaign's short
+  name in expanded type and a line drawing of the mechanism it asks creators to explain. Radial light
+  inside a banner is part of the artwork; nothing outside a banner glows.
+- Campaigns are a grid of banner cards (Rally's Explore), 18px radius. A card lifts 3px under the pointer
+  and its border and shadow take the accent. The banner zooms to 1.03 and its drawing moves only while
+  hovered.
+- Primary actions are pills; secondary actions are outlined pills.
+- Scrolling: smooth scrolling (Lenis, 1.15s, exponential ease-out), turned off under reduced motion.
+  Panels and cards settle into place as they scroll in, tied to scroll position, not played on a timer;
+  banners move slower than their card (parallax inside the frame). Figures still roll once (the odometer).
+- Withdrawn from Revision 7: the outline that draws itself and the left-to-right row wipes.
+
 ## Revision 4 (December 2026): Scoreboard
 
 The owner found Revision 2 still read as generic and low effort, and the header nav sat off centre.

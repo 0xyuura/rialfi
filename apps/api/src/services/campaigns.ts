@@ -20,7 +20,7 @@ export const ALLOWED_REWARD_MODES = ["reputation_only", "access_allowlist", "eco
 const BANNED_REWARD_MODES = /x_api|pay_per|per_post|per_tweet|post_bounty|tweet_bounty|cash/i;
 
 const CARD_SQL = `SELECT c.id, c.slug, c.title, c.brief_markdown, c.reward_mode, c.allowed_platforms::text[] AS allowed_platforms, c.min_tier, c.status,
-    c.starts_at, c.ends_at, c.difficulty, c.benefit_label, c.access_gate_id,
+    c.starts_at, c.ends_at, c.difficulty, c.benefit_label, c.access_gate_id, jsonb_array_length(c.checklist)::int AS task_count,
     (SELECT COUNT(*)::int FROM submissions s WHERE s.campaign_id=c.id AND s.status IN ${COUNTED}) AS valid_submissions,
     (SELECT COUNT(DISTINCT s.creator_id)::int FROM submissions s WHERE s.campaign_id=c.id) AS participants
   FROM campaigns c`;
@@ -41,6 +41,7 @@ const card = (r: Record<string, unknown>) => ({
   accessGateId: r.access_gate_id === null ? null : String(r.access_gate_id),
   validSubmissions: r.valid_submissions,
   participants: r.participants,
+  taskCount: r.task_count,
 });
 
 export async function listCampaigns(ctx: Ctx, q: { status?: string; difficulty?: string }) {

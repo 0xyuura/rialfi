@@ -672,7 +672,8 @@ describe("profiles", () => {
     const byAddr = await call(h.app, "GET", `/v1/profiles/${alice.account.address}`);
     expect(byAddr.status).toBe(200);
     expect(byAddr.json).toMatchObject({ displayName: "Alice Builds", xHandle: alice.handle });
-    expect(byAddr.json.avatarUrl).toMatch(/^\/v1\/media\//);
+    // Alice has X connected, so her X picture shows rather than the one she uploaded.
+    expect(byAddr.json.avatarUrl).toMatch(/^https:\/\/pbs\.twimg\.com\/profile_images\//);
     expect(byAddr.json.identities).toBeUndefined();
     const byHandle = await call(h.app, "GET", `/v1/profiles/@${alice.handle}`);
     expect(byHandle.json.address).toBe(byAddr.json.address);

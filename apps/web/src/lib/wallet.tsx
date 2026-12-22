@@ -2,12 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPublicClient, createWalletClient, custom, defineChain, http, type Address, type Chain, type Hex } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { RloTokenAbi } from "@rialfi/core/client";
 import { checkChainConfig, guardCall } from "./tx-guard";
 import { api, setUnauthorizedHandler, type Me, type RuntimeConfig } from "./api";
 
-type Kind = "injected" | "burner" | "walletconnect";
+/** How this browser signed in: a browser wallet, WalletConnect, or Continue with X (no wallet attached yet). */
+type Kind = "injected" | "walletconnect" | "x";
 /** What this browser remembers about the sign-in. Not a secret: the session itself is an HttpOnly cookie. */
 interface Session {
   address: Address;
@@ -104,7 +104,9 @@ interface WalletCtx {
   walletConnect: boolean;
   /** For "injected", pass the rdns of the wallet chosen from browserWallets. */
   /** Signs in with a wallet. `pick` asks the wallet to choose the account again (Switch wallet). */
-  connect(kind: Kind, rdns?: string, opts?: { pick?: boolean }): Promise<void>;
+  connect(kind: Exclude<Kind, "x">, rdns?: string, opts?: { pick?: boolean }): Promise<void>;
+  /** Continue with X: leaves for X; the browser comes back signed in when the X account belongs to a wallet here. */
+  signInWithX(): Promise<void>;
   disconnect(): void;
   signMessage(message: string): Promise<Hex>;
   write(req: WriteReq): Promise<Hex>;
@@ -114,7 +116,6 @@ interface WalletCtx {
 
 const Ctx = createContext<WalletCtx | null>(null);
 const SESSION_KEY = "rialfi.session";
-const BURNER_KEY = "rialfi.burnerKey";
 
 /** Networks RialFi knows by name; any other chain id is shown as a generic network. */
 const KNOWN_CHAINS: Record<number, { name: string; explorer?: string; faucet?: string }> = {
@@ -151,21 +152,14 @@ export function walletError(e: unknown, chainId?: number | null): string {
   return msg;
 }
 
-function burnerKey(): Hex {
-  let k = localStorage.getItem(BURNER_KEY) as Hex | null;
-  if (!k) {
-    k = generatePrivateKey();
-    localStorage.setItem(BURNER_KEY, k);
-  }
-  return k;
-}
-
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  // Read before <XReturn> (a child, whose effect runs first) removes ?x= from the address bar.
+  const [xSignedIn] = useState(() => typeof window !== "undefined" && new URL(window.location.href).searchParams.get("x") === "signedin");
   const browserWallets = useBrowserWallets();
   const hasInjected = browserWallets.length > 0;
   const chain = useMemo(() => chainFrom(config), [config]);
@@ -189,13 +183,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     } catch {
       localStorage.removeItem(SESSION_KEY);
     }
-    setReady(true);
+    if (xSignedIn)
+      // Continue with X set the session cookie on the way back; ask the server whose it is.
+      api<{ address: Address }>("/v1/auth/session")
+        .then((r) => saveSession({ address: r.address, kind: "x" }))
+        .catch(() => undefined)
+        .finally(() => setReady(true));
+    else setReady(true);
     api<RuntimeConfig>("/v1/config", { auth: false })
       .then(setConfig)
       .catch((e: Error) => setConfigError(e.message));
     setUnauthorizedHandler(() => saveSession(null));
     return () => setUnauthorizedHandler(null);
-  }, [saveSession]);
+  }, [saveSession, xSignedIn]);
 
   const refreshMe = useCallback(async () => {
     if (!session) return;
@@ -223,13 +223,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const walletClient = useCallback(
     async (kind: Kind, needChain: boolean, rdns?: string, connecting = false, pick = false) => {
-      if (kind === "burner") {
-        const account = privateKeyToAccount(burnerKey());
-        // Pass the LocalAccount object (not its address) so viem signs locally instead of calling eth_sign on the RPC.
-        return { client: createWalletClient({ account, chain: chain ?? undefined, transport: http(chain?.rpcUrls.default.http[0] ?? "http://127.0.0.1:8545") }), account, address: account.address };
-      }
       let provider: EthProvider;
-      if (kind === "walletconnect") {
+      if (kind === "x") {
+        // Signed in with X: payments still need the wallet that holds the account, found in this browser.
+        if (!browserWallets.length)
+          throw new Error(`You signed in with X. To sign or pay, connect the wallet ending in ${session?.address.slice(-4) ?? "…"} with Connect wallet.`);
+        provider = providerFor(undefined);
+      } else if (kind === "walletconnect") {
         if (!config?.walletConnectProjectId) throw new Error("WalletConnect is not set up on this server.");
         const wc = await walletConnectProvider(config.walletConnectProjectId, chain?.id ?? null);
         // A switch pairs a new session, so the phone wallet can offer another account.
@@ -262,13 +262,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       return { client, account, address: account };
     },
-    [chain, providerFor, config, session],
+    [chain, providerFor, config, session, browserWallets],
   );
 
   const connect = useCallback(
-    async (kind: Kind, rdns?: string, opts?: { pick?: boolean }) => {
+    async (kind: Exclude<Kind, "x">, rdns?: string, opts?: { pick?: boolean }) => {
       const { client, account, address } = await walletClient(kind, false, rdns, true, opts?.pick);
-      if (kind === "burner" && !config?.demoMode) throw new Error("The demo wallet is only available in demo mode.");
       const nonce = await api<{ nonce: string; message: string; domain: string }>("/v1/auth/nonce", { body: { address } });
       // The API binds the request to the site it was made from; refuse anything else before the wallet sees it.
       if (nonce.domain !== window.location.host || !nonce.message.startsWith(`${window.location.host} wants you to sign in`)) throw new Error("This sign-in request is not for this site. Nothing was signed.");
@@ -276,8 +275,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       await api("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature } });
       saveSession({ address, kind, rdns: kind === "injected" ? rdns : undefined });
     },
-    [walletClient, saveSession, config],
+    [walletClient, saveSession],
   );
+
+  const signInWithX = useCallback(async () => {
+    const r = await api<{ authorizeUrl: string }>("/v1/auth/x/start", { body: { returnTo: window.location.pathname.startsWith("/u/") ? "/profile" : window.location.pathname } });
+    window.location.assign(r.authorizeUrl);
+  }, []);
 
   const disconnect = useCallback(() => {
     if (session?.kind === "walletconnect" && wcPromise) void wcPromise.then((p) => p.disconnect()).catch(() => undefined);
@@ -369,13 +373,14 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     address: session?.address ?? null,
     kind: session?.kind ?? null,
     walletConnect: Boolean(config?.walletConnectProjectId),
-    walletName: session?.kind === "walletconnect" ? "WalletConnect" : session?.kind === "injected" ? (browserWallets.find((b) => b.rdns === session.rdns)?.name ?? "Browser wallet") : null,
+    walletName: session?.kind === "walletconnect" ? "WalletConnect" : session?.kind === "injected" ? (browserWallets.find((b) => b.rdns === session.rdns)?.name ?? "Browser wallet") : session?.kind === "x" ? "Signed in with X" : null,
     ready,
     me,
     hasInjected,
     browserWallets,
     refreshMe,
     connect,
+    signInWithX,
     disconnect,
     signMessage,
     write,

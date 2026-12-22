@@ -84,8 +84,9 @@ DEMO_MODE=1 ALLOW_HEURISTIC_PANEL=1 pnpm dev:api
 pnpm dev:web
 ```
 
-Open http://localhost:3000, click **Connect wallet → Demo wallet** (a burner key in localStorage), then
-**Get test $RLO** on Passport. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
+Open http://localhost:3000 and click **Connect wallet** with a browser wallet (MetaMask, Rabby) on the local
+chain (`http://127.0.0.1:8545`, chain id 31337) holding one of anvil's printed test keys, then **Get test $RLO**
+on Rewards. Once that wallet has linked X, **Continue with X** in the same dialog signs you in without it. Without anvil, set `ALLOW_SIMULATED_RLO=1` and every `$RLO` flow is simulated in the ledger.
 
 Standings snapshots run on their own: the worker (and, on Vercel, a pass after each request) takes the 6-hour
 leaderboard sync, publishes a snapshot when the standings changed, and finalizes snapshots whose 48-hour challenge

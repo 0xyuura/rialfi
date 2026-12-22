@@ -67,8 +67,8 @@ function PassportCard() {
   return (
     <Card className="overflow-hidden p-0 sm:p-0">
       {/* The Passport itself: a soulbound token, drawn as a solid ink card in both themes, teal along its top edge. */}
-      <div className="relative overflow-hidden border-t-2 border-[#4fd1c5] bg-[#0a0d12] p-6 text-[#edf0f3] dark:bg-[#0d1219]">
-        <div className="relative flex items-center justify-between gap-4 text-xs text-[#9ba5b0]">
+      <div className="relative overflow-hidden border-t-2 border-[#a9ddd3] bg-[#010101] p-6 text-[#e8e3d5] dark:bg-[#0d1219]">
+        <div className="relative flex items-center justify-between gap-4 text-xs text-[#a39f94]">
           <span className="flex items-center gap-2.5">
             <Avatar seed={me.address} label={me.identities.find((i) => i.platform === "x_manual")?.handle ?? me.displayName ?? "R"} src={mediaSrc(me.avatarUrl)} size={30} />
             Reputation Passport
@@ -77,39 +77,39 @@ function PassportCard() {
         </div>
         <div className="relative mt-6 flex items-end justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-[#9ba5b0]">{me.ranking.rank > 0 ? `Rank #${num(me.ranking.rank)} of ${num(me.ranking.ranked)}` : "Not ranked yet"}</div>
+            <div className="text-xs text-[#a39f94]">{me.ranking.rank > 0 ? `Rank #${num(me.ranking.rank)} of ${num(me.ranking.ranked)}` : "Not ranked yet"}</div>
             <div className="truncate text-[2rem] font-semibold leading-tight tracking-[-0.04em]">{me.tierName}</div>
           </div>
           <div className="shrink-0 text-right">
             <div className="text-[2rem] font-semibold leading-tight tracking-[-0.04em]">
               <NumberTicker value={me.ranking.totalPoints} format={(n) => num(n, 1)} />
             </div>
-            <div className="text-xs text-[#9ba5b0]">total points</div>
+            <div className="text-xs text-[#a39f94]">total points</div>
           </div>
         </div>
         <ol data-fx="seq" className="relative mt-6 grid grid-cols-7 gap-1" aria-label="Tiers">
           {TIERS.map((t) => (
             <li key={t.id} title={t.id === 0 ? t.perks : `${t.name}: top ${t.topPct}% by total points`}>
-              <div className={cx("h-1 rounded-[1px]", t.id > 0 && t.id <= me.tier ? "bg-[#4fd1c5]" : t.id === me.tier ? "bg-[#edf0f3]" : "bg-white/15")} />
-              <div className={cx("mt-1.5 truncate text-[10px]", t.id === me.tier ? "text-[#edf0f3]" : "text-[#6f7883]")}>{t.name}</div>
+              <div className={cx("h-1 rounded-[1px]", t.id > 0 && t.id <= me.tier ? "bg-[#a9ddd3]" : t.id === me.tier ? "bg-[#e8e3d5]" : "bg-white/15")} />
+              <div className={cx("mt-1.5 truncate text-[10px]", t.id === me.tier ? "text-[#e8e3d5]" : "text-[#8c897f]")}>{t.name}</div>
             </li>
           ))}
         </ol>
-        <p className="relative mt-4 text-xs text-[#9ba5b0]">{nextTierSentence(me.ranking)}</p>
+        <p className="relative mt-4 text-xs text-[#a39f94]">{nextTierSentence(me.ranking)}</p>
         {me.pointsFrom && me.ranking.totalPoints > 0 && (
           <dl data-fx="cols" className="relative mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs">
             <div>
-              <dt className="text-[#9ba5b0]">From quality</dt>
-              <dd className="num mt-0.5 text-base font-semibold text-[#edf0f3]">
+              <dt className="text-[#a39f94]">From quality</dt>
+              <dd className="num mt-0.5 text-base font-semibold text-[#e8e3d5]">
                 {num(me.pointsFrom.quality, 1)}
-                <span className="ml-1.5 text-xs font-normal text-[#9ba5b0]">{weight(me.pointsFrom.quality / me.ranking.totalPoints)}</span>
+                <span className="ml-1.5 text-xs font-normal text-[#a39f94]">{weight(me.pointsFrom.quality / me.ranking.totalPoints)}</span>
               </dd>
             </div>
             <div>
-              <dt className="text-[#9ba5b0]">From engagement</dt>
-              <dd className="num mt-0.5 text-base font-semibold text-[#edf0f3]">
+              <dt className="text-[#a39f94]">From engagement</dt>
+              <dd className="num mt-0.5 text-base font-semibold text-[#e8e3d5]">
                 {num(me.pointsFrom.engagement, 1)}
-                <span className="ml-1.5 text-xs font-normal text-[#9ba5b0]">{weight(me.pointsFrom.engagement / me.ranking.totalPoints)}</span>
+                <span className="ml-1.5 text-xs font-normal text-[#a39f94]">{weight(me.pointsFrom.engagement / me.ranking.totalPoints)}</span>
               </dd>
             </div>
           </dl>
@@ -183,12 +183,12 @@ function GateRow({ g }: { g: Gate }) {
           {tierName(g.min_tier)} tier or higher
           {g.min_rep_score > 0 && (
             <>
-              , reputation <span className="tabular-nums">{g.min_rep_score}</span>
+              , reputation <span className="num">{g.min_rep_score}</span>
             </>
           )}
           {left !== null && (
             <>
-              , <span className="tabular-nums">{left}</span> of <span className="tabular-nums">{g.max_claims}</span> spots left
+              , <span className="num">{left}</span> of <span className="num">{g.max_claims}</span> spots left
             </>
           )}
         </div>

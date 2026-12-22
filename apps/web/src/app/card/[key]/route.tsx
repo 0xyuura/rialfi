@@ -49,7 +49,7 @@ function loadFonts() {
 }
 
 const MARK = `data:image/svg+xml;base64,${Buffer.from(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#eef0f2"/><g transform="translate(5 5) scale(1.375)"><circle cx="4.2" cy="6.2" r="2" fill="#0b0d10"/><path d="M.8 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#0b0d10"/><path d="M6.4 6.2h3.2" stroke="#0b0d10" stroke-width="1.2"/><circle cx="11.8" cy="6.2" r="2" fill="#087a71"/><path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#087a71"/></g></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#e8e3d5"/><g transform="translate(5 5) scale(1.375)"><circle cx="4.2" cy="6.2" r="2" fill="#010101"/><path d="M.8 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#010101"/><path d="M6.4 6.2h3.2" stroke="#010101" stroke-width="1.2"/><circle cx="11.8" cy="6.2" r="2" fill="#a9ddd3"/><path d="M8.4 13.4a3.4 3.2 0 0 1 6.8 0z" fill="#a9ddd3"/></g></svg>`,
 ).toString("base64")}`;
 
 const mono = { fontFamily: "Geist Mono", fontWeight: 500, letterSpacing: 2, textTransform: "uppercase" as const };

@@ -53,7 +53,7 @@ export function CheckInCard({ status, onDone }: { status: CheckinStatus; onDone:
   return (
     <Card>
       <PanelHead title="Daily check-in">
-        Streak <span className="font-semibold tabular-nums text-ink">{status.currentStreak}</span> {status.currentStreak === 1 ? "day" : "days"}, best <span className="font-semibold tabular-nums text-ink">{status.bestStreak}</span>
+        Streak <span className="font-semibold num text-ink">{status.currentStreak}</span> {status.currentStreak === 1 ? "day" : "days"}, best <span className="font-semibold num text-ink">{status.bestStreak}</span>
       </PanelHead>
 
       <ol data-fx="seq" className="mt-5 grid grid-cols-7 gap-1" aria-label="Last 7 days">

@@ -70,9 +70,9 @@ const TIER_RGB: Record<number, [number, number, number]> = {
   5: [131, 150, 255], // Sapphire
   6: [180, 157, 255], // Legend
 };
-const NEUTRAL: [number, number, number] = [217, 222, 228];
-const TEAL: [number, number, number] = [79, 209, 197];
-const LINE: [number, number, number] = [205, 212, 220];
+const NEUTRAL: [number, number, number] = [222, 216, 200]; // Rialo bone, dimmed
+const TEAL: [number, number, number] = [169, 221, 211]; // Rialo seafoam
+const LINE: [number, number, number] = [214, 208, 192];
 const NODE = 9;
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -442,7 +442,7 @@ export class NetworkScene {
       const r = Math.min(w, h) * 0.12;
       const per = 2 * (w + h) - 8 * r + 2 * Math.PI * r;
       ctx.save();
-      ctx.strokeStyle = rgba([237, 240, 243], 0.62);
+      ctx.strokeStyle = rgba([232, 227, 213], 0.62);
       ctx.lineWidth = 1.25;
       ctx.setLineDash([per * tile, per]);
       ctx.beginPath();
@@ -481,7 +481,7 @@ export class NetworkScene {
       const clear = this.compact ? 1 - smooth(this.h * 0.4, this.h * 0.48, s.y) : smooth(this.w * 0.47, this.w * 0.57, s.x);
       const near = (1 - smooth(reach * 0.75, reach, Math.hypot(q.x, q.y))) * clear;
       const faint = strangerBase * (0.55 + 0.45 * q.depth) * (1 - joined) * near;
-      if (faint > 0.01) drawPerson(ctx, s.x, s.y, u, null, rgba([155, 165, 176], faint * reveal));
+      if (faint > 0.01) drawPerson(ctx, s.x, s.y, u, null, rgba([163, 159, 148], faint * reveal));
       if (lit > 0.01) drawPerson(ctx, s.x, s.y, u, rgba(colour, lit * reveal), null);
     }
   }
