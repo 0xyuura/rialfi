@@ -20,6 +20,7 @@ import { getDispute, listMyDisputes, openDispute, resolveOpenDisputes } from "./
 import { runWorkerOnce } from "./services/worker";
 import { circles, leaderboard, syncLeaderboard } from "./services/tiers";
 import { logEngagement, myEngagements } from "./services/engagements";
+import { createWalletReader, myWalletReputation } from "./services/wallet-rep";
 
 export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
   return {
@@ -31,6 +32,7 @@ export function createContext(cfg: Config, overrides: Partial<Ctx> = {}): Ctx {
     embed: overrides.embed ?? createEmbedder(),
     now: overrides.now ?? (() => new Date()),
     http: overrides.http ?? ((input, init) => fetch(input, init)),
+    walletReader: overrides.walletReader ?? createWalletReader(cfg),
   };
 }
 
@@ -146,6 +148,7 @@ export function createApp(ctx: Ctx) {
 
   /* creators */
   app.get("/v1/creators/me", async (c) => c.json(await me(ctx, await auth(c))));
+  app.get("/v1/creators/me/wallet-reputation", async (c) => c.json(await myWalletReputation(ctx, await auth(c))));
   app.patch("/v1/creators/me", async (c) => c.json(await updateMe(ctx, await auth(c), await body(c))));
   app.get("/v1/creators/search", async (c) => c.json(await searchCreators(ctx, c.req.query("q") ?? "", Number(c.req.query("limit")) || undefined)));
   app.get("/v1/creators/:address", async (c) => c.json(await publicCreator(ctx, c.req.param("address")!)));

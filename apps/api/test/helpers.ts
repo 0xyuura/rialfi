@@ -1,5 +1,5 @@
 import { privateKeyToAccount, generatePrivateKey, type PrivateKeyAccount } from "viem/accounts";
-import type { ModelOutput } from "@rialfi/core";
+import type { ModelOutput, WalletSignals } from "@rialfi/core";
 import { createApp, createContext } from "../src/app";
 import { loadConfig, type Config } from "../src/config";
 import { createDb } from "../src/db";
@@ -21,6 +21,8 @@ export function testConfig(): Config {
     scorerKey: null,
     deployment: null,
     adminToken: "test-admin",
+    // Tests never touch mainnet: the harness gives the wallet reader a stub.
+    walletRep: { ethRpcUrl: "http://127.0.0.1:1", baseRpcUrl: "http://127.0.0.1:1", enabled: false },
     x: { clientId: "test-client", clientSecret: null, redirectUri: null, authorizeUrl: "https://x.test/i/oauth2/authorize", apiBase: "https://api.x.test" },
   };
 }
@@ -56,6 +58,29 @@ export function xStub() {
   return { http, calls };
 }
 
+/**
+ * Stands in for the mainnet wallet reader. Unknown wallets read as unused (score 0, no boost);
+ * `set` gives one wallet readings, `fail` makes reads throw. Counts reads per wallet.
+ */
+export function walletStub() {
+  const data = new Map<string, WalletSignals>();
+  const reads = new Map<string, number>();
+  let failing = false;
+  return {
+    set: (address: string, s: Partial<WalletSignals>) => data.set(address.toLowerCase(), { ethTxCount: 0, baseTxCount: 0, ethBalance: 0, ensName: null, ...s }),
+    fail: (on: boolean) => {
+      failing = on;
+    },
+    reads: (address: string) => reads.get(address.toLowerCase()) ?? 0,
+    read: async (address: string): Promise<WalletSignals> => {
+      const a = address.toLowerCase();
+      reads.set(a, (reads.get(a) ?? 0) + 1);
+      if (failing) throw new Error("node unreachable");
+      return data.get(a) ?? { ethTxCount: 0, baseTxCount: 0, ethBalance: 0, ensName: null };
+    },
+  };
+}
+
 export class Clock {
   constructor(public t: Date) {}
   now = () => this.t;
@@ -76,9 +101,11 @@ export async function setupHarness(start = "2026-12-02T10:00:00Z") {
   await db.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(", ")} RESTART IDENTITY CASCADE`);
   await seed(db, cfg, clock.now);
   const x = xStub();
-  const ctx: Ctx = createContext(cfg, { db, now: clock.now, adapters: undefined, http: x.http });
+  const wallets = walletStub();
+  cfg.walletRep = { ...cfg.walletRep, enabled: true };
+  const ctx: Ctx = createContext(cfg, { db, now: clock.now, adapters: undefined, http: x.http, walletReader: wallets.read });
   const app = createApp(ctx);
-  return { cfg, clock, db, ctx, app, x };
+  return { cfg, clock, db, ctx, app, x, wallets };
 }
 
 export type App = ReturnType<typeof createApp>;

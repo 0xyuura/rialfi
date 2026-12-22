@@ -10,6 +10,7 @@ import { dateShort, num, shortAddr, weight } from "@/lib/format";
 import { ConnectedAccounts } from "./accounts";
 import { SmartEngagement } from "./engagement";
 import { MyPosts } from "./my-posts";
+import { WalletReputationCard } from "./wallet-rep";
 import { ConnectXModal, XMark, startXSignIn } from "./connect-x";
 import { Avatar, NumberTicker, TierChip } from "./fx";
 import { Button, ButtonLink, Card, Empty, Metric, Notice, PanelHead, Skeleton, cx } from "./ui";
@@ -137,6 +138,8 @@ export function ProfileView({ profileKey, follow = false }: { profileKey: string
           </p>
         )}
       </Card>
+
+      {p.walletReputation && <WalletReputationCard w={p.walletReputation} mine={mine} />}
 
       {mine && w.me ? (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">

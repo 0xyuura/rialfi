@@ -19,6 +19,7 @@ import {
   type ModelEvaluation,
   type PanelResult,
 } from "@rialfi/core";
+import { boostForScoring } from "./wallet-rep";
 import { recordFromSubmission } from "./engagements";
 import type { Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
@@ -141,6 +142,9 @@ export async function processSubmission(ctx: Ctx, id: string) {
   });
   const eng = { likes: s.likes_count as number, reposts: s.reposts_count as number, replies: s.replies_count as number, impressions: s.impressions_count as number };
   const sc = scoreFromPanel(agg, eng);
+  // The wallet's on-chain reputation boosts a passing post (1.00x-3.00x); the post keeps this boost for good.
+  const boost = sc.pass ? await boostForScoring(ctx, s.rialo_address as string) : 1;
+  const finalPoints = sc.points * boost;
 
   // $RLO settlement: on-chain first (idempotent per submissionHash), then DB.
   const deposit = BigInt(String(s.deposit_atto ?? "0"));
@@ -154,7 +158,8 @@ export async function processSubmission(ctx: Ctx, id: string) {
     await c.query(
       `UPDATE submissions SET status=$2, gate_scores=$3, m_gate=$4, q_qual=$5, q_eng=$6, reply_quality=$7, final_points=$8,
          ep_score=$9, tq_score=$10, me_score=$11, slop_flags=$12, escalation_reasons=$13, quality_spread=$14, scored_at=$17,
-         deposit_status=CASE WHEN deposit_status='held' THEN $15 ELSE deposit_status END, settle_tx_hash=$16, eval_error=NULL, eval_locked_until=NULL
+         deposit_status=CASE WHEN deposit_status='held' THEN $15 ELSE deposit_status END, settle_tx_hash=$16, eval_error=NULL, eval_locked_until=NULL,
+         base_points=$18, wallet_boost=$19
        WHERE id=$1`,
       [
         id,
@@ -164,7 +169,7 @@ export async function processSubmission(ctx: Ctx, id: string) {
         sc.qQual.toFixed(4),
         sc.qEng.toFixed(4),
         agg.qr.toFixed(4),
-        sc.points.toFixed(4),
+        finalPoints.toFixed(4),
         agg.ep.toFixed(2),
         agg.tq.toFixed(2),
         agg.me.toFixed(2),
@@ -174,6 +179,8 @@ export async function processSubmission(ctx: Ctx, id: string) {
         sc.pass ? "refunded" : "slashed",
         settleTx,
         ctx.now(),
+        sc.points.toFixed(4),
+        boost.toFixed(2),
       ],
     );
     if (deposit > 0n && s.deposit_status === "held") {
@@ -194,7 +201,7 @@ export async function processSubmission(ctx: Ctx, id: string) {
     // Points count now; rank and tier move at the next 6-hour leaderboard sync, so a quote/reply here is weighted by the synced tier.
     await recordFromSubmission(ctx, ctx.db, s as Parameters<typeof recordFromSubmission>[2]);
   }
-  return { id, pass: sc.pass, points: sc.points, escalated: escalationReasons.length > 0, settlement: split };
+  return { id, pass: sc.pass, points: finalPoints, basePoints: sc.points, walletBoost: boost, escalated: escalationReasons.length > 0, settlement: split };
 }
 
 /** Claims due rows with SKIP LOCKED so several workers can run side by side. */

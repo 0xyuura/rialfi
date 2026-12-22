@@ -352,6 +352,8 @@ export async function getSubmission(ctx: Ctx, id: string) {
     qEng: Number(s.q_eng),
     quality: s.ep_score === null ? null : { ep: Number(s.ep_score), tq: Number(s.tq_score), me: Number(s.me_score), qr: Number(s.reply_quality) },
     finalPoints: Number(s.final_points),
+    basePoints: s.base_points === null || s.base_points === undefined ? Number(s.final_points) : Number(s.base_points),
+    walletBoost: Number(s.wallet_boost ?? 1),
     engagement: { likes: s.likes_count, reposts: s.reposts_count, replies: s.replies_count, impressions: s.impressions_count, refreshed: s.engagement_refreshed },
     duplicateSimilarity: s.max_similarity === null ? null : Number(s.max_similarity),
     slopFlags: s.slop_flags,
@@ -431,14 +433,17 @@ export async function refreshEngagement(ctx: Ctx, s: Session, id: string, body: 
   };
   const prev = Number(row.final_points);
   const newQEng = qEng(eng, Number(row.reply_quality));
-  const candidate = submissionPoints(Number(row.m_gate), Number(row.q_qual), newQEng);
+  // The post keeps the wallet boost it was scored with.
+  const boost = Number(row.wallet_boost ?? 1);
+  const candidateBase = submissionPoints(Number(row.m_gate), Number(row.q_qual), newQEng);
+  const candidate = candidateBase * boost;
   const delta = Math.max(0, candidate - prev);
   await tx(ctx.db, async (c) => {
     // Once per post, even when two refreshes arrive together: the loser rolls back, fee included.
     const done = await c.query(
       `UPDATE submissions SET likes_count=$2, reposts_count=$3, replies_count=$4, impressions_count=$5, q_eng=$6, final_points=$7,
-         engagement_refreshed=TRUE, refresh_baseline_points=$8 WHERE id=$1 AND NOT engagement_refreshed`,
-      [id, eng.likes, eng.reposts, eng.replies, eng.impressions, newQEng.toFixed(4), (prev + delta).toFixed(4), prev.toFixed(4)],
+         engagement_refreshed=TRUE, refresh_baseline_points=$8, base_points=$9 WHERE id=$1 AND NOT engagement_refreshed`,
+      [id, eng.likes, eng.reposts, eng.replies, eng.impressions, newQEng.toFixed(4), (prev + delta).toFixed(4), prev.toFixed(4), ((prev + delta) / boost).toFixed(4)],
     );
     if (!done.rowCount) throw new ApiError(409, "ALREADY_REFRESHED", "engagement can be refreshed once per post");
     await chargeRlo(c, s.creatorId, fee, "engagement_refresh_fee", id, feeTx);

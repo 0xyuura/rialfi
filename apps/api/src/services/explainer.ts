@@ -61,6 +61,7 @@ export function buildExplainer(s: Row, evals: Row[]) {
   const qEngNow = Number(s.q_eng ?? 0);
   const split = pointsSplit(Number(s.final_points ?? 0), Number(s.q_qual ?? 0), qEngNow);
   const passed = gates.every((g) => g.score >= 1);
+  const boost = Number(s.wallet_boost ?? 1);
   const tips: string[] = [];
   for (const f of (s.slop_flags as string[] | null) ?? []) if (SLOP_COPY[f]) tips.push(SLOP_COPY[f]!);
   for (const g of gates) if (g.score === 0 && !tips.length) tips.push(`"${g.label}" failed: ${g.reason || "fix this and try a new post."}`);
@@ -71,12 +72,19 @@ export function buildExplainer(s: Row, evals: Row[]) {
   return {
     headline: passed ? `Passed: ${Number(s.final_points).toFixed(1)} points` : "Did not pass all 4 gates",
     summary: passed
-      ? `All four gates passed, so the score is multiplied by ${Number(s.m_gate).toFixed(2)}. ${reasoning.quality_summary ?? ""}`.trim()
+      ? `All four gates passed, so the score is multiplied by ${Number(s.m_gate).toFixed(2)}.${boost > 1 ? ` Your wallet's on-chain reputation then multiplied it by ${boost.toFixed(2)}.` : ""} ${reasoning.quality_summary ?? ""}`.trim()
       : `At least one gate scored 0, so the post earns 0 points and the $RLO deposit is not refunded. ${reasoning.quality_summary ?? ""}`.trim(),
     gates,
     quality,
     engagement: { qEng: qEngNow, word: engagementWord(qEngNow), replyQuality: Number(s.reply_quality ?? 0) },
-    points: { total: Number(s.final_points ?? 0), quality: split.quality, engagement: split.engagement },
+    points: {
+      total: Number(s.final_points ?? 0),
+      quality: split.quality,
+      engagement: split.engagement,
+      /** Points before the wallet boost, and the boost the post was scored with. */
+      base: Number(s.base_points ?? s.final_points ?? 0),
+      walletBoost: boost,
+    },
     panel: { models: evals.length, escalated: ((s.escalation_reasons as string[] | null) ?? []).length > 0, spread: s.quality_spread === null ? null : Number(s.quality_spread) },
     tips: tips.slice(0, 3),
   };

@@ -161,6 +161,12 @@ function PointsSplit({ points, engagementWord }: { points: NonNullable<Explainer
           <dd className="text-[13px] text-muted">Can be refreshed once, from 72 hours after posting until 7 days after scoring.</dd>
         </div>
       </dl>
+      {points.walletBoost !== undefined && points.walletBoost > 1 && (
+        <p className="mt-3 border-t border-line pt-3 text-[13px] text-muted">
+          Includes the wallet boost: <span className="num font-medium text-ink">{num(points.base ?? points.total / points.walletBoost, 1)}</span> points from the panel ×{" "}
+          <span className="num font-medium text-ink">{points.walletBoost.toFixed(2)}</span> from the wallet&apos;s on-chain reputation.
+        </p>
+      )}
     </section>
   );
 }

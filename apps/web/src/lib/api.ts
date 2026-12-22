@@ -275,7 +275,7 @@ export interface Explainer {
   quality: Array<{ key: string; label: string; score: number; max: number; word?: string }>;
   engagement?: { qEng: number; word?: string; replyQuality: number };
   /** A passing post's points, split into what its quality earned (judged once) and what its engagement earned (can still grow). */
-  points?: { total: number; quality: number; engagement: number };
+  points?: { total: number; quality: number; engagement: number; base?: number; walletBoost?: number };
   panel?: { models: number; escalated: boolean; spread: number | null };
   tips: string[];
 }
@@ -290,6 +290,9 @@ export interface SubmissionDetail {
   submittedAt: string;
   scoredAt: string | null;
   finalPoints: number;
+  /** Points before the wallet boost, and the boost the post was scored with (1 = none). */
+  basePoints?: number;
+  walletBoost?: number;
   deposit: { atto: string; feeAtto?: string; feeTx?: string | null; status: string; usedFreeVoucher: boolean; depositTx: string | null; settleTx: string | null };
   engagement: { likes: number; reposts: number; replies: number; impressions: number; refreshed: boolean };
   dispute: { id: string; status: string; resolution_notes: string | null } | null;
@@ -324,6 +327,27 @@ export interface Circles {
   linkedCreators: number;
 }
 
+export type WalletRepKey = "ethTx" | "baseTx" | "balance" | "ens" | "bothChains";
+
+/** On-chain wallet score (Ethereum + Base mainnet) and the boost it gives new posts. Read once per UTC day. */
+export interface WalletReputation {
+  available: boolean;
+  score: number;
+  maxScore: number;
+  boost: number;
+  maxBoost: number;
+  next?: { min: number; boost: number } | null;
+  bands: Array<{ min: number; boost: number }>;
+  parts?: Array<{ key: WalletRepKey; points: number; max: number; reading: string }>;
+  day?: string;
+  readAt?: string;
+  /** Today's read failed, so the last good score is shown. */
+  stale?: boolean;
+  nextRefreshAt: string;
+  /** Points the boost has added across this creator's posts. */
+  extraPoints: number;
+}
+
 /** A creator's public profile: GET /v1/profiles/:address-or-handle. */
 export interface Profile {
   address: string;
@@ -344,6 +368,7 @@ export interface Profile {
   memberNumber: number | null;
   scoredPosts: number;
   memberSince: string;
+  walletReputation?: WalletReputation;
   posts: Array<{ id: string; url: string; excerpt: string; points: number; scored_at: string | null; campaign_slug: string | null; campaign_title: string | null }>;
 }
 

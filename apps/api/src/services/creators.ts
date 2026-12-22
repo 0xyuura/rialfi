@@ -9,6 +9,7 @@ import { WALLET_MOVE_COOLDOWN_DAYS, X_OAUTH, listIdentities, nextWalletMove } fr
 import { COUNTED, snapshotProof } from "./snapshots";
 import { liveMindshare, standing } from "./tiers";
 import { mediaUrl } from "./media";
+import { boostExtraPoints, presentWalletReputation, walletReputationRow } from "./wallet-rep";
 
 async function creatorByAddress(ctx: Ctx, raw: string) {
   if (!isAddress(raw)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
@@ -71,13 +72,15 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
   );
   const tier = rank.tier;
   const ms = mindshare.get(id);
-  const [identities, joined] = await Promise.all([
+  const [identities, joined, walletRow, boostExtra] = await Promise.all([
     listIdentities(ctx, id),
     one<{ n: number }>(
       ctx.db,
       "SELECT COUNT(*)::int AS n FROM creators o, creators me WHERE me.id=$1 AND (o.created_at < me.created_at OR (o.created_at = me.created_at AND o.id <= me.id))",
       [id],
     ),
+    walletReputationRow(ctx, c.rialo_address as string).catch(() => null),
+    boostExtraPoints(ctx, id, COUNTED),
   ]);
   const x = identities.find((i) => i.platform === "x_manual");
   return {
@@ -113,6 +116,8 @@ async function profile(ctx: Ctx, c: Record<string, unknown>) {
     /** Scored posts, all time. */
     scoredPosts: posts.length,
     memberSince: c.created_at,
+    /** On-chain wallet score (Ethereum + Base) and the points boost new posts get from it; refreshed daily at 00:00 UTC. */
+    walletReputation: presentWalletReputation(ctx, walletRow, boostExtra),
   };
 }
 

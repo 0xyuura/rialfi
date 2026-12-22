@@ -59,6 +59,8 @@ export interface Config {
   /** Use the deterministic heuristic panel when provider keys are missing (dev only). */
   allowHeuristicPanel: boolean;
   rpcUrl: string | null;
+  /** Mainnet nodes the wallet reputation score reads (public RPC by default; any archive or keyed node works too). */
+  walletRep: { ethRpcUrl: string; baseRpcUrl: string; enabled: boolean };
   scorerKey: Hex | null;
   deployment: Deployment | null;
   faucetEnabled: boolean;
@@ -108,6 +110,11 @@ export function loadConfig(env = process.env): Config {
     allowSimulatedRlo: bool(env.ALLOW_SIMULATED_RLO, false),
     allowHeuristicPanel: bool(env.ALLOW_HEURISTIC_PANEL, false),
     rpcUrl: env.RPC_URL ?? null,
+    walletRep: {
+      ethRpcUrl: env.ETH_MAINNET_RPC_URL?.trim() || "https://ethereum-rpc.publicnode.com",
+      baseRpcUrl: env.BASE_MAINNET_RPC_URL?.trim() || "https://base-rpc.publicnode.com",
+      enabled: bool(env.WALLET_REP, true),
+    },
     scorerKey: (env.SCORER_PRIVATE_KEY as Hex | undefined) ?? null,
     deployment: loadDeployment(),
     faucetEnabled: bool(env.DEV_FAUCET, false),

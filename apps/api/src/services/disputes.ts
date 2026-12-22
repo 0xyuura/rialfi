@@ -120,7 +120,10 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
     );
     const { agg } = await runPanel(ctx, s!, { forceFive: true });
     const eng = { likes: s!.likes_count as number, reposts: s!.reposts_count as number, replies: s!.replies_count as number, impressions: s!.impressions_count as number };
-    const sc = scoreFromPanel(agg, eng);
+    const sc0 = scoreFromPanel(agg, eng);
+    // Re-scored with the wallet boost the post already has, so an appeal compares like with like.
+    const boost = Number(s!.wallet_boost ?? 1);
+    const sc = { ...sc0, points: sc0.points * boost };
     const prev = Number(d.previous_points);
     const reason = d.reason_code as ReasonCode;
     // Upheld when the 5-model panel moves the score materially in the direction the appeal argued.
@@ -132,7 +135,7 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
     await tx(ctx.db, async (c) => {
       if (upheld) {
         await c.query(
-          `UPDATE submissions SET status=$2, gate_scores=$3, m_gate=$4, q_qual=$5, q_eng=$6, reply_quality=$7, final_points=$8, ep_score=$9, tq_score=$10, me_score=$11, slop_flags=$12, quality_spread=$13 WHERE id=$1`,
+          `UPDATE submissions SET status=$2, gate_scores=$3, m_gate=$4, q_qual=$5, q_eng=$6, reply_quality=$7, final_points=$8, ep_score=$9, tq_score=$10, me_score=$11, slop_flags=$12, quality_spread=$13, base_points=$14 WHERE id=$1`,
           [
             s!.id,
             sc.pass ? "scored" : "gate_failed",
@@ -147,6 +150,7 @@ export async function resolveDispute(ctx: Ctx, disputeId: string) {
             agg.me.toFixed(2),
             agg.slopFlags,
             agg.qualitySpread.toFixed(3),
+            sc0.points.toFixed(4),
           ],
         );
       } else {

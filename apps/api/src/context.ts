@@ -1,4 +1,4 @@
-import { createAdapters, localEmbedding, type SocialIngestionAdapter, type SocialPlatform } from "@rialfi/core";
+import { createAdapters, localEmbedding, type SocialIngestionAdapter, type SocialPlatform, type WalletSignals } from "@rialfi/core";
 import type { Config } from "./config";
 import type { Db } from "./db";
 import type { Chain } from "./chain";
@@ -16,6 +16,8 @@ export interface Ctx {
   now: () => Date;
   /** Outbound HTTP for X sign-in (token exchange, users/me); tests swap it for a stub. */
   http: typeof fetch;
+  /** Reads a wallet's public on-chain signals from Ethereum and Base mainnet; tests swap it for a stub. */
+  walletReader: (address: string) => Promise<WalletSignals>;
 }
 
 export class ApiError extends Error {

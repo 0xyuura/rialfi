@@ -14,6 +14,7 @@ import { resolveOpenDisputes } from "./services/disputes";
 import { maintainSnapshots } from "./services/snapshots";
 import { runWorkerOnce } from "./services/worker";
 import { processPayouts } from "./services/rlo";
+import { refreshStaleWalletReputations } from "./services/wallet-rep";
 
 const DEMO_DEFAULTS = { DEMO_MODE: "1", ALLOW_HEURISTIC_PANEL: "1", ALLOW_SIMULATED_RLO: "1", API_PATH_PREFIX: "/api" };
 
@@ -59,6 +60,8 @@ export async function kick(): Promise<void> {
     await runWorkerOnce(ctx);
     await resolveOpenDisputes(ctx);
     await maintainSnapshots(ctx, (m) => console.log(`[snapshot] ${m}`));
+    // After 00:00 UTC each wallet's on-chain score is read again, a few wallets per pass.
+    await refreshStaleWalletReputations(ctx, 5, (m) => console.log(`[wallet] ${m}`));
   } catch (e) {
     console.error(`[worker] ${(e as Error).message}`);
   } finally {

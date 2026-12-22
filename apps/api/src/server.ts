@@ -6,6 +6,7 @@ import { runWorkerOnce } from "./services/worker";
 import { resolveOpenDisputes } from "./services/disputes";
 import { processPayouts } from "./services/rlo";
 import { maintainSnapshots } from "./services/snapshots";
+import { refreshStaleWalletReputations } from "./services/wallet-rep";
 
 const cfg = loadConfig();
 const ctx = createContext(cfg);
@@ -21,6 +22,7 @@ const tick = async () => {
     await runWorkerOnce(ctx, log);
     await resolveOpenDisputes(ctx, log);
     await maintainSnapshots(ctx, log);
+    await refreshStaleWalletReputations(ctx, 5, log);
   } catch (e) {
     log(`tick failed: ${(e as Error).message}`);
   } finally {
