@@ -108,6 +108,8 @@ export default function CampaignDetail() {
   if (!c) return <Skeleton className="h-96" />;
   const diff = DIFFICULTY[c.difficulty] ?? DIFFICULTY.beginner!;
   const locked = (w.me?.tier ?? 0) < c.minTier;
+  // The rotation archives a campaign once it closes; its link keeps working, without the way in.
+  const closed = c.status !== "active" || Date.parse(c.endsAt) <= Date.now();
 
   return (
     <div className="space-y-8">
@@ -116,7 +118,7 @@ export default function CampaignDetail() {
           ← Campaigns
         </Link>
         <div data-fx="reveal" className="relative mt-3 aspect-[25/6] overflow-hidden rounded-[var(--radius-panel)] border border-line bg-[#010101] max-sm:aspect-[25/9]">
-          <CampaignBanner slug={c.slug} title={c.title} className="size-full" />
+          <CampaignBanner slug={c.topic ?? c.slug} title={c.title} className="size-full" />
         </div>
         <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
@@ -128,13 +130,29 @@ export default function CampaignDetail() {
                   ["Open to", c.minTier > 0 ? `${tierName(c.minTier)} and up` : "Everyone"],
                   ["Counts toward", c.benefitLabel],
                   ["Platforms", c.allowedPlatforms.map((p) => PLATFORM_NAME[p] ?? p).join(", ")],
-                  ["Ends", dateShort(c.endsAt)],
+                  ...(c.status === "draft" ? [] : [[closed ? "Ended" : "Ends", dateShort(c.endsAt)] as [string, string]]),
                   ["Creators", <span key="p" className="num">{c.participants}</span>],
                 ]}
               />
             </div>
           </div>
-          {locked ? (
+          {c.status === "draft" ? (
+            <Notice title="Not open yet" className="md:max-w-xs">
+              This topic is waiting in line. It opens as soon as one of the six running campaigns closes.{" "}
+              <Link href="/campaigns" className="font-medium text-ink underline underline-offset-2">
+                See the open ones
+              </Link>
+              .
+            </Notice>
+          ) : closed ? (
+            <Notice title={`Closed on ${dateShort(c.endsAt)}`} className="md:max-w-xs">
+              Posts scored here still count toward your points. A new campaign opened in its place:{" "}
+              <Link href="/campaigns" className="font-medium text-ink underline underline-offset-2">
+                see the open ones
+              </Link>
+              .
+            </Notice>
+          ) : locked ? (
             <Notice tone="amber" title={`Opens at ${tierName(c.minTier)}`} className="md:max-w-xs">
               Tiers follow the leaderboard. Score posts in a beginner campaign to climb it.
             </Notice>
@@ -152,7 +170,7 @@ export default function CampaignDetail() {
             { id: "brief", label: "Brief" },
             { id: "rubric", label: "How it is scored" },
             { id: "rank", label: "Leaderboard" },
-            ...(locked ? [] : [{ id: "submit" as const, label: "Submit a post" }]),
+            ...(locked || closed ? [] : [{ id: "submit" as const, label: "Submit a post" }]),
           ]}
           value={tab}
           onChange={setTab}
@@ -163,7 +181,7 @@ export default function CampaignDetail() {
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               <div className="min-w-0 space-y-6">
                 {/* The idea drawn out: the same picture a good post would explain. */}
-                <CampaignCover slug={c.slug} title={c.title} />
+                <CampaignCover slug={c.topic ?? c.slug} title={c.title} />
                 <Card>
                   <Markdown source={c.briefMarkdown} />
                 </Card>
@@ -213,7 +231,7 @@ export default function CampaignDetail() {
             </div>
           )}
 
-          {tab === "submit" && !locked && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention }} />}
+          {tab === "submit" && !locked && !closed && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention }} />}
 
           {tab === "rubric" && (
             <div className="grid gap-6 lg:grid-cols-2">

@@ -298,7 +298,7 @@ describe.skipIf(!available)("on-chain flows (anvil)", () => {
     expect(r.json.status).toBe("gate_failed");
   });
 
-  it("free check-ins are batched on-chain by the attestor", async () => {
+  it("free check-ins are recorded on-chain together by the attestor", async () => {
     const day = dayIndex(utcDay(h.ctx.now()));
     expect(await read<number>(d.DailyCheckIn, DailyCheckInAbi, "streakOf", [bob.account.address])).toBeGreaterThanOrEqual(1);
     expect(day).toBeGreaterThan(0);

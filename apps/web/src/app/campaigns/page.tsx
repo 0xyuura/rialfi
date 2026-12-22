@@ -29,7 +29,7 @@ export default function Campaigns() {
         <div className="max-w-2xl">
           <h1 data-fx="title" className="text-4xl sm:text-[52px] sm:leading-[1.02]">Campaigns</h1>
           <p className="mt-4 leading-relaxed text-muted">
-            Each campaign is a Rialo topic a partner wants explained well. Write the post on your own X account, then paste its link in Submit. Scored posts raise your rank and tier, and some count toward a partner&apos;s access list.
+            Each campaign is a Rialo topic a partner wants explained well. Six run at a time, each closing on its own day within two weeks, and a new topic opens as soon as one closes. Write the post on your own X account, then submit its link from the campaign page.
           </p>
         </div>
         <dl data-fx="cols" className="grid grid-cols-3 gap-8">

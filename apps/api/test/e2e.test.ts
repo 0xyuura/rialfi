@@ -9,6 +9,7 @@ import { runWorkerOnce } from "../src/services/worker";
 import { resolveOpenDisputes } from "../src/services/disputes";
 import { StubEvaluator, call, linkX, login, setupHarness, signInWithX, xIdFor, type User } from "./helpers";
 import { SEED_CAMPAIGNS } from "../src/scripts/seed";
+import { ROTATION } from "../src/services/rotation";
 
 let h: Awaited<ReturnType<typeof setupHarness>>;
 let alice: User, bob: User, carol: User;
@@ -53,11 +54,14 @@ describe("config & campaigns", () => {
     expect(r.json.rlo.passRefundBps).toBe("8000");
   });
 
-  it("lists seeded beginner-first campaigns with difficulty + benefit", async () => {
+  it("opens six campaigns from the library, mixed in level, each closing on its own day within two weeks", async () => {
     const r = await call(h.app, "GET", "/v1/campaigns");
-    expect(r.json).toHaveLength(SEED_CAMPAIGNS.length);
-    expect(r.json.map((c: { difficulty: string }) => c.difficulty).sort()).toEqual(SEED_CAMPAIGNS.map((c) => c.difficulty).sort());
+    expect(r.json).toHaveLength(ROTATION.open);
+    expect(SEED_CAMPAIGNS.length).toBeGreaterThan(ROTATION.open);
     expect(new Set(r.json.map((c: { difficulty: string }) => c.difficulty))).toEqual(new Set(["beginner", "intermediate", "builder"]));
+    const days = r.json.map((c: { startsAt: string; endsAt: string }) => (Date.parse(c.endsAt) - Date.parse(c.startsAt)) / 86_400_000);
+    for (const d of days) expect(d).toBeGreaterThanOrEqual(ROTATION.minDays), expect(d).toBeLessThanOrEqual(ROTATION.maxDays);
+    expect(new Set(r.json.map((c: { endsAt: string }) => c.endsAt.slice(0, 10))).size).toBe(ROTATION.open);
     const d = await call(h.app, "GET", "/v1/campaigns/meet-rex");
     expect(d.json.checklist.length).toBeGreaterThan(0);
     expect(d.json.gate.name).toBeTruthy();

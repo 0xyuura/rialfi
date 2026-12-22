@@ -1,5 +1,5 @@
 /**
- * All-time standings snapshots (spec §3.3–3.5, §6.2, AC-05). There are no epochs: every 6-hour leaderboard sync takes a
+ * All-time standings snapshots (spec §3.3–3.5, §6.2, AC-05). Standings never reset: every 6-hour leaderboard sync takes a
  * snapshot of everyone's all-time points, smart engagement, mindshare, reputation and tier, builds the Merkle tree
  * (core buildSnapshot) and proposes its root to ScoreRoot. Each root has its own 48-hour challenge window and is
  * finalized permissionlessly after it; an upheld appeal voids the root and the next sync publishes corrected standings.

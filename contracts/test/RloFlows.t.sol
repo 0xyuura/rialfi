@@ -163,7 +163,7 @@ contract RloFlowsTest is RialFiBase {
         assertEq(rlo.balanceOf(treasury), 0.4e18);
     }
 
-    function test_freeCheckInsBatchSync_keepStreak() public {
+    function test_freeCheckInsRecordedTogether_keepStreak() public {
         address[] memory who = new address[](1);
         who[0] = alice;
         vm.prank(alice);

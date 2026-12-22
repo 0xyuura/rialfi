@@ -18,7 +18,7 @@ import {
   type SocialIngestionAdapter,
 } from "./base";
 
-const FARCASTER_EPOCH = 1_609_459_200; // 2021-01-01T00:00:00Z
+const FARCASTER_TIME_ZERO = 1_609_459_200; // 2021-01-01T00:00:00Z
 
 interface HubMessage {
   hash: string;
@@ -80,7 +80,7 @@ export class FarcasterAdapter implements SocialIngestionAdapter {
       authorPlatformUserId: String(fid),
       authorHandle: p.handle!.startsWith("fid:") ? p.handle! : p.handle!,
       text: body.text,
-      postedAt: new Date((FARCASTER_EPOCH + msg.data.timestamp) * 1000),
+      postedAt: new Date((FARCASTER_TIME_ZERO + msg.data.timestamp) * 1000),
       mediaUrls: media,
       mediaDescriptions: media.map(() => "image embed (no alt text on Farcaster)"),
       hasOriginalMedia: media.length > 0,

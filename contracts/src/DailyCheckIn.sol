@@ -8,7 +8,7 @@ import {IRloToken, RloTransfer} from "./RialFiTypes.sol";
 /// @title DailyCheckIn (blueprint §5.2)
 /// @notice 1 check-in per UTC day. Boosted check-ins lock a micro-stake of $RLO (held until the 7-day milestone),
 ///         unlock a 50% submit-fee discount for the day and the Rest Day shield (1 missed day per 14 days).
-///         Free signature check-ins are batch-synced by the attestor so the on-chain streak stays continuous.
+///         Free signature check-ins are recorded on-chain by the attestor so the on-chain streak stays continuous.
 contract DailyCheckIn is AccessControl, ReentrancyGuard {
     using RloTransfer for IRloToken;
 
@@ -98,7 +98,7 @@ contract DailyCheckIn is AccessControl, ReentrancyGuard {
         emit CheckedIn(user, d, streak, amount);
     }
 
-    /// @notice Batch-sync of free signature check-ins (off-chain attestation). `day` may be today or yesterday.
+    /// @notice Records free signature check-ins together (off-chain attestation). `day` may be today or yesterday.
     function recordFreeCheckIns(address[] calldata accounts, uint32 day) external onlyRole(ATTESTOR_ROLE) nonReentrant {
         uint32 t = today();
         if (day > t || day + 1 < t) revert BadDay();

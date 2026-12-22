@@ -6,7 +6,7 @@ import {ScoreRoot} from "../src/ScoreRoot.sol";
 import {ReputationPassport} from "../src/ReputationPassport.sol";
 import {LeafData, PassportData} from "../src/RialFiTypes.sol";
 
-/// AC-06: optimistic standings snapshots (48h window each) + soulbound passport. No epochs.
+/// AC-06: optimistic standings snapshots (48h window each) + soulbound passport; standings never reset.
 contract ScoreRootPassportTest is RialFiBase {
     function test_leafHashMatchesTypeScriptCore() public pure {
         // vector produced by packages/core leafHash() — keeps off-chain and on-chain encodings in lock-step

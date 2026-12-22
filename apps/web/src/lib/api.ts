@@ -253,6 +253,8 @@ export interface Me {
 export interface CampaignCard {
   id: string;
   slug: string;
+  /** The library topic this campaign is a run of: meet-rex-2 is the second run of meet-rex. */
+  topic: string;
   title: string;
   teaser: string;
   rewardMode: string;

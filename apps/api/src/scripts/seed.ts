@@ -1,6 +1,6 @@
 /**
- * Seeds three beginner-first campaigns (beginner / intermediate / builder) and their partner access gates.
- * Idempotent: re-running updates rows in place.
+ * Seeds the campaign topic library and the partner access gates, then lets the rotation open five to six
+ * campaigns from the library. Idempotent: re-running updates the library in place and moves no deadline.
  */
 import { pathToFileURL } from "node:url";
 import { keccak256, stringToHex } from "viem";
@@ -8,6 +8,7 @@ import { DEFAULT_KB, loadConfig } from "../config";
 import { createDb, type Db } from "../db";
 import { migrate } from "./migrate";
 import { syncLeaderboard } from "../services/tiers";
+import { rotateCampaigns } from "../services/rotation";
 
 const PARTNER = "0x5A11ce0000000000000000000000000000000001";
 
@@ -49,7 +50,7 @@ Rialo integrates attestation, verifiable and confidential computation, automatio
 
 const P1337_KB = `${DEFAULT_KB}
 Project 1337 streamed live market data onchain in real time, as an "onchain Bloomberg terminal". ${SRC("project-1337")}
-Pipeline: a live WebSocket feed from Massive (formerly Polygon) with messages like {"symbol":"AAPL","price":225.43,"timestamp":1730840422333}; pre-processing and verification (a smoothing filter removes jitter, alpha measures momentum, bias measures pressure); batched, attested updates; onchain logic such as a perps controller that adjusts synthetic prices and funding rates; a frontend of 1,337 tiles each updating roughly every 300 ms.
+Pipeline: a live WebSocket feed from Massive (formerly Polygon) with messages like {"symbol":"AAPL","price":225.43,"timestamp":1730840422333}; pre-processing and verification (a smoothing filter removes jitter, alpha measures momentum, bias measures pressure); attested updates, grouped; onchain logic such as a perps controller that adjusts synthetic prices and funding rates; a frontend of 1,337 tiles each updating roughly every 300 ms.
 Every update carries a proof anyone can check, so no multisig committee has to be trusted for the price data.
 In May 2026 Subzero Labs was featured in the CBOE Innovation Spotlight and is integrating CBOE market data natively. ${SRC("subzero-labs-cboe-innovation-spotlight")}`;
 
@@ -85,8 +86,8 @@ const GAUSS_KB = `${DEFAULT_KB}
 Gauss is Rialo's reconfiguration mechanism for state machine replication, separated from consensus so consensus can be upgraded on its own. ${SRC("rethinking-protocol-upgrades-with-gauss")}
 Paper title: "It's Not a Lie if You Don't Get Caught: Simplifying Reconfiguration in SMR Through Dirty Logs".
 Two logs: the inner log holds everything consensus orders, including coordination messages (validator changes, thresholds, timeouts); the outer log holds only client transactions and is derived from the inner log by a deterministic log sanitization function.
-Validators that derive the outer log from the same inner log agree on state, even if some lag. After a handover to the next epoch's configuration, entries from the old configuration past the transition point are left out of execution.
-Each epoch runs a fixed configuration (validator set, consensus protocol); moving to the next one happens in three phases.`;
+Validators that derive the outer log from the same inner log agree on state, even if some lag. After a handover to the next configuration, entries from the old configuration past the transition point are left out of execution.
+Each configuration (validator set, consensus protocol) runs unchanged until the next one takes over, in three phases.`;
 
 const COMMON_AVOID = ["Price talk or token predictions", "Tagging other projects to farm reach", "Pasting AI text you did not rewrite"];
 
@@ -165,7 +166,7 @@ Rialo streamed live stock prices onchain: 1,337 tiles, each updating about every
 
 Explain why every update carrying its own proof matters more than raw speed.`,
     checklist: ["Mention @RialoHQ", "The pipeline in order", "Why each update carries a proof", "Optional: your own diagram of the stages"],
-    keyPoints: ["Feed, pre-processing (smoothing, momentum), attested batches, onchain logic, frontend", "That anyone can verify an update without trusting a committee", "What a perps market or an RWA gets from this by default"],
+    keyPoints: ["Feed, pre-processing (smoothing, momentum), attested updates, onchain logic, frontend", "That anyone can verify an update without trusting a committee", "What a perps market or an RWA gets from this by default"],
     mustMention: ["@RialoHQ"],
     avoid: ["Inventing prices or performance numbers not in the source", ...COMMON_AVOID],
     example: null,
@@ -299,42 +300,49 @@ export async function seed(db: Db, cfg = loadConfig(), clock: () => Date = () =>
       [g.gateId, PARTNER, g.name, g.minTier, g.minRep, g.minMindshare, g.maxClaims],
     );
   }
-  const now = clock();
-  // Start campaigns at the earlier of the injected clock and the real time, so a
-  // seeded campaign is already running for any request made after seeding.
-  const starts = new Date(Math.min(now.getTime(), Date.now()));
-  const ends = new Date(now.getTime() + 60 * 86_400_000);
-  for (const c of SEED_CAMPAIGNS) {
+  // The topic library. Campaigns are opened from it by the rotation, never here, so a deploy does not move any
+  // deadline. Content edits reach the open and queued runs of a topic; closed runs keep the brief they ran with.
+  for (const [position, c] of SEED_CAMPAIGNS.entries()) {
+    const values = [
+      c.slug,
+      position,
+      PARTNER,
+      c.title,
+      c.brief,
+      c.kb,
+      `rialfi-kb:${keccak256(stringToHex(c.kb))}`,
+      c.rewardMode,
+      c.minTier,
+      c.difficulty,
+      c.benefitLabel,
+      JSON.stringify(c.checklist),
+      c.example,
+      c.gateId,
+      JSON.stringify(c.keyPoints),
+      JSON.stringify(c.mustMention),
+      JSON.stringify(c.avoid),
+    ];
     await db.query(
-      `INSERT INTO campaigns(slug, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, min_tier, status, starts_at, ends_at,
-          difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-       ON CONFLICT (slug) DO UPDATE SET title=EXCLUDED.title, brief_markdown=EXCLUDED.brief_markdown, knowledge_base_cid=EXCLUDED.knowledge_base_cid,
-         reward_mode=EXCLUDED.reward_mode, min_tier=EXCLUDED.min_tier, status='active', ends_at=EXCLUDED.ends_at, difficulty=EXCLUDED.difficulty,
-         benefit_label=EXCLUDED.benefit_label, knowledge_base=EXCLUDED.knowledge_base, checklist=EXCLUDED.checklist, example_post=EXCLUDED.example_post,
-         access_gate_id=EXCLUDED.access_gate_id, key_points=EXCLUDED.key_points, must_mention=EXCLUDED.must_mention, avoid=EXCLUDED.avoid`,
-      [
-        c.slug,
-        PARTNER,
-        c.title,
-        c.brief,
-        `rialfi-kb:${keccak256(stringToHex(c.kb))}`,
-        c.rewardMode,
-        c.minTier,
-        starts,
-        ends,
-        c.difficulty,
-        c.benefitLabel,
-        c.kb,
-        JSON.stringify(c.checklist),
-        c.example,
-        c.gateId,
-        JSON.stringify(c.keyPoints),
-        JSON.stringify(c.mustMention),
-        JSON.stringify(c.avoid),
-      ],
+      `INSERT INTO campaign_topics(topic, position, partner_address, title, brief_markdown, knowledge_base, knowledge_base_cid, reward_mode, min_tier,
+          difficulty, benefit_label, checklist, example_post, access_gate_id, key_points, must_mention, avoid)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       ON CONFLICT (topic) DO UPDATE SET position=EXCLUDED.position, partner_address=EXCLUDED.partner_address, title=EXCLUDED.title,
+         brief_markdown=EXCLUDED.brief_markdown, knowledge_base=EXCLUDED.knowledge_base, knowledge_base_cid=EXCLUDED.knowledge_base_cid,
+         reward_mode=EXCLUDED.reward_mode, min_tier=EXCLUDED.min_tier, difficulty=EXCLUDED.difficulty, benefit_label=EXCLUDED.benefit_label,
+         checklist=EXCLUDED.checklist, example_post=EXCLUDED.example_post, access_gate_id=EXCLUDED.access_gate_id, key_points=EXCLUDED.key_points,
+         must_mention=EXCLUDED.must_mention, avoid=EXCLUDED.avoid`,
+      values,
+    );
+    await db.query(
+      `UPDATE campaigns c SET title=t.title, brief_markdown=t.brief_markdown, knowledge_base=t.knowledge_base, knowledge_base_cid=t.knowledge_base_cid,
+         reward_mode=t.reward_mode, min_tier=t.min_tier, difficulty=t.difficulty, benefit_label=t.benefit_label, checklist=t.checklist,
+         example_post=t.example_post, access_gate_id=t.access_gate_id, key_points=t.key_points, must_mention=t.must_mention, avoid=t.avoid
+       FROM campaign_topics t WHERE t.topic=$1 AND c.topic=t.topic AND c.status IN ('active','draft')`,
+      [c.slug],
     );
   }
+  // Fill the open slots (five to six campaigns, each closing on its own day within two weeks).
+  await rotateCampaigns({ db, now: clock });
   // Take the current 6-hour leaderboard sync if nobody has yet (it also sets every creator's tier).
   await syncLeaderboard({ db, now: clock });
   return { campaigns: SEED_CAMPAIGNS.length, gates: SEED_GATES.length };
@@ -344,6 +352,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const cfg = loadConfig();
   const db = createDb(cfg.databaseUrl);
   seed(db, cfg)
-    .then((r) => console.log(`seeded ${r.campaigns} campaigns, ${r.gates} gates`))
+    .then((r) => console.log(`seeded ${r.campaigns} campaign topics, ${r.gates} gates`))
     .finally(() => db.end());
 }

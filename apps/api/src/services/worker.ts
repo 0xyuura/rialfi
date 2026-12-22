@@ -240,7 +240,7 @@ export async function runWorkerOnce(ctx: Ctx, log: (m: string) => void = () => {
   return results;
 }
 
-/** Batches yesterday's+today's free/auto check-ins into DailyCheckIn.recordFreeCheckIns (attestor). */
+/** Records yesterday's and today's free check-ins on-chain together, through DailyCheckIn.recordFreeCheckIns (attestor). */
 export async function syncFreeCheckIns(ctx: Ctx, log: (m: string) => void = () => {}) {
   if (!ctx.chain.enabled) return 0;
   const today = utcDay(ctx.now());

@@ -78,7 +78,7 @@ function CampaignItem({ c }: { c: C }) {
     >
       <div data-fx="parallax" className="relative aspect-[25/6] overflow-hidden border-b border-line bg-[#010101]">
         <div className="fx-depth size-full">
-          <CampaignBanner slug={c.slug} title={c.title} className={cx("size-full transition-[transform,filter,opacity] duration-[250ms] ease-[var(--ease-out-quint)] group-hover:scale-[1.03]", ended && "opacity-90 grayscale")} />
+          <CampaignBanner slug={c.topic ?? c.slug} title={c.title} className={cx("size-full transition-[transform,filter,opacity] duration-[250ms] ease-[var(--ease-out-quint)] group-hover:scale-[1.03]", ended && "opacity-90 grayscale")} />
         </div>
       </div>
 

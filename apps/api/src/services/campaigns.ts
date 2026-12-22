@@ -20,7 +20,7 @@ export const ALLOWED_REWARD_MODES = ["reputation_only", "access_allowlist", "eco
 const BANNED_REWARD_MODES = /x_api|pay_per|per_post|per_tweet|post_bounty|tweet_bounty|cash/i;
 
 const CARD_SQL = `SELECT c.id, c.slug, c.title, c.brief_markdown, c.reward_mode, c.allowed_platforms::text[] AS allowed_platforms, c.min_tier, c.status,
-    c.starts_at, c.ends_at, c.difficulty, c.benefit_label, c.access_gate_id, jsonb_array_length(c.checklist)::int AS task_count,
+    c.topic, c.starts_at, c.ends_at, c.difficulty, c.benefit_label, c.access_gate_id, jsonb_array_length(c.checklist)::int AS task_count,
     (SELECT COUNT(*)::int FROM submissions s WHERE s.campaign_id=c.id AND s.status IN ${COUNTED}) AS valid_submissions,
     (SELECT COUNT(DISTINCT s.creator_id)::int FROM submissions s WHERE s.campaign_id=c.id) AS participants
   FROM campaigns c`;
@@ -36,6 +36,7 @@ const card = (r: Record<string, unknown>) => ({
   minTier: r.min_tier,
   allowedPlatforms: r.allowed_platforms,
   status: r.status,
+  topic: r.topic,
   startsAt: r.starts_at,
   endsAt: r.ends_at,
   accessGateId: r.access_gate_id === null ? null : String(r.access_gate_id),
@@ -51,12 +52,16 @@ export async function listCampaigns(ctx: Ctx, q: { status?: string; difficulty?:
     if (!["draft", "active", "settling", "finalized", "archived"].includes(q.status)) throw new ApiError(400, "INVALID_PARAM", "status is not valid");
     params.push(q.status);
     where.push(`c.status = $${params.length}`);
-  } else if (!q.status) where.push("c.status IN ('active','settling')");
+  } else if (!q.status) {
+    // The board: campaigns open right now. A closed one is archived by the rotation and stays reachable by its link.
+    params.push(ctx.now());
+    where.push("c.status = 'active' AND c.ends_at > $" + params.length);
+  }
   if (q.difficulty) {
     params.push(q.difficulty);
     where.push(`c.difficulty = $${params.length}`);
   }
-  const rows = await many(ctx.db, `${CARD_SQL} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY (c.status='active') DESC, c.min_tier, c.ends_at`, params);
+  const rows = await many(ctx.db, `${CARD_SQL} ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY (c.status='active') DESC, c.ends_at`, params);
   return rows.map(card);
 }
 
@@ -141,9 +146,9 @@ export async function createCampaign(ctx: Ctx, b: CampaignInput) {
   const kbCid = `rialfi-kb:${keccak256(stringToHex(b.knowledgeBase))}`;
   const row = await one<{ id: string }>(
     ctx.db,
-    `INSERT INTO campaigns(slug, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, allowed_platforms, min_tier, status, starts_at, ends_at,
+    `INSERT INTO campaigns(slug, topic, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, allowed_platforms, min_tier, status, starts_at, ends_at,
         difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7::social_platform[],$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+     VALUES ($1,$1,$2,$3,$4,$5,$6,$7::social_platform[],$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      ON CONFLICT (slug) DO NOTHING RETURNING id`,
     [
       b.slug,

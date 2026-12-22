@@ -80,7 +80,7 @@ describe("quotas & duplicates", () => {
   it("local embedding flags near-copies but not distinct posts", () => {
     const a = "Rialo's REX runtime lets contracts call HTTPS APIs natively through TEE web calls — no oracle middleman. Here's my demo.";
     const b = "Rialo's REX runtime lets contracts call HTTPS APIs natively via TEE web calls - no oracle middleman! Here's my demo";
-    const c = "Thread: how reactive transactions on Rialo schedule epoch finalization without keepers, with code.";
+    const c = "Thread: how reactive transactions on Rialo schedule settlement without keepers, with code.";
     expect(isDuplicate(cosineSimilarity(localEmbedding(a), localEmbedding(b)))).toBe(true);
     expect(isDuplicate(cosineSimilarity(localEmbedding(a), localEmbedding(c)))).toBe(false);
   });

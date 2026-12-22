@@ -3,6 +3,7 @@ import { loadConfig } from "./config";
 import { createApp, createContext } from "./app";
 import { migrate } from "./scripts/migrate";
 import { runWorkerOnce } from "./services/worker";
+import { rotateCampaigns } from "./services/rotation";
 import { resolveOpenDisputes } from "./services/disputes";
 import { processPayouts } from "./services/rlo";
 import { maintainSnapshots } from "./services/snapshots";
@@ -18,6 +19,8 @@ const tick = async () => {
   if (busy) return;
   busy = true;
   try {
+    const turn = await rotateCampaigns(ctx);
+    if (turn.opened.length) log(`campaigns: closed ${turn.closed.join(", ") || "none"}, opened ${turn.opened.join(", ")}`);
     await processPayouts(ctx, log);
     await runWorkerOnce(ctx, log);
     await resolveOpenDisputes(ctx, log);

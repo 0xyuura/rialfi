@@ -13,6 +13,7 @@ import type { Ctx } from "./context";
 import { resolveOpenDisputes } from "./services/disputes";
 import { maintainSnapshots } from "./services/snapshots";
 import { runWorkerOnce } from "./services/worker";
+import { rotateCampaigns } from "./services/rotation";
 import { processPayouts } from "./services/rlo";
 import { refreshStaleWalletReputations } from "./services/wallet-rep";
 
@@ -56,6 +57,9 @@ export async function kick(): Promise<void> {
   busy = true;
   try {
     const { ctx } = await ready();
+    // A campaign that closed is archived and the next topic opens in its place.
+    const turn = await rotateCampaigns(ctx);
+    if (turn.opened.length) console.log(`[campaigns] closed ${turn.closed.join(", ") || "none"}, opened ${turn.opened.join(", ")}`);
     await processPayouts(ctx, (m) => console.log(`[rlo] ${m}`));
     await runWorkerOnce(ctx);
     await resolveOpenDisputes(ctx);

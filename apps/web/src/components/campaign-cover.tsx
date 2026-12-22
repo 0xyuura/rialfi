@@ -185,7 +185,7 @@ function P1337() {
       <rect x={24} y={272} width={912} height={52} rx={8} style={{ fill: v("surface"), stroke: v("line-strong") }} />
       <T x={44} y={304} size={17} mono>{`{"symbol":"AAPL","price":225.43,"timestamp":1730840422333}`}</T>
       <T x={24} y={366} size={16} weight={600}>1,337 tiles, each updated onchain about every 300 ms</T>
-      <T x={936} y={366} size={14} tone="muted" anchor="end">feed, smoothing, attested batch, chain, screen</T>
+      <T x={936} y={366} size={14} tone="muted" anchor="end">feed, smoothing, attested update, chain, screen</T>
     </Frame>
   );
 }
