@@ -48,6 +48,8 @@ export interface Config {
   port: number;
   databaseUrl: string;
   jwtSecret: string;
+  /** How long a wallet sign-in lasts before the wallet has to sign again. */
+  sessionTtlHours: number;
   adminToken: string;
   corsOrigin: string;
   /** Allows `demoContent` snapshots instead of live platform fetches (local demos / offline dev). */
@@ -103,6 +105,7 @@ export function loadConfig(env = process.env): Config {
     // Vercel's Neon integration sets DATABASE_URL; some Postgres integrations set POSTGRES_URL instead.
     databaseUrl: env.DATABASE_URL ?? env.POSTGRES_URL ?? "postgres://postgres@localhost:5432/rialfi",
     jwtSecret: env.JWT_SECRET ?? "dev-only-insecure-jwt-secret-change-me",
+    sessionTtlHours: Math.min(Math.max(Number(env.SESSION_TTL_HOURS) || 12, 1), 24 * 30),
     adminToken: env.ADMIN_TOKEN ?? "dev-admin",
     corsOrigin: env.CORS_ORIGIN ?? "http://localhost:3000",
     demoMode: bool(env.DEMO_MODE, false),

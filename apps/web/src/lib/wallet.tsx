@@ -1,16 +1,17 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { createPublicClient, createWalletClient, custom, defineChain, hexToSignature, http, type Address, type Chain, type Hex } from "viem";
+import { createPublicClient, createWalletClient, custom, defineChain, http, type Address, type Chain, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { RloTokenAbi } from "@rialfi/core/client";
-import { api, setToken, setUnauthorizedHandler, type Me, type RuntimeConfig } from "./api";
+import { checkChainConfig, guardCall } from "./tx-guard";
+import { api, setUnauthorizedHandler, type Me, type RuntimeConfig } from "./api";
 
 type Kind = "injected" | "burner" | "walletconnect";
+/** What this browser remembers about the sign-in. Not a secret: the session itself is an HttpOnly cookie. */
 interface Session {
   address: Address;
   kind: Kind;
-  token: string;
   /** EIP-6963 id (reverse DNS) of the extension used, so later signatures go to the same wallet. */
   rdns?: string;
 }
@@ -108,7 +109,6 @@ interface WalletCtx {
   signMessage(message: string): Promise<Hex>;
   write(req: WriteReq): Promise<Hex>;
   sendTx(to: Address, data: Hex): Promise<Hex>;
-  signPermit(spender: Address, value: bigint, deadline: bigint): Promise<{ v: number; r: Hex; s: Hex }>;
   rloBalance(): Promise<bigint | null>;
 }
 
@@ -172,8 +172,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const saveSession = useCallback((s: Session | null) => {
     setSession(s);
-    setToken(s?.token ?? null);
-    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+    if (s) localStorage.setItem(SESSION_KEY, JSON.stringify({ address: s.address, kind: s.kind, rdns: s.rdns }));
     else localStorage.removeItem(SESSION_KEY);
     if (!s) setMe(null);
   }, []);
@@ -182,9 +181,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
       if (raw) {
-        const s = JSON.parse(raw) as Session;
-        setSession(s);
-        setToken(s.token);
+        const s = JSON.parse(raw) as Session & { token?: string };
+        // Older builds kept the session token here. It no longer works anywhere: drop it.
+        if (s.token) localStorage.setItem(SESSION_KEY, JSON.stringify({ address: s.address, kind: s.kind, rdns: s.rdns }));
+        setSession({ address: s.address, kind: s.kind, rdns: s.rdns });
       }
     } catch {
       localStorage.removeItem(SESSION_KEY);
@@ -216,7 +216,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (hit) return hit.provider;
       if (rdns && rdns !== LEGACY_RDNS) throw new Error("The wallet you connected with is not available in this browser. Unlock it or reconnect.");
       if (window.ethereum) return window.ethereum;
-      throw new Error("No browser wallet found. Use the demo wallet instead.");
+      throw new Error("No browser wallet found. Install MetaMask, Rabby or Coinbase Wallet, or use WalletConnect.");
     },
     [browserWallets],
   );
@@ -250,6 +250,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       const client = createWalletClient({ chain: chain ?? undefined, transport: custom(provider) });
       const [account] = await client.requestAddresses();
       if (!account) throw new Error("No account selected in the wallet.");
+      // Every signature after sign-in must come from the signed-in wallet, never an account the wallet switched to.
+      if (!connecting && session && account.toLowerCase() !== session.address.toLowerCase())
+        throw new Error(`Your wallet is on another account (${account.slice(0, 6)}…${account.slice(-4)}). Switch back to ${session.address.slice(0, 6)}…${session.address.slice(-4)}, or sign in again.`);
       if (needChain && chain) {
         try {
           await client.switchChain({ id: chain.id });
@@ -259,22 +262,27 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       return { client, account, address: account };
     },
-    [chain, providerFor, config],
+    [chain, providerFor, config, session],
   );
 
   const connect = useCallback(
     async (kind: Kind, rdns?: string, opts?: { pick?: boolean }) => {
       const { client, account, address } = await walletClient(kind, false, rdns, true, opts?.pick);
-      const nonce = await api<{ nonce: string; message: string }>("/v1/auth/nonce", { body: { address }, auth: false });
+      if (kind === "burner" && !config?.demoMode) throw new Error("The demo wallet is only available in demo mode.");
+      const nonce = await api<{ nonce: string; message: string; domain: string }>("/v1/auth/nonce", { body: { address } });
+      // The API binds the request to the site it was made from; refuse anything else before the wallet sees it.
+      if (nonce.domain !== window.location.host || !nonce.message.startsWith(`${window.location.host} wants you to sign in`)) throw new Error("This sign-in request is not for this site. Nothing was signed.");
       const signature = await client.signMessage({ account, message: nonce.message });
-      const res = await api<{ accessToken: string }>("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature }, auth: false });
-      saveSession({ address, kind, token: res.accessToken, rdns: kind === "injected" ? rdns : undefined });
+      await api("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature } });
+      saveSession({ address, kind, rdns: kind === "injected" ? rdns : undefined });
     },
-    [walletClient, saveSession],
+    [walletClient, saveSession, config],
   );
 
   const disconnect = useCallback(() => {
     if (session?.kind === "walletconnect" && wcPromise) void wcPromise.then((p) => p.disconnect()).catch(() => undefined);
+    // Ends the session on the server too, so the cookie is worthless even if it were copied.
+    void api("/v1/auth/logout", { method: "POST" }).catch(() => undefined);
     saveSession(null);
   }, [session, saveSession]);
 
@@ -326,45 +334,28 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const write = useCallback(
     async (req: WriteReq) => {
       if (!session || !chain || !publicClient) throw new Error("On-chain mode is off");
+      // Checked before the wallet is even opened: pinned contract, known function, capped $RLO amounts.
+      const checked = guardCall(checkChainConfig(config?.chain), req.address, { functionName: req.functionName, args: req.args });
       const { client, account } = await walletClient(session.kind, true, session.rdns);
-      const hash = await client.writeContract({ account, chain, address: req.address, abi: req.abi as never, functionName: req.functionName as never, args: (req.args ?? []) as never });
+      const hash = await client.writeContract({ account, chain, address: checked.to, abi: checked.abi, functionName: checked.functionName as never, args: checked.args as never });
       const r = await publicClient.waitForTransactionReceipt({ hash });
       if (r.status !== "success") throw new Error("The transaction failed on chain");
       return hash;
     },
-    [session, chain, publicClient, walletClient],
+    [session, chain, publicClient, walletClient, config],
   );
 
   const sendTx = useCallback(
     async (to: Address, data: Hex) => {
       if (!session || !chain || !publicClient) throw new Error("On-chain mode is off");
+      const checked = guardCall(checkChainConfig(config?.chain), to, { data });
       const { client, account } = await walletClient(session.kind, true, session.rdns);
-      const hash = await client.sendTransaction({ account, chain, to, data });
+      const hash = await client.writeContract({ account, chain, address: checked.to, abi: checked.abi, functionName: checked.functionName as never, args: checked.args as never });
       const r = await publicClient.waitForTransactionReceipt({ hash });
       if (r.status !== "success") throw new Error("The transaction failed on chain");
       return hash;
     },
-    [session, chain, publicClient, walletClient],
-  );
-
-  /** EIP-2612 permit for single-transaction $RLO deposits. */
-  const signPermit = useCallback(
-    async (spender: Address, value: bigint, deadline: bigint) => {
-      if (!session || !chain || !publicClient || !config?.chain) throw new Error("On-chain mode is off");
-      const token = config.chain.RloToken as Address;
-      const { client, account, address } = await walletClient(session.kind, true, session.rdns);
-      const nonce = (await publicClient.readContract({ address: token, abi: RloTokenAbi, functionName: "nonces", args: [address] })) as bigint;
-      const sig = await client.signTypedData({
-        account,
-        domain: { name: "Rialo", version: "1", chainId: chain.id, verifyingContract: token },
-        types: { Permit: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }, { name: "value", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }] },
-        primaryType: "Permit",
-        message: { owner: address, spender, value, nonce, deadline },
-      });
-      const { v, r, s } = hexToSignature(sig);
-      return { v: Number(v), r, s };
-    },
-    [session, chain, publicClient, config, walletClient],
+    [session, chain, publicClient, walletClient, config],
   );
 
   const rloBalance = useCallback(async () => {
@@ -389,7 +380,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     signMessage,
     write,
     sendTx,
-    signPermit,
     rloBalance,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

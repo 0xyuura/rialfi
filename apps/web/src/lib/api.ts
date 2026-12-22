@@ -11,12 +11,12 @@ export class ApiErr extends Error {
   }
 }
 
-let token: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
-export function setToken(t: string | null) {
-  token = t;
-}
+/*
+ * The session is an HttpOnly cookie set by the API at sign-in: page scripts never see the token, so an
+ * injected script cannot copy it out. Every request sends the cookie with `credentials: "include"`.
+ */
 export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
@@ -24,10 +24,9 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["content-type"] = "application/json";
-  if (token && opts.auth !== false) headers.authorization = `Bearer ${token}`;
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"), headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
+    res = await fetch(`${API_URL}${path}`, { method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"), headers, credentials: opts.auth === false ? "omit" : "include", body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
   } catch {
     throw new ApiErr(0, "NETWORK", "Cannot reach the RialFi server. Check that the API is running.", null);
   }
@@ -47,7 +46,7 @@ export const mediaSrc = (path: string | null | undefined) => (!path ? null : /^h
 export async function uploadImage(kind: "avatar" | "cover", blob: Blob): Promise<{ kind: string; url: string | null }> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/v1/creators/me/media/${kind}`, { method: "PUT", headers: { "content-type": blob.type, ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: blob });
+    res = await fetch(`${API_URL}/v1/creators/me/media/${kind}`, { method: "PUT", headers: { "content-type": blob.type }, credentials: "include", body: blob });
   } catch {
     throw new ApiErr(0, "NETWORK", "Cannot reach the RialFi server. Check that the API is running.", null);
   }

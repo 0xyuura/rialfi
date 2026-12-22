@@ -8,6 +8,7 @@ import { useApi } from "@/lib/use-api";
 import { useWallet } from "@/lib/wallet";
 import { dateShort, num, shortAddr, weight } from "@/lib/format";
 import { ConnectedAccounts } from "./accounts";
+import { SignInSessions } from "./sessions";
 import { SmartEngagement } from "./engagement";
 import { MyPosts } from "./my-posts";
 import { WalletReputationCard } from "./wallet-rep";
@@ -148,6 +149,7 @@ export function ProfileView({ profileKey, follow = false }: { profileKey: string
           </div>
           <div className="min-w-0 space-y-6">
             <ConnectedAccounts />
+            <SignInSessions />
             <SmartEngagement />
           </div>
         </div>

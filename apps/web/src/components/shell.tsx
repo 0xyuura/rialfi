@@ -159,16 +159,19 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
             No EVM wallet extension found in this browser. {w.walletConnect ? "Use WalletConnect with a wallet app, or install" : "Install"} MetaMask, Rabby or Coinbase Wallet{w.walletConnect ? "." : ", or open this page in your wallet app's browser on mobile."}
           </div>
         )}
-        <button onClick={() => go("burner")} disabled={!!busy} className={option}>
-          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-sm font-semibold text-muted">D</span>
-          <span className="min-w-0">
-            <span className="block font-semibold">
-              Demo wallet
-              {busy === "burner" && connecting}
+        {/* A demo key lives in this browser's storage: offered only on a demo server, never with real value at stake. */}
+        {w.config?.demoMode && (
+          <button onClick={() => go("burner")} disabled={!!busy} className={option}>
+            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sunken text-sm font-semibold text-muted">D</span>
+            <span className="min-w-0">
+              <span className="block font-semibold">
+                Demo wallet
+                {busy === "burner" && connecting}
+              </span>
+              <span className="block text-[13px] text-muted">{switchFrom && w.kind === "burner" ? "The same demo key as now: this browser keeps one." : "A key created for you and kept in this browser only."}</span>
             </span>
-            <span className="block text-[13px] text-muted">{switchFrom && w.kind === "burner" ? "The same demo key as now: this browser keeps one." : "A key created for you and kept in this browser only."}</span>
-          </span>
-        </button>
+          </button>
+        )}
       </div>
       {err && <Notice tone="red" className="mt-4">{err}</Notice>}
     </Modal>

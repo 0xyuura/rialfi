@@ -1,12 +1,13 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
+import { secureHeaders } from "hono/secure-headers";
 import { ENABLED_PLATFORMS, RLO_BALANCE, RLO_CONFIG, SMART_ENGAGEMENT, TIERS, type Hex } from "@rialfi/core";
 import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context";
 import { ChainError, createChain } from "./chain";
 import { createDb, one } from "./db";
 import { createPanel } from "./evaluators/index";
 import type { Config } from "./config";
-import { createNonce, sessionFromHeader, verifyLogin, type Session } from "./services/auth";
+import { createNonce, deviceLabel, listSessions, revokeAllSessions, revokeSession, sessionCookie, sessionFromRequest, signInSite, verifyLogin, type ReqLike, type Session } from "./services/auth";
 import { disconnectX, listIdentities } from "./services/identities";
 import { searchCreators } from "./services/search";
 import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
@@ -51,8 +52,9 @@ async function body<T = Record<string, unknown>>(c: Context): Promise<T> {
 
 export function createApp(ctx: Ctx) {
   const app = new Hono();
+  const R = (c: Context): ReqLike => ({ url: c.req.url, method: c.req.method, header: (n) => c.req.header(n) });
   const auth = async (c: Context): Promise<Session> => {
-    const s = await sessionFromHeader(ctx, c.req.header("authorization"));
+    const s = await sessionFromRequest(ctx, R(c));
     // A suspended creator can still read, but not submit, check in, appeal or change anything.
     if (c.req.method !== "GET") {
       const r = await one<{ is_suspended: boolean }>(ctx.db, "SELECT is_suspended FROM creators WHERE id=$1", [s.creatorId]);
@@ -69,7 +71,18 @@ export function createApp(ctx: Ctx) {
     if (/%00/.test(c.req.url)) throw new ApiError(400, "INVALID_PARAM", "the request contains a NUL character");
     await next();
   });
-  app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(","), allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
+  app.use("*", cors({ origin: ctx.cfg.corsOrigin.split(",").map((o) => o.trim()), credentials: true, allowHeaders: ["content-type", "authorization", "x-admin-token"], allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"] }));
+  // API responses are data, never pages: no framing, no type sniffing, no referrer, HTTPS only.
+  app.use(
+    "*",
+    secureHeaders({
+      contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], imgSrc: ["'self'"] },
+      crossOriginResourcePolicy: "same-site",
+      crossOriginOpenerPolicy: false,
+      referrerPolicy: "no-referrer",
+      xFrameOptions: "DENY",
+    }),
+  );
   // Rank and tier move at the 6-hour leaderboard sync: take it on the first request after each boundary,
   // so tier checks (campaign minimums, gates, smart engagement weights) never read a stale tier.
   app.use("/v1/*", async (c, next) => {
@@ -110,11 +123,39 @@ export function createApp(ctx: Ctx) {
     }),
   );
 
-  /* auth */
-  app.post("/v1/auth/nonce", async (c) => c.json(await createNonce(ctx, String((await body(c)).address ?? ""))));
+  /* auth: Sign-In with Ethereum, then an HttpOnly session cookie (see services/auth.ts) */
+  app.post("/v1/auth/nonce", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(await createNonce(ctx, String((await body(c)).address ?? ""), signInSite(ctx, R(c))));
+  });
   app.post("/v1/auth/verify", async (c) => {
     const b = await body<{ address: string; nonce: string; signature: Hex }>(c);
-    return c.json(await verifyLogin(ctx, b.address, b.nonce, b.signature));
+    const r = await verifyLogin(ctx, String(b.address ?? ""), String(b.nonce ?? ""), b.signature, signInSite(ctx, R(c)), deviceLabel(c.req.header("user-agent")));
+    c.header("set-cookie", sessionCookie(ctx, R(c), r.accessToken, Math.floor((r.expiresAt.getTime() - ctx.now().getTime()) / 1000)));
+    c.header("cache-control", "no-store");
+    // The browser keeps the session only in the HttpOnly cookie. API clients that ask for it get the token.
+    const bearer = c.req.header("x-session-transport") === "bearer";
+    return c.json({ ...(bearer ? { accessToken: r.accessToken } : {}), expiresAt: r.expiresAt.toISOString(), creator: r.creator });
+  });
+  app.post("/v1/auth/logout", async (c) => {
+    const s = await auth(c).catch(() => null);
+    if (s) await revokeSession(ctx, s, s.sessionId).catch(() => null);
+    c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
+    return c.json({ ok: true });
+  });
+  app.get("/v1/auth/sessions", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(await listSessions(ctx, await auth(c)));
+  });
+  app.delete("/v1/auth/sessions/:id", async (c) => {
+    const r = await revokeSession(ctx, await auth(c), c.req.param("id"));
+    if (r.current) c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
+    return c.json(r);
+  });
+  app.post("/v1/auth/sessions/revoke-all", async (c) => {
+    const r = await revokeAllSessions(ctx, await auth(c));
+    c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
+    return c.json(r);
   });
 
   /* identities */

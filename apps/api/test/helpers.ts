@@ -21,6 +21,8 @@ export function testConfig(): Config {
     scorerKey: null,
     deployment: null,
     adminToken: "test-admin",
+    // The journeys span weeks of fake time on one sign-in; the security tests set their own.
+    sessionTtlHours: 24 * 30,
     // Tests never touch mainnet: the harness gives the wallet reader a stub.
     walletRep: { ethRpcUrl: "http://127.0.0.1:1", baseRpcUrl: "http://127.0.0.1:1", enabled: false },
     x: { clientId: "test-client", clientSecret: null, redirectUri: null, authorizeUrl: "https://x.test/i/oauth2/authorize", apiBase: "https://api.x.test" },
@@ -110,13 +112,13 @@ export async function setupHarness(start = "2026-12-02T10:00:00Z") {
 
 export type App = ReturnType<typeof createApp>;
 
-export async function call<T = any>(app: App, method: string, path: string, opts: { body?: unknown; token?: string; admin?: string } = {}) {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+export async function call<T = any>(app: App, method: string, path: string, opts: { body?: unknown; token?: string; admin?: string; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json", ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.admin) headers["x-admin-token"] = opts.admin;
   const res = await app.request(path, { method, headers, body: opts.body === undefined ? undefined : JSON.stringify(opts.body) });
   const json = (await res.json()) as T;
-  return { status: res.status, json };
+  return { status: res.status, json, headers: res.headers };
 }
 
 export interface User {
@@ -129,7 +131,7 @@ export async function login(app: App, handle: string): Promise<User> {
   const account = privateKeyToAccount(generatePrivateKey());
   const n = await call(app, "POST", "/v1/auth/nonce", { body: { address: account.address } });
   const signature = await account.signMessage({ message: n.json.message });
-  const v = await call(app, "POST", "/v1/auth/verify", { body: { address: account.address, nonce: n.json.nonce, signature } });
+  const v = await call(app, "POST", "/v1/auth/verify", { body: { address: account.address, nonce: n.json.nonce, signature }, headers: { "x-session-transport": "bearer" } });
   if (v.status !== 200) throw new Error(`login failed: ${JSON.stringify(v.json)}`);
   return { account, token: v.json.accessToken, handle };
 }
