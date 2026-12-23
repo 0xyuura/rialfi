@@ -122,6 +122,11 @@ export class NetworkScene {
   private ax = 0;
   private ay = 0;
   private compact = false;
+  /** Narrow screens: the drawing keeps to the band above the copy. `zones` holds that band's lower edge in
+   *  pixels for each chapter (the top of its copy); below it the drawing fades out, so text never sits on it. */
+  private zones: number[] = [];
+  private zoneY = 0;
+  private room = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
@@ -310,17 +315,51 @@ export class NetworkScene {
     const boxW = 2 * this.half;
     const boxH = 2 * this.half * 0.86;
     if (this.compact) {
-      const size = Math.min(this.w * 0.9, this.h * 0.4);
-      this.fit = size / Math.max(boxW, boxH);
-      this.ax = this.w / 2;
-      this.ay = 64 + (boxH * this.fit) / 2;
+      this.band(this.p);
     } else {
+      this.zoneY = this.h;
+      this.room = this.h;
       const size = Math.min(this.w * 0.38, this.h * 0.84);
       this.fit = size / Math.max(boxW, boxH);
       this.ax = this.w * 0.94 - (boxW * this.fit) / 2;
       this.ay = this.h * 0.5;
     }
     this.lastKey = "";
+  }
+
+  /** Sets the lower edge of the drawing's band for each chapter on narrow screens (see `zones`). */
+  setZones(ys: number[]) {
+    const next = ys.map((y) => Math.round(y));
+    if (next.join() === this.zones.join()) return;
+    this.zones = next;
+    this.lastKey = "";
+  }
+
+  /** Narrow screens: lays the drawing out in the band above the copy at progress p. The band changes size
+   *  between chapters while no copy is on screen (the old copy has left by 0.44, the new comes in at 0.6). */
+  private band(p: number) {
+    const boxW = 2 * this.half;
+    const boxH = 2 * this.half * 0.86;
+    // Clear of the stage's top edge as it closes into a tile (4% inset), with the RialFi label on the line.
+    const top = 40;
+    const z = this.zones;
+    let edge = this.h * 0.48;
+    if (z.length) {
+      const i = Math.min(z.length - 1, Math.max(0, Math.floor(p)));
+      const j = Math.min(z.length - 1, i + 1);
+      edge = lerp(z[i]!, z[j]!, smooth(i + 0.42, i + 0.62, p));
+    }
+    this.zoneY = Math.min(this.h, Math.max(top + 120, edge));
+    this.room = this.zoneY - top;
+    const size = Math.min(this.w * 0.86, (this.room - 12) / 0.86);
+    this.fit = size / Math.max(boxW, boxH);
+    this.ax = this.w / 2;
+    this.ay = top + this.room / 2 - 6;
+  }
+
+  /** How visible a point at screen height y is: 1 inside the band, fading to 0 at its lower edge. */
+  private inBand(y: number) {
+    return this.compact ? 1 - smooth(this.zoneY - 34, this.zoneY - 4, y) : 1;
   }
 
   setPointer(x: number, y: number) {
@@ -332,9 +371,10 @@ export class NetworkScene {
   private camera(p: number) {
     const ring = this.clusters[0]!;
     const c = this.compact;
+    if (c) this.band(p);
     const keys = [
-      { x: 0, y: 0, z: this.fit * (c ? 3.4 : 5.2), dy: c ? -this.h * 0.06 : 0 },
-      { x: ring.cx * 0.5, y: ring.cy * 0.5, z: this.fit * (c ? 2.2 : 2.9), dy: 0 },
+      { x: 0, y: 0, z: this.fit * (c ? 3.6 : 5.2), dy: c ? -this.room * 0.06 : 0 },
+      { x: ring.cx * 0.5, y: ring.cy * 0.5, z: this.fit * (c ? 2 : 2.9), dy: 0 },
       { x: 0, y: 0, z: this.fit * 1.28, dy: 0 },
       { x: 0, y: 0, z: this.fit, dy: 0 },
     ];
@@ -383,12 +423,13 @@ export class NetworkScene {
     // curve ends and is centred on the line, which leaves a gap for it (see render).
     const t = this.tileRect(cam);
     out.push({ x: t.x + t.r, y: t.y, alpha: smooth(2.55, 2.72, p), ox: 0, oy: -0.5 });
+    for (const a of out) a.alpha *= this.inBand(a.y);
     return out;
   }
 
   render() {
     const p = this.p;
-    const key = `${p.toFixed(4)}|${this.intro.toFixed(3)}|${this.px.toFixed(3)}|${this.py.toFixed(3)}|${this.w}|${this.h}|${this.tileGap}`;
+    const key = `${p.toFixed(4)}|${this.intro.toFixed(3)}|${this.px.toFixed(3)}|${this.py.toFixed(3)}|${this.w}|${this.h}|${this.tileGap}|${this.zones.join()}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
@@ -493,11 +534,23 @@ export class NetworkScene {
       const colour = mix(NEUTRAL, TIER_RGB[q.tier] ?? NEUTRAL, showTier);
       const lit = (0.62 + 0.38 * q.depth) * joined;
       // Keep the copy's side of the screen clear of strangers.
-      const clear = this.compact ? 1 - smooth(this.h * 0.4, this.h * 0.48, s.y) : smooth(this.w * 0.47, this.w * 0.57, s.x);
+      const clear = this.compact ? this.inBand(s.y) : smooth(this.w * 0.47, this.w * 0.57, s.x);
       const near = (1 - smooth(reach * 0.75, reach, Math.hypot(q.x, q.y))) * clear;
       const faint = strangerBase * (0.55 + 0.45 * q.depth) * (1 - joined) * near;
       if (faint > 0.01) drawPerson(ctx, s.x, s.y, u, null, rgba([163, 159, 148], faint * reveal));
       if (lit > 0.01) drawPerson(ctx, s.x, s.y, u, rgba(colour, lit * reveal), null);
+    }
+
+    // Narrow screens: erase what falls below the band, with a short fade, so the copy sits on plain ground.
+    if (this.compact && this.zoneY < this.h) {
+      const g = ctx.createLinearGradient(0, this.zoneY - 34, 0, this.zoneY - 4);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,1)");
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = g;
+      ctx.fillRect(0, this.zoneY - 34, this.w, this.h - this.zoneY + 34);
+      ctx.restore();
     }
   }
 

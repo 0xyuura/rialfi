@@ -387,7 +387,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <XReturn />
       <AccountDeletedNotice />
       <WalletDialog />
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Main" data-tabbar className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">
           {NAV.map((n) => (
             <Link

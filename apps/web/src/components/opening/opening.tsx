@@ -35,22 +35,32 @@ const TIER_TEXT: Record<number, string> = { 1: "#7d8792", 2: "#b8c4d3", 3: "#efb
 const LADDER = TIERS.filter((t) => t.id > 0);
 const fmtWeight = (w: number) => (Number.isInteger(w) ? String(w) : w.toFixed(1));
 
-function useReducedMotion() {
-  const [reduced, setReduced] = useState<boolean | null>(null);
+function useMedia(query: string) {
+  const [matches, setMatches] = useState<boolean | null>(null);
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(mq.matches);
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, []);
-  return reduced;
+  }, [query]);
+  return matches;
+}
+
+/** The opening is told still, as stacked chapters, when motion is reduced or the screen is too short for a
+ *  pinned stage (a phone held sideways): there the copy alone would not fit one screen. */
+function useStillOpening() {
+  const reduced = useMedia("(prefers-reduced-motion: reduce)");
+  const short = useMedia("(max-height: 500px)");
+  return reduced === null || short === null ? null : reduced || short;
 }
 
 const headerHeight = () => (document.querySelector("header") as HTMLElement | null)?.offsetHeight ?? 64;
+/** Height of the bottom tab bar on phones and tablets; 0 where it is hidden. The stage runs under it. */
+const tabBarHeight = () => (document.querySelector("[data-tabbar]") as HTMLElement | null)?.offsetHeight ?? 0;
 
 export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus | null; ranking: Ranking | null; onConnect: () => void }) {
-  const reduced = useReducedMotion();
+  const reduced = useStillOpening();
   const sectionRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
@@ -79,7 +89,10 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
     let visible = true;
     let alive = true;
     const proxy = { p: reduced ? 3 : 0 };
-    const setHeight = () => section.style.setProperty("--hdr", `${headerHeight()}px`);
+    const setHeight = () => {
+      section.style.setProperty("--hdr", `${headerHeight()}px`);
+      section.style.setProperty("--tab", `${tabBarHeight()}px`);
+    };
     setHeight();
 
     try {
@@ -102,10 +115,26 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       if (key === lastSize) return;
       lastSize = key;
       scene.resize(Math.round(w), Math.round(h));
+      measureZone();
       if (reduced) {
         scene.render();
         placeLabels();
       }
+    };
+
+    // On narrow screens the drawing keeps above the copy: its band ends just over the top of each chapter's
+    // copy, measured from the layout (the headline boxes do not move; only their words do).
+    const measureZone = () => {
+      if (!scene) return;
+      // Stacked, the drawing sits behind the first chapter only.
+      const top = canvas.getBoundingClientRect().top;
+      const tops = (reduced ? [1] : [1, 2, 3, 4]).map((n) => {
+        const h = section.querySelector<HTMLElement>(`[data-ch${n}] [data-head]`);
+        return h ? h.getBoundingClientRect().top - top - 16 : 0;
+      });
+      if (!tops.every((t) => t > 0)) return;
+      scene.setZones(tops);
+      if (reduced) scene.render();
     };
 
     const placeLabels = () => {
@@ -141,7 +170,10 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       placeLabels();
     };
 
-    const onPointer = (e: PointerEvent) => scene?.setPointer(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5);
+    // Parallax follows a mouse only: a finger on a phone would make the drawing jump on every touch.
+    const onPointer = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") scene?.setPointer(e.clientX / window.innerWidth - 0.5, e.clientY / window.innerHeight - 0.5);
+    };
 
     resize();
     if (scene) {
@@ -162,9 +194,12 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       const soft = (sel: string) => gsap.utils.toArray<HTMLElement>(`${sel} > :not([data-head])`);
       const WIDE = "125%";
       const NARROW = "75%";
+      // Phones get the focus change as a fade only: a blur filter on every line costs frames there.
+      const phone = window.matchMedia("(max-width: 767px)").matches;
+      const blur = (px: number) => (phone ? "blur(0px)" : `blur(${px}px)`);
       // Chapter 1 arrives on load: the headline opens word by word, the rest comes into focus.
       gsap.fromTo(words("[data-ch1]"), { yPercent: 108, fontStretch: NARROW }, { yPercent: 0, fontStretch: WIDE, duration: 1.25, ease: "expo.out", stagger: 0.045, delay: 0.2 });
-      gsap.fromTo(soft("[data-ch1]"), { opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0px)", duration: 1.1, ease: "power2.out", stagger: 0.08, delay: 0.45 });
+      gsap.fromTo(soft("[data-ch1]"), { opacity: 0, filter: blur(10) }, { opacity: 1, filter: "blur(0px)", duration: 1.1, ease: "power2.out", stagger: 0.08, delay: 0.45 });
 
       const tl = gsap.timeline({
         defaults: { ease: "none" },
@@ -173,7 +208,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
           pin: true,
           scrub: 1.6,
           start: () => `top ${headerHeight()}px`,
-          end: () => "+=" + window.innerHeight * SCREENS_PER_CHAPTER * (CHAPTERS - 1 + HOLD + CLOSE),
+          end: () => "+=" + (section.offsetHeight + headerHeight()) * SCREENS_PER_CHAPTER * (CHAPTERS - 1 + HOLD + CLOSE),
           invalidateOnRefresh: true,
         },
       });
@@ -182,20 +217,20 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       // Out: words fold upward into their lines and narrow; copy loses focus. In: the reverse, from below.
       const leave = (sel: string, at: number) => {
         tl.to(words(sel), { yPercent: -108, fontStretch: NARROW, duration: 0.2, stagger: 0.015, ease: "power2.in" }, at);
-        tl.to(soft(sel), { opacity: 0, filter: "blur(8px)", duration: 0.18, stagger: 0.02 }, at - 0.04);
+        tl.to(soft(sel), { opacity: 0, filter: blur(8), duration: 0.18, stagger: 0.02 }, at - 0.04);
       };
       const enter = (sel: string, at: number) => {
         tl.fromTo(words(sel), { yPercent: 108, fontStretch: NARROW }, { yPercent: 0, fontStretch: WIDE, duration: 0.26, stagger: 0.02, ease: "power3.out" }, at);
-        tl.fromTo(soft(sel), { opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.22, stagger: 0.03 }, at + 0.06);
+        tl.fromTo(soft(sel), { opacity: 0, filter: blur(10) }, { opacity: 1, filter: "blur(0px)", duration: 0.22, stagger: 0.03 }, at + 0.06);
       };
       leave("[data-ch1]", 0.24);
       enter("[data-ch2]", 0.6);
-      tl.fromTo("[data-ch2-row]", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.14, stagger: 0.03 }, 0.72);
+      tl.fromTo("[data-ch2-row]", { opacity: 0, filter: blur(6) }, { opacity: 1, filter: "blur(0px)", duration: 0.14, stagger: 0.03 }, 0.72);
       leave("[data-ch2]", 1.24);
       enter("[data-ch3]", 1.6);
       leave("[data-ch3]", 2.24);
       enter("[data-ch4]", 2.6);
-      tl.fromTo("[data-ch4-tier]", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.12, stagger: 0.03 }, 2.7);
+      tl.fromTo("[data-ch4-tier]", { opacity: 0, filter: blur(6) }, { opacity: 1, filter: "blur(0px)", duration: 0.12, stagger: 0.03 }, 2.7);
       // The stage closes into a tile.
       tl.fromTo(stageRef.current, { clipPath: STAGE_OPEN }, { clipPath: STAGE_SHUT, duration: CLOSE, ease: "power2.inOut" }, 3 + HOLD);
       tl.to("[data-edge]", { opacity: 1, duration: CLOSE * 0.6 }, 3 + HOLD + CLOSE * 0.4);
@@ -210,6 +245,9 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
 
     const ro = new ResizeObserver(() => resize());
     ro.observe(canvas);
+    const copy = new ResizeObserver(() => measureZone());
+    section.querySelectorAll("[data-head], [data-head] ~ *").forEach((el) => copy.observe(el));
+    document.fonts?.ready.then(() => alive && measureZone());
     const io = new IntersectionObserver(([e]) => (visible = !!e?.isIntersecting), { threshold: 0 });
     io.observe(section);
     window.addEventListener("resize", resize);
@@ -221,6 +259,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       cancelAnimationFrame(raf);
       io.disconnect();
       ro.disconnect();
+      copy.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onPointer);
       triggerRef.current = null;
@@ -244,7 +283,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         ref={sectionRef}
         aria-label="RialFi, from one person to one network"
         data-opening
-        className={cx("relative w-full text-[#e8e3d5]", stacked ? "" : "h-[calc(100dvh-var(--hdr,64px))]")}
+        className={cx("relative w-full text-[#e8e3d5]", stacked ? "" : "h-[calc(100svh-var(--hdr,64px))]")}
       >
         <div ref={stageRef} className={stacked ? "relative" : "absolute inset-0 overflow-hidden"} style={{ backgroundColor: GROUND, clipPath: stacked ? undefined : STAGE_OPEN }}>
         <canvas ref={canvasRef} aria-hidden className={cx(stacked ? "absolute inset-x-0 top-0 h-dvh w-full" : "absolute inset-0 h-full w-full")} />
@@ -275,16 +314,16 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         </div>
 
         <Chapter index={0} active={active} stacked={stacked}>
-          <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-            <h1 data-head className="text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px]">
+          <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl [@media(max-height:500px)]:max-w-[58%] flex-col justify-end pb-[calc(var(--tab,0px)+1.5rem)] md:landscape:justify-center md:landscape:pb-0">
+            <h1 data-head className="text-[clamp(2rem,9.6vw,2.6rem)] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px] [@media(max-height:500px)]:text-5xl">
               <Words text="Get your posts about Rialo scored, with the reasons." />
             </h1>
-            <p className="mt-5 max-w-lg text-lg leading-relaxed text-[#a39f94]">Paste a link to your post on X. Three AI judges score it and tell you why. Your points set your rank, your rank sets your tier.</p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-full bg-[#e8e3d5] px-5 text-[15px] font-medium text-[#010101] transition-opacity hover:opacity-85">
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-[#a39f94] sm:mt-5 sm:text-lg">Paste a link to your post on X. Three AI judges score it and tell you why. Your points set your rank, your rank sets your tier.</p>
+            <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3">
+              <button onClick={onConnect} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#e8e3d5] px-4 text-sm font-medium sm:h-12 sm:px-5 sm:text-[15px] text-[#010101] transition-opacity hover:opacity-85">
                 Connect wallet <Arrow />
               </button>
-              <Link href="/campaigns" className="inline-flex h-12 items-center rounded-full px-5 text-[15px] font-medium ring-1 ring-inset ring-white/25 transition-colors hover:ring-white/50">
+              <Link href="/campaigns" className="inline-flex h-11 items-center rounded-full px-4 text-sm font-medium ring-1 sm:h-12 sm:px-5 sm:text-[15px] ring-inset ring-white/25 transition-colors hover:ring-white/50">
                 See open campaigns
               </Link>
             </div>
@@ -292,14 +331,14 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         </Chapter>
 
         <Chapter index={1} active={active} stacked={stacked}>
-          <div data-ch2 className="flex h-full max-w-xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-            <h2 data-head className="text-[2rem] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
+          <div data-ch2 className="flex h-full max-w-xl flex-col justify-end pb-[calc(var(--tab,0px)+1.5rem)] md:landscape:justify-center md:landscape:pb-0">
+            <h2 data-head className="text-[clamp(1.75rem,8vw,2rem)] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
               <Words text="Replies from other creators count." />
             </h2>
-            <p className="mt-4 max-w-md text-[#a39f94] md:text-[17px] md:leading-relaxed">
+            <p className="mt-3 max-w-md text-[15px] leading-normal text-[#a39f94] md:mt-4 md:text-[17px] md:leading-relaxed">
               When a ranked creator replies to or quotes your post on X, it adds to your mindshare. Their tier sets the weight. A reply counts {reply} of a quote.
             </p>
-            <ul className="mt-7 grid max-w-md grid-cols-6 border-t border-white/15">
+            <ul className="mt-5 grid max-w-md grid-cols-6 md:mt-7 border-t border-white/15">
               {LADDER.map((t) => (
                 <li key={t.id} data-ch2-row className="pt-3">
                   <span className="block truncate text-[11px] font-medium sm:text-xs" style={{ color: TIER_TEXT[t.id] }}>
@@ -314,14 +353,14 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         </Chapter>
 
         <Chapter index={2} active={active} stacked={stacked}>
-          <div data-ch3 className="flex h-full max-w-xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-            <h2 data-head className="text-[2rem] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
+          <div data-ch3 className="flex h-full max-w-xl flex-col justify-end pb-[calc(var(--tab,0px)+1.5rem)] md:landscape:justify-center md:landscape:pb-0">
+            <h2 data-head className="text-[clamp(1.75rem,8vw,2rem)] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
               <Words text="Answer each other, and you share a Circle." />
             </h2>
-            <p className="mt-4 max-w-md text-[#a39f94] md:text-[17px] md:leading-relaxed">
+            <p className="mt-3 max-w-md text-[15px] leading-normal text-[#a39f94] md:mt-4 md:text-[17px] md:leading-relaxed">
               A Circle is everyone joined by a chain of replies and quotes that RialFi has recorded. The leaderboard lists every Circle with its members and their points.
             </p>
-            <dl className="mt-7 grid max-w-sm grid-cols-2 gap-6 border-t border-white/15 pt-4">
+            <dl className="mt-5 grid max-w-sm grid-cols-2 gap-6 border-t border-white/15 pt-4 md:mt-7">
               <div>
                 <dt className="text-sm text-[#8c897f]">Circles so far</dt>
                 <dd className="mt-1 text-3xl font-semibold tracking-[-0.03em]">{circles ? <NumberTicker value={circles.circles.length} /> : <span className="num">0</span>}</dd>
@@ -335,14 +374,14 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         </Chapter>
 
         <Chapter index={3} active={active} stacked={stacked}>
-          <div data-ch4 className="flex h-full max-w-xl flex-col justify-end pb-32 md:justify-center md:pb-0">
-            <h2 data-head className="text-[2rem] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
+          <div data-ch4 className="flex h-full max-w-xl flex-col justify-end pb-[calc(var(--tab,0px)+1.5rem)] md:landscape:justify-center md:landscape:pb-0">
+            <h2 data-head className="text-[clamp(1.75rem,8vw,2rem)] leading-[1.05] tracking-[-0.04em] sm:text-4xl md:text-5xl">
               <Words text="One board for everyone." />
             </h2>
             <p className="mt-4 hidden max-w-md text-[#a39f94] sm:block md:text-[17px] md:leading-relaxed">
               Every ranked creator sits on the same leaderboard, synced every 6 hours. Your rank sets your tier. Connect a wallet with one signature and no fee, then sign in with X.
             </p>
-            <ul className="mt-6 flex max-w-md flex-wrap gap-x-4 gap-y-2 text-sm">
+            <ul className="mt-5 flex max-w-md flex-wrap gap-x-4 gap-y-2 text-sm md:mt-6">
               {[...LADDER].reverse().map((t) => (
                 <li key={t.id} data-ch4-tier className="flex items-center gap-1.5">
                   <span aria-hidden className="size-2 rounded-[2px]" style={{ backgroundColor: TIER_TEXT[t.id] }} />
@@ -351,8 +390,8 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
                 </li>
               ))}
             </ul>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <button onClick={onConnect} className="inline-flex h-12 items-center gap-2 rounded-full bg-[#e8e3d5] px-5 text-[15px] font-medium text-[#010101] transition-opacity hover:opacity-85">
+            <div className="mt-6 flex flex-wrap gap-3 md:mt-7">
+              <button onClick={onConnect} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#e8e3d5] px-4 text-sm font-medium sm:h-12 sm:px-5 sm:text-[15px] text-[#010101] transition-opacity hover:opacity-85">
                 Connect an EVM wallet <Arrow />
               </button>
               <button onClick={toScoring} className="hidden h-12 items-center rounded-full px-5 text-[15px] font-medium ring-1 ring-inset ring-white/25 transition-colors hover:ring-white/50 sm:inline-flex">
