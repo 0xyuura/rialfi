@@ -4,6 +4,7 @@
  */
 import { pathToFileURL } from "node:url";
 import { keccak256, stringToHex } from "viem";
+import type { PostNeeds } from "@rialfi/core";
 import { DEFAULT_KB, loadConfig } from "../config";
 import { createDb, type Db } from "../db";
 import { migrate } from "./migrate";
@@ -89,7 +90,8 @@ Two logs: the inner log holds everything consensus orders, including coordinatio
 Validators that derive the outer log from the same inner log agree on state, even if some lag. After a handover to the next configuration, entries from the old configuration past the transition point are left out of execution.
 Each configuration (validator set, consensus protocol) runs unchanged until the next one takes over, in three phases.`;
 
-const COMMON_AVOID = ["Price talk or token predictions", "Tagging other projects to farm reach", "Pasting AI text you did not rewrite"];
+// Price talk, bait and stock phrases are house rules on every campaign (packages/core/src/post-rules.ts).
+const COMMON_AVOID = ["Tagging other projects to farm reach", "Pasting AI text you did not rewrite"];
 
 export const SEED_CAMPAIGNS = [
   {
@@ -108,6 +110,7 @@ The point to land: a public chain shows everything, so apps that need a password
     checklist: ["Mention @RialoHQ", "Say what stays private and what stays public", "One everyday example", "Optional: a diagram you drew"],
     keyPoints: ["Why a fully public chain cannot use secrets like API keys or ID data", "That REX runs next to public execution and keeps inputs private while results stay verifiable", "One example from your own life or work"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { minWords: 35 } as PostNeeds,
     avoid: ["Calling REX the RISC-V runtime (that is Rialo VM)", ...COMMON_AVOID],
     example:
       "A public chain is a glass office: great for trust, useless for your passport. @RialoHQ REX is the closed room next to it. Your ID goes in encrypted, the check runs inside, and the chain only sees \"over 18: yes\", which anyone can verify.",
@@ -125,9 +128,10 @@ The point to land: a public chain shows everything, so apps that need a password
 Describe one **real use case** for native web calls on Rialo and explain the trust model: who attests where the data came from, and that the computation on it ran correctly.
 
 Strong posts here count toward the partner allowlist gate, which opens at the Gold tier.`,
-    checklist: ["Mention @RialoHQ", "One concrete use case", "Who attests the data and the computation", "A flow diagram helps a lot"],
+    checklist: ["Mention @RialoHQ", "One concrete use case", "Who attests the data and the computation", "A flow diagram you drew"],
     keyPoints: ["One real use case where a contract needs data from the web", "How attestation proves the source and the computation", "What a separate oracle network would have cost or required"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { link: "rialo.io", media: true, minWords: 35 } as PostNeeds,
     avoid: ["Claiming web calls need no trust at all", ...COMMON_AVOID],
     example:
       "Weather insurance on @RialoHQ: 1/ the contract lists three weather APIs 2/ Rialo averages them and settles 3/ the payout comes with a proof of the sources and the math. No feed committee to pay or trust.",
@@ -148,6 +152,7 @@ Use an example outside crypto first, then bring it back to oracles, keepers and 
     checklist: ["Mention @RialoHQ", "An example outside crypto", "Bring it back to crypto middleware", "Optional: a sketch of the markup stack"],
     keyPoints: ["How stacked markups raise prices and shrink total profit", "What supermodular means: parts worth more together", "Why the question is not modular vs monolithic"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { link: "rialo.io", minWords: 40 } as PostNeeds,
     avoid: ["Saying integration is always better (Rialo still buys commodity data)", ...COMMON_AVOID],
     example:
       "Ever bought a phone where the shop, the carrier and the insurer each took a cut? That's double marginalization. Crypto apps pay it to feeds, keepers and bridges. @RialoHQ builds the parts that make each other stronger into the chain: 1 + 1 = 3.",
@@ -168,6 +173,7 @@ Explain why every update carrying its own proof matters more than raw speed.`,
     checklist: ["Mention @RialoHQ", "The pipeline in order", "Why each update carries a proof", "Optional: your own diagram of the stages"],
     keyPoints: ["Feed, pre-processing (smoothing, momentum), attested updates, onchain logic, frontend", "That anyone can verify an update without trusting a committee", "What a perps market or an RWA gets from this by default"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { link: "rialo.io", minWords: 40 } as PostNeeds,
     avoid: ["Inventing prices or performance numbers not in the source", ...COMMON_AVOID],
     example: null,
   },
@@ -187,6 +193,7 @@ Follow the loop: stake, routing fraction, ServicePaymaster, credits, providers p
     checklist: ["Mention @RialoHQ", "The full loop in order", "One app that funds itself", "Say what the routing fraction controls"],
     keyPoints: ["Principal, validator and routing fraction", "The ServicePaymaster minting credits backed 1:1 by RLO payouts", "One concrete app: gasless onboarding, a self-funding contract or sponsored gas"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { quoteFrom: "@RialoHQ", minWords: 40 } as PostNeeds,
     avoid: ["Calling SfS extra yield or a way to earn more", ...COMMON_AVOID],
     example:
       "Airline miles, but for gas. On @RialoHQ you stake RLO and route, say, 20% of the yield to the ServicePaymaster. It mints credits that pay your contract's gas and scheduled runs. No top-ups, and the validators doing the work still get paid in RLO.",
@@ -207,6 +214,7 @@ Work through the numbers yourself (Rialo's own example or one you set up) and sa
     checklist: ["Mention @RialoHQ", "The attack condition in your words", "A worked example with numbers", "Which primary source would settle your market"],
     keyPoints: ["Why aggregation and optimistic oracles weaken as markets grow", "Payout + short profit vs token loss", "Resolution pointing at a primary source like federalreserve.gov"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { link: "any", minWords: 40 } as PostNeeds,
     avoid: ["Claiming any market is impossible to manipulate", ...COMMON_AVOID],
     example:
       "Would federalreserve.gov lie about a rate cut to win your bet? That's the @RialoHQ idea. Rialo's example: $10M from rigged payouts + $15M from shorting the token, minus $7.5M lost on tokens held = $17.5M profit. An oracle vote can be bought; the source can't.",
@@ -227,6 +235,7 @@ Open to Stone tier and above.`,
     checklist: ["Mention @RialoHQ", "One asset and its life cycle", "Each trigger and the data behind it", "The failure path (default, missed payment)"],
     keyPoints: ["The real-world data the asset reads, and how it is attested", "Reactive transactions for coupons, NAV, repayments or covenants", "What happens on a missed payment or a default"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { media: true, minWords: 40 } as PostNeeds,
     avoid: ["Promising returns or yields", ...COMMON_AVOID],
     example: null,
   },
@@ -246,7 +255,8 @@ Say what the predicate reads, when Rialo evaluates it, and what happens if it ne
     checklist: ["Mention @RialoHQ", "Original code, a diagram or a demo", "The predicate and the data it reads", "The failure cases"],
     keyPoints: ["The predicate, its inputs and the transaction it triggers", "That evaluation happens at the end of each block, inside consensus", "What happens if the condition never fires or fires twice"],
     mustMention: ["@RialoHQ"],
-    avoid: ["Copied example code without your own changes", "Screenshots of other people's work", "Price talk or token predictions"],
+    postNeeds: { media: true, minWords: 35 } as PostNeeds,
+    avoid: ["Copied example code without your own changes", "Screenshots of other people's work"],
     example: null,
   },
   {
@@ -265,6 +275,7 @@ Open to Silver tier and above.`,
     checklist: ["Mention @RialoHQ", "A real task with all four terms", "All three endings", "A diagram or code of the flow"],
     keyPoints: ["Prompt, RLO amount, deadline and judge agent", "Escrow on mint, refund on a missed deadline", "How the judge's verdict pays or refunds"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { media: true, minWords: 40 } as PostNeeds,
     avoid: ["Letting the worker agent judge its own work", ...COMMON_AVOID],
     example: null,
   },
@@ -284,6 +295,7 @@ A diagram of the inner log, the sanitizer and the outer log is the heart of a st
     checklist: ["Mention @RialoHQ", "Inner log vs outer log", "Your own diagram", "Why lagging validators still agree"],
     keyPoints: ["What the inner log holds and what the outer log keeps", "The deterministic log sanitization function", "Why upgrades get easier when consensus is a swappable part"],
     mustMention: ["@RialoHQ"],
+    postNeeds: { media: true, minWords: 40 } as PostNeeds,
     avoid: ["Copying the paper's figures as your own", ...COMMON_AVOID],
     example: null,
   },
@@ -321,22 +333,24 @@ export async function seed(db: Db, cfg = loadConfig(), clock: () => Date = () =>
       JSON.stringify(c.keyPoints),
       JSON.stringify(c.mustMention),
       JSON.stringify(c.avoid),
+      JSON.stringify(c.postNeeds),
     ];
     await db.query(
       `INSERT INTO campaign_topics(topic, position, partner_address, title, brief_markdown, knowledge_base, knowledge_base_cid, reward_mode, min_tier,
-          difficulty, benefit_label, checklist, example_post, access_gate_id, key_points, must_mention, avoid)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+          difficulty, benefit_label, checklist, example_post, access_gate_id, key_points, must_mention, avoid, post_needs)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
        ON CONFLICT (topic) DO UPDATE SET position=EXCLUDED.position, partner_address=EXCLUDED.partner_address, title=EXCLUDED.title,
          brief_markdown=EXCLUDED.brief_markdown, knowledge_base=EXCLUDED.knowledge_base, knowledge_base_cid=EXCLUDED.knowledge_base_cid,
          reward_mode=EXCLUDED.reward_mode, min_tier=EXCLUDED.min_tier, difficulty=EXCLUDED.difficulty, benefit_label=EXCLUDED.benefit_label,
          checklist=EXCLUDED.checklist, example_post=EXCLUDED.example_post, access_gate_id=EXCLUDED.access_gate_id, key_points=EXCLUDED.key_points,
-         must_mention=EXCLUDED.must_mention, avoid=EXCLUDED.avoid`,
+         must_mention=EXCLUDED.must_mention, avoid=EXCLUDED.avoid, post_needs=EXCLUDED.post_needs`,
       values,
     );
     await db.query(
       `UPDATE campaigns c SET title=t.title, brief_markdown=t.brief_markdown, knowledge_base=t.knowledge_base, knowledge_base_cid=t.knowledge_base_cid,
          reward_mode=t.reward_mode, min_tier=t.min_tier, difficulty=t.difficulty, benefit_label=t.benefit_label, checklist=t.checklist,
-         example_post=t.example_post, access_gate_id=t.access_gate_id, key_points=t.key_points, must_mention=t.must_mention, avoid=t.avoid
+         example_post=t.example_post, access_gate_id=t.access_gate_id, key_points=t.key_points, must_mention=t.must_mention, avoid=t.avoid,
+         post_needs=t.post_needs
        FROM campaign_topics t WHERE t.topic=$1 AND c.topic=t.topic AND c.status IN ('active','draft')`,
       [c.slug],
     );

@@ -8,6 +8,8 @@ import {
   SYSTEM_PROMPT,
   aggregatePanel,
   buildUserPayload,
+  parsePostNeeds,
+  rulesForJudges,
   dayIndex,
   gateMultiplier,
   qEng,
@@ -85,7 +87,9 @@ export function briefRules(s: Row): string {
   if (keyPoints.length) parts.push(`Points a strong post makes:\n${keyPoints.map((x) => `- ${x}`).join("\n")}`);
   if (mention.length) parts.push(`The post must mention: ${mention.join(", ")}. A post that does not is not following the rules (g_compliance).`);
   if (avoid.length) parts.push(`The post should avoid:\n${avoid.map((x) => `- ${x}`).join("\n")}`);
-  return parts.length ? `\n\nCampaign brief rules:\n${parts.join("\n")}` : "";
+  // The same post rules the submit step checks, so the judges score g_compliance against one list.
+  parts.push(rulesForJudges(parsePostNeeds(s.post_needs, s.must_mention)));
+  return `\n\nCampaign brief rules:\n${parts.join("\n")}`;
 }
 
 export function payloadFor(ctx: Ctx, s: Row) {
@@ -128,7 +132,7 @@ export async function runPanel(ctx: Ctx, s: Row, opts: { forceFive?: boolean; on
   return { agg, escalationReasons, firstSpread: escalationReasons.length ? undefined : agg.qualitySpread };
 }
 
-const SUBMISSION_SQL = `SELECT s.*, cp.knowledge_base, cp.key_points, cp.must_mention, cp.avoid, c.rialo_address FROM submissions s
+const SUBMISSION_SQL = `SELECT s.*, cp.knowledge_base, cp.key_points, cp.must_mention, cp.avoid, cp.post_needs, c.rialo_address FROM submissions s
   LEFT JOIN campaigns cp ON cp.id=s.campaign_id JOIN creators c ON c.id=s.creator_id WHERE s.id=$1`;
 
 export async function processSubmission(ctx: Ctx, id: string) {

@@ -100,9 +100,9 @@ export async function rotateCampaigns(env: Env): Promise<{ closed: string[]; ope
         slug = t.next_run === 1 ? t.topic : `${t.topic}-${t.next_run}`;
         const r = await c.query<{ slug: string }>(
           `INSERT INTO campaigns(slug, topic, run, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, min_tier, status, starts_at, ends_at,
-              difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid)
+              difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid, post_needs)
            SELECT $2, topic, $3, partner_address, title, brief_markdown, knowledge_base_cid, reward_mode, min_tier, 'active', $4, $5,
-              difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid
+              difficulty, benefit_label, knowledge_base, checklist, example_post, access_gate_id, key_points, must_mention, avoid, post_needs
            FROM campaign_topics WHERE topic=$1
            ON CONFLICT (slug) DO NOTHING RETURNING slug`,
           [t.topic, slug, t.next_run, starts, ends],

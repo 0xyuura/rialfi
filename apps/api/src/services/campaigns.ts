@@ -1,5 +1,5 @@
 import { keccak256, stringToHex, isAddress, getAddress } from "viem";
-import { ENABLED_PLATFORMS, topKPoints, isEnabledPlatform, mindshareBps, type Hex } from "@rialfi/core";
+import { ENABLED_PLATFORMS, topKPoints, isEnabledPlatform, mindshareBps, parsePostNeeds, type Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
 import { many, one } from "../db";
 import { COUNTED } from "./snapshots";
@@ -68,7 +68,7 @@ export async function listCampaigns(ctx: Ctx, q: { status?: string; difficulty?:
 export async function getCampaign(ctx: Ctx, slug: string) {
   const r = await one<Record<string, unknown>>(ctx.db, `${CARD_SQL} WHERE c.slug=$1`, [slug]);
   if (!r) throw new ApiError(404, "NOT_FOUND", "campaign not found");
-  const extra = (await one<Record<string, unknown>>(ctx.db, "SELECT knowledge_base, knowledge_base_cid, checklist, example_post, partner_address, key_points, must_mention, avoid FROM campaigns WHERE id=$1", [r.id]))!;
+  const extra = (await one<Record<string, unknown>>(ctx.db, "SELECT knowledge_base, knowledge_base_cid, checklist, example_post, partner_address, key_points, must_mention, avoid, post_needs FROM campaigns WHERE id=$1", [r.id]))!;
   const gate = r.access_gate_id ? await one(ctx.db, "SELECT gate_id::text AS gate_id, name, min_tier, min_rep_score, min_mindshare_bps, max_claims, claimed_count FROM access_gates WHERE gate_id=$1", [r.access_gate_id]) : null;
   return {
     ...card(r),
@@ -79,6 +79,7 @@ export async function getCampaign(ctx: Ctx, slug: string) {
     keyPoints: extra.key_points ?? [],
     mustMention: extra.must_mention ?? [],
     avoid: extra.avoid ?? [],
+    postNeeds: parsePostNeeds(extra.post_needs, extra.must_mention),
     examplePost: extra.example_post,
     partnerAddress: extra.partner_address,
     gate,

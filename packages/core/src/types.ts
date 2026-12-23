@@ -75,6 +75,10 @@ export interface CanonicalPost {
   repliesSample: string[];
   /** X: id of the post this one quotes, when it is a quote post. */
   quotedPostId?: string;
+  /** X: handle of the account this one quotes, when known. */
+  quotedAuthor?: string;
+  /** Expanded links in the post; X shortens them to t.co in the text. */
+  links?: string[];
   /** X: id of the post this one replies to, when it is a reply. */
   replyToPostId?: string;
   /** keccak256 of the normalised snapshot (immutable content hash). */

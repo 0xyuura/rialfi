@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
-import { RLO_BALANCE, RloTokenAbi, SCORING } from "@rialfi/core/client";
+import { RLO_BALANCE, RloTokenAbi, SCORING, type PostNeeds, type RuleResult } from "@rialfi/core/client";
 import { api, ApiErr, type SubmissionDetail } from "@/lib/api";
 import { chainFaucet, chainName, explorerUrl, useWallet, walletError } from "@/lib/wallet";
 import { openWalletDialog } from "@/lib/dialogs";
 import { PLATFORM_NAME, STATUS_COPY, num, rlo } from "@/lib/format";
 import { ScoreExplainer } from "./explainer";
 import { ConnectXModal } from "./connect-x";
+import { needsSummary } from "./post-needs";
 import { Badge, Button, ButtonLink, Card, Field, Metric, Notice, PanelHead, Spinner, cx, fieldCls } from "./ui";
 
 interface Preflight {
@@ -21,6 +22,8 @@ interface Preflight {
   balanceAtto: string | null;
   warnings: string[];
   checks: Array<{ key: string; label: string; ok: boolean; detail?: string }>;
+  /** Every post rule with its result: the campaign's needs, then the house rules. */
+  rules?: RuleResult[];
   submissionHash: Hex;
   platform: string;
   quota: { dailyUsed: number; dailyMax: number; weeklyUsed: number; weeklyMax: number };
@@ -88,6 +91,10 @@ function blockText(pf: Preflight): string {
       return "The post is older than 14 days";
     case "mention":
       return "The post does not mention @RialoHQ";
+    case "needs":
+      return "The post misses something the campaign asks for";
+    case "house":
+      return "The post breaks a house rule";
     default:
       return c?.detail ?? c?.label ?? "A check did not pass";
   }
@@ -104,6 +111,7 @@ export interface SubmitCampaign {
   slug: string;
   title: string;
   mustMention?: string[];
+  postNeeds?: PostNeeds;
 }
 
 /** Submitting a post, on the campaign page: paste the link, run the free checks, then confirm and pay. */
@@ -352,10 +360,16 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
           >
             <input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" placeholder="https://x.com/yourname/status/…" className={cx(fieldCls, "h-11")} />
           </Field>
-          {!!target.mustMention?.length && (
+          {target.postNeeds ? (
             <p className="text-[13px] text-muted">
-              The post must mention <b className="text-ink">{target.mustMention.join(", ")}</b> and be under 14 days old.
+              The post needs <b className="font-medium text-ink">{needsSummary(target.postNeeds)}</b>, no em dashes and none of the house rules broken, and it must be under 14 days old. Check the draft on the Brief tab first.
             </p>
+          ) : (
+            !!target.mustMention?.length && (
+              <p className="text-[13px] text-muted">
+                The post must mention <b className="text-ink">{target.mustMention.join(", ")}</b> and be under 14 days old.
+              </p>
+            )
           )}
           {demo && (
             <div className="space-y-3 rounded-[var(--radius-control)] border border-dashed border-amber/50 p-4">
@@ -387,7 +401,20 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
                   </span>
                   <span>
                     {c.label}
-                    {c.detail && <span className="block text-xs text-muted">{c.detail}</span>}
+                    {!c.ok && (c.key === "needs" || c.key === "house") && pf.rules ? (
+                      <ul className="mt-1 space-y-1">
+                        {pf.rules
+                          .filter((r) => !r.ok && r.group === (c.key === "needs" ? "needs" : "house"))
+                          .map((r) => (
+                            <li key={r.key} className="text-xs text-muted">
+                              <span className="text-ink">{r.label}</span>
+                              {r.detail && <>: {r.detail}</>}
+                            </li>
+                          ))}
+                      </ul>
+                    ) : (
+                      c.detail && <span className="block text-xs text-muted">{c.detail}</span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -431,7 +458,12 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
             </p>
           </Card>
 
-          {!pf.eligible && pf.blockReason && (
+          {!pf.eligible && (pf.blockReason === "needs" || pf.blockReason === "house") && (
+            <Notice tone="red" title="Your post needs a change">
+              Fix what is marked above, post the corrected version on X and paste its link. Nothing was charged.
+            </Notice>
+          )}
+          {!pf.eligible && pf.blockReason && pf.blockReason !== "needs" && pf.blockReason !== "house" && (
             <Notice tone="red" title="This post cannot be submitted yet">
               {blockText(pf)}.{" "}
               {FIX_LINK[pf.blockReason] && (

@@ -15,6 +15,8 @@ import {
   submissionPoints,
   utcDay,
   isDuplicate,
+  checkPostRules,
+  parsePostNeeds,
   type CanonicalPost,
   type Hex,
   type SocialPlatform,
@@ -85,6 +87,7 @@ export async function snapshot(ctx: Ctx, url: string, identityUserId: string | n
       engagement: { likes: demo.likes ?? 0, reposts: demo.reposts ?? 0, replies: demo.replies ?? 0, impressions: demo.impressions ?? 0 },
       repliesSample: demo.repliesSample ?? [],
       quotedPostId: demo.quotes ? (detectPlatform(ctx.adapters, demo.quotes)?.parsed.externalPostId ?? undefined) : undefined,
+      quotedAuthor: demo.quotes ? (detectPlatform(ctx.adapters, demo.quotes)?.parsed.handle ?? undefined) : undefined,
       replyToPostId: demo.replyTo ? (detectPlatform(ctx.adapters, demo.replyTo)?.parsed.externalPostId ?? undefined) : undefined,
       mentionsRialo: RIALO_MENTION.test(demo.text) || /\/rialo\b/i.test(demo.text),
     });
@@ -111,9 +114,9 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   const today = utcDay(ctx.now());
 
   const campaign = input.campaignSlug
-    ? await one<{ id: string; title: string; status: string; min_tier: number; allowed_platforms: string; starts_at: Date; ends_at: Date }>(
+    ? await one<{ id: string; title: string; status: string; min_tier: number; allowed_platforms: string; starts_at: Date; ends_at: Date; must_mention: unknown; post_needs: unknown }>(
         ctx.db,
-        "SELECT id, title, status, min_tier, allowed_platforms::text, starts_at, ends_at FROM campaigns WHERE slug=$1",
+        "SELECT id, title, status, min_tier, allowed_platforms::text, starts_at, ends_at, must_mention, post_needs FROM campaigns WHERE slug=$1",
         [input.campaignSlug],
       )
     : null;
@@ -178,6 +181,24 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
     checks.push({ key: "platform", label: `The campaign accepts ${PLATFORM_LABEL[platform]} posts`, ok: campaign.allowed_platforms.includes(platform) });
   }
 
+  // Post rules: what the campaign asks for and the house rules. Both are checked before the fee is charged.
+  const needs = campaign ? parsePostNeeds(campaign.post_needs, campaign.must_mention) : parsePostNeeds({});
+  const rules = checkPostRules(post, needs);
+  const missing = rules.filter((r) => r.group === "needs" && !r.ok);
+  const broken = rules.filter((r) => r.group === "house" && !r.ok);
+  checks.push({
+    key: "needs",
+    label: campaign ? "Has everything the campaign asks for" : `At least ${needs.minWords} words of your own`,
+    ok: missing.length === 0,
+    detail: missing.length ? missing.map((r) => `${r.label} (${r.detail})`).join("; ") : undefined,
+  });
+  checks.push({
+    key: "house",
+    label: "Follows the house rules",
+    ok: broken.length === 0,
+    detail: broken.length ? broken.map((r) => `${r.label} (${r.detail})`).join("; ") : undefined,
+  });
+
   checks.push({
     key: "balance",
     label: onchain ? `Your wallet holds the ${formatRlo(feeAtto)} $RLO fee` : `Your balance covers the ${formatRlo(feeAtto)} $RLO fee`,
@@ -191,10 +212,9 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   const warnings: string[] = [];
   if (looksLikePromptInjection(post.text)) warnings.push(`The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the ${points ? "fee is not refunded" : "deposit can be lost"}.`);
   if (!post.hasOriginalMedia) warnings.push("Without an original image or diagram, the original media score will be 0. A screenshot of something you built or a diagram you drew helps.");
-  if (post.text.split(/\s+/).length < 25) warnings.push("The post is very short. Concrete technical explanations usually score higher on depth.");
 
   const failed = checks.find((c) => !c.ok);
-  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, warnings, failed, existing, today, points, feeAtto, balanceAtto, onchain };
+  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, rules, warnings, failed, existing, today, points, feeAtto, balanceAtto, onchain };
 }
 
 export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
@@ -213,6 +233,7 @@ export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
     balanceAtto: r.balanceAtto?.toString() ?? null,
     warnings: r.warnings,
     checks: r.checks,
+    rules: r.rules,
     submissionHash,
     platform: r.platform,
     quota: r.quota,
@@ -240,9 +261,9 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
   const baseCols = [r.campaign?.id ?? null, s.creatorId, r.platform, r.post.externalPostId, r.post.canonicalUrl, r.post.text, r.post.contentHash, r.post.postedAt];
 
   // Hard failures that never create a record.
-  for (const key of ["owner", "mention", "fresh", "new", "campaign", "tier", "platform"]) {
+  for (const key of ["owner", "mention", "fresh", "new", "campaign", "tier", "platform", "needs", "house"]) {
     const c = r.checks.find((x) => x.key === key && !x.ok);
-    if (c) throw new ApiError(key === "new" ? 409 : 422, `CHECK_${key.toUpperCase()}`, c.detail ?? c.label, { checks: r.checks });
+    if (c) throw new ApiError(key === "new" ? 409 : 422, `CHECK_${key.toUpperCase()}`, c.detail ?? c.label, { checks: r.checks, rules: r.rules });
   }
 
   // AC-03: duplicates are recorded and rejected with zero LLM calls and zero $RLO spent.

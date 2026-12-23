@@ -33,7 +33,8 @@ interface SyndicationTweet {
   mediaDetails?: Array<{ media_url_https: string; ext_alt_text?: string; type?: string }>;
   in_reply_to_status_id_str?: string;
   self_thread?: { id_str: string };
-  quoted_tweet?: { id_str: string };
+  quoted_tweet?: { id_str: string; user?: { screen_name?: string } };
+  entities?: { urls?: Array<{ expanded_url?: string; url?: string }> };
 }
 
 interface OEmbed {
@@ -107,6 +108,8 @@ export class XManualAdapter implements SocialIngestionAdapter {
       },
       repliesSample: [],
       quotedPostId: t.quoted_tweet?.id_str,
+      quotedAuthor: t.quoted_tweet?.user?.screen_name,
+      links: (t.entities?.urls ?? []).map((u) => u.expanded_url ?? u.url ?? "").filter(Boolean),
       replyToPostId: t.in_reply_to_status_id_str,
       mentionsRialo: RIALO_MENTION.test(t.text),
     });
@@ -135,6 +138,7 @@ export class XManualAdapter implements SocialIngestionAdapter {
       repliesSample: [],
       // oEmbed has no reply/quote metadata; a quote still shows the quoted link in the text.
       quotedPostId: /(?:x|twitter)\.com\/\w{1,15}\/status\/(\d{5,25})/i.exec(para)?.[1],
+      quotedAuthor: /(?:x|twitter)\.com\/(\w{1,15})\/status\/\d{5,25}/i.exec(para)?.[1],
       mentionsRialo: RIALO_MENTION.test(text),
     });
   }

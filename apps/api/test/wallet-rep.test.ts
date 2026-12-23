@@ -12,9 +12,11 @@ let h: Awaited<ReturnType<typeof setupHarness>>;
 let rich: User, fresh: User;
 
 const POST_A = `Reactive Transactions di @RialoHQ menghapus kebutuhan keeper bot: kontrak menjadwalkan sendiri eksekusi saat kondisi terpenuhi.
-Saya membuat demo likuidasi otomatis ketika harga turun di bawah ambang, lengkap dengan diagram arsitektur dan kode.`;
+Saya membuat demo likuidasi otomatis ketika harga turun di bawah ambang, lengkap dengan diagram arsitektur dan kode.
+Bagian tersulit adalah menulis predikatnya dengan benar agar tidak terpicu dua kali.`;
 const POST_B = `Stake for service di @RialoHQ: validator dibayar untuk menjalankan job off-chain yang dijadwalkan kontrak sendiri.
-Saya bandingkan biayanya dengan bot keeper biasa dan menggambar alur pembayarannya, dari deposit stake sampai slashing kalau job gagal.`;
+Saya bandingkan biayanya dengan bot keeper biasa dan menggambar alur pembayarannya, dari deposit stake sampai slashing kalau job gagal.
+Hasilnya cukup jelas untuk tim kecil.`;
 const demo = (text: string) => ({ text, likes: 40, reposts: 6, replies: 5, impressions: 2500, mediaDescriptions: ["diagram arsitektur buatan sendiri"] });
 
 const RICH = { ethTxCount: 40, baseTxCount: 120, ethBalance: 0.3, ensName: "rich.eth" };

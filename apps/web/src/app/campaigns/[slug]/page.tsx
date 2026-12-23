@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SCORING, TIERS } from "@rialfi/core/client";
+import { SCORING, TIERS, type PostNeeds as Needs } from "@rialfi/core/client";
 import { useApi } from "@/lib/use-api";
 import type { CampaignCard } from "@/lib/api";
 import { DIFFICULTY, PLATFORM_NAME, dateShort, num, pct, weight } from "@/lib/format";
@@ -15,6 +15,7 @@ import { NumberTicker } from "@/components/fx";
 import { CampaignBanner } from "@/components/campaign-banner";
 import { CampaignCover } from "@/components/campaign-cover";
 import { RialoMark } from "@/components/rialo-mark";
+import { PostNeeds } from "@/components/post-needs";
 
 interface Detail extends CampaignCard {
   briefMarkdown: string;
@@ -26,6 +27,7 @@ interface Detail extends CampaignCard {
   keyPoints?: string[];
   mustMention?: string[];
   avoid?: string[];
+  postNeeds?: Needs;
   gate: { gate_id: string; name: string; min_tier: number; min_rep_score: number; max_claims: number | null; claimed_count: number } | null;
 }
 interface Row {
@@ -193,10 +195,11 @@ export default function CampaignDetail() {
                 <BriefParts c={c} />
               </div>
               <div className="space-y-6">
+                <PostNeeds needs={c.postNeeds ?? { mention: c.mustMention ?? [] }} avoid={c.avoid} />
                 <Card>
                   <PanelHead title="How to take part" />
                   <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
-                    <li>Write the post on X{c.mustMention?.length ? <> and mention {c.mustMention.join(", ")}</> : null}.</li>
+                    <li>Write the post on X with everything under Your post needs, and check the draft there.</li>
                     <li>Copy the link to the post.</li>
                     <li>
                       Paste it in{" "}
@@ -236,7 +239,7 @@ export default function CampaignDetail() {
             </div>
           )}
 
-          {tab === "submit" && !locked && !closed && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention }} />}
+          {tab === "submit" && !locked && !closed && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention, postNeeds: c.postNeeds }} />}
 
           {tab === "rubric" && (
             <div className="grid gap-6 lg:grid-cols-2">
@@ -326,10 +329,7 @@ export default function CampaignDetail() {
 function BriefParts({ c }: { c: Detail }) {
   const groups: Array<{ title: string; items: string[]; hint: string }> = [
     { title: "Points to make", items: c.keyPoints ?? [], hint: "The judges read the post against these." },
-    { title: "Must mention", items: c.mustMention ?? [], hint: "Missing it fails the rules gate." },
-    { title: "Avoid", items: c.avoid ?? [], hint: "Each of these lowers the score or fails a gate." },
   ].filter((g) => g.items.length > 0);
-  if (!groups.length) return null;
   return (
     <Card>
       <PanelHead title="The brief, point by point">The same rules are given to every AI judge.</PanelHead>
