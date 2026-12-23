@@ -104,7 +104,8 @@ function DeleteDialog({ open, onClose }: { open: boolean; onClose: () => void })
       )}
       <p className="mt-4 text-sm text-muted">
         {summary?.rloMode === "onchain" ? "$RLO already in your wallet stays there, along with anything recorded on chain. " : ""}
-        Your X account cannot collect the welcome $RLO again, and another wallet can link it only after 30 days. This wallet can sign up again at any time.
+        {summary?.xHandle ? `@${summary.xHandle} cannot collect the welcome $RLO again, and another wallet can link it only after 30 days. ` : ""}
+        This wallet can sign up again at any time{summary?.xHandle ? ", without a second welcome grant" : ""}.
       </p>
 
       <div className="mt-5">
