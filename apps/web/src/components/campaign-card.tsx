@@ -8,7 +8,7 @@ import { DIFFICULTY, dateShort, num } from "@/lib/format";
 import { Arrow, Badge, Skeleton, cx } from "./ui";
 import { TierChip } from "./fx";
 import { CampaignBanner } from "./campaign-banner";
-import { Mark } from "./mark";
+import { RialoMark } from "./rialo-mark";
 
 const tierName = (t: number) => TIERS[t]?.name ?? `Tier ${t}`;
 const ENTRY = Number(RLO_BALANCE.submitFee / 10n ** 18n);
@@ -84,7 +84,7 @@ function CampaignItem({ c }: { c: C }) {
 
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-center gap-3">
-          <Mark className="size-9 rounded-full" />
+          <RialoMark className="size-9" />
           <div className="min-w-0">
             <h3 className="line-clamp-1 text-[15.5px] font-[700] leading-tight tracking-[-0.015em]" title={c.title}>
               {c.title}

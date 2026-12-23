@@ -14,6 +14,7 @@ import { SubmitFlow } from "@/components/submit-flow";
 import { NumberTicker } from "@/components/fx";
 import { CampaignBanner } from "@/components/campaign-banner";
 import { CampaignCover } from "@/components/campaign-cover";
+import { RialoMark } from "@/components/rialo-mark";
 
 interface Detail extends CampaignCard {
   briefMarkdown: string;
@@ -122,6 +123,10 @@ export default function CampaignDetail() {
         </div>
         <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl">
+            <p className="mb-3 flex items-center gap-2 text-sm text-muted">
+              <RialoMark className="size-6" />
+              Rialo ecosystem campaign
+            </p>
             <h1 data-fx="title" className="text-4xl leading-[1.05] sm:text-5xl">{c.title}</h1>
             <div className="mt-5">
               <Facts

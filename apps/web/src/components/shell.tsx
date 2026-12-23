@@ -1,5 +1,6 @@
 "use client";
 
+import { RialoGlyph } from "./rialo-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -413,7 +414,10 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
           {FOOT.map((c) => (
             <div key={c.title}>
-              <div className="label">{c.title}</div>
+              <div className="label flex items-center gap-1.5">
+                {c.title === "Rialo" && <RialoGlyph className="h-3 w-auto text-ink" />}
+                {c.title}
+              </div>
               <ul className="mt-3 space-y-2 text-sm">
                 {c.links.map(([label, href]) => (
                   <li key={href}>
