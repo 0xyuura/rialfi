@@ -32,8 +32,8 @@ asked for no "Skip intro". This replaces Revision 8's scroll rules:
   rise word by word out of their own lines, condensed, and open to the expanded width; they leave the
   same way upward. Body copy comes into focus instead of sliding. At the end the dark stage closes into a
   rounded tile with a thin edge, the way the drawing closes the RialFi tile around everyone.
-- The opening's chrome is one row of chapter names (You, Replies, Circles, One board) over a thin line
-  that fills with the drawing. No progress bar, no chapter counter, no "Skip intro".
+- The opening has no chrome of its own: no chapter names, no progress line or counter, no "Skip intro",
+  and no "Next sync" pill above the headline. The scroll and the drawing are the only guide.
 - Under reduced motion none of this runs: the chapters stack and the page is shown finished.
 
 ## Revision 8 (December 2026): Rialo's house
@@ -126,7 +126,7 @@ Reputation Passport, the one thing the product mints. Allowed for that opening o
 - Numbered markers on those layers, matched to a four-column list of the real rules underneath.
 - A preloader whose percentage is real progress (fonts, the 3D code, the first frame).
 - HUD: a progress line, "Skip intro", a chapter counter (`01 / 04`) and dot navigation (replaced in
-  Revision 9 by a row of chapter names).
+  Revision 9 by a row of chapter names, later removed with the rest of the opening's chrome).
 - One huge background figure that is real: rank #1's all-time points, named in the caption under the
   headline.
 - The development notice is no longer shown in the header; only an unreachable server is reported there.

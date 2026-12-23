@@ -14,7 +14,6 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SMART_ENGAGEMENT, TIERS } from "@rialfi/core/client";
 import { api, type Circles, type Ranking, type SnapshotStatus } from "@/lib/api";
-import { num, timeUntil } from "@/lib/format";
 import { NumberTicker } from "@/components/fx";
 import { Arrow, cx } from "@/components/ui";
 import { glideTo } from "@/components/fx-root";
@@ -27,7 +26,6 @@ const CHAPTERS = 4;
 const SCREENS_PER_CHAPTER = 1.6;
 const HOLD = 0.35;
 const CLOSE = 0.6;
-const CHAPTER_NAMES = ["You", "Replies", "Circles", "One board"];
 const STAGE_OPEN = "inset(0% 0% 0% 0% round 0px)";
 const STAGE_SHUT = "inset(4% 3% 4% 3% round 28px)";
 const GROUND = "#010101";
@@ -57,7 +55,6 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const fillRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<ScrollTrigger | null>(null);
   const [active, setActive] = useState(0);
   const [repliers, setRepliers] = useState<Replier[]>([]);
@@ -194,9 +191,8 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
       leave("[data-ch3]", 2.24);
       enter("[data-ch4]", 2.6);
       tl.fromTo("[data-ch4-tier]", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.12, stagger: 0.03 }, 2.7);
-      // The stage closes into a tile; the chapter rail goes with it.
+      // The stage closes into a tile.
       tl.fromTo(stageRef.current, { clipPath: STAGE_OPEN }, { clipPath: STAGE_SHUT, duration: CLOSE, ease: "power2.inOut" }, 3 + HOLD);
-      tl.to("[data-rail]", { opacity: 0, duration: CLOSE * 0.5 }, 3 + HOLD);
       tl.to("[data-edge]", { opacity: 1, duration: CLOSE * 0.6 }, 3 + HOLD + CLOSE * 0.4);
       // The chapter shown follows the drawing (the scrubbed playhead), not the raw scroll position.
       let last = 0;
@@ -204,7 +200,6 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         const t = Math.min(3, tl.time());
         const i = Math.round(t);
         if (i !== last) setActive((last = i));
-        if (fillRef.current) fillRef.current.style.transform = `scaleX(${(t / 3).toFixed(4)})`;
       });
     }, section);
 
@@ -230,13 +225,6 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
     };
   }, [reduced]);
 
-  const goTo = (i: number) => {
-    const st = triggerRef.current;
-    const el = document.getElementById(`chapter-${i + 1}`);
-    if (!st) return el && glideTo(el);
-    const total = CHAPTERS - 1 + HOLD + CLOSE;
-    glideTo(st.start + (st.end - st.start) * (i / total), { duration: 2.6 });
-  };
   const toScoring = () => {
     const el = document.getElementById("how");
     if (el) glideTo(el, { offset: -96 });
@@ -283,12 +271,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
 
         <Chapter index={0} active={active} stacked={stacked}>
           <div data-ch1 className="flex h-full min-h-[calc(100dvh-10rem)] max-w-2xl flex-col justify-end pb-36 md:justify-center md:pb-0">
-            <Link href="/leaderboard" className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-[#010101] py-1 pl-1 pr-2.5 text-[13px] text-[#a39f94] transition-colors hover:border-white/35">
-              <span className="rounded-full bg-[#a9ddd3] px-2 py-0.5 text-xs font-semibold text-[#010101]">Leaderboard</span>
-              {ranking ? `Next sync ${timeUntil(ranking.sync.nextSyncAt)}` : "Loading"}
-              <Arrow />
-            </Link>
-            <h1 data-head className="mt-6 text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px]">
+            <h1 data-head className="text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px]">
               <Words text="Get your posts about Rialo scored, with the reasons." />
             </h1>
             <p className="mt-5 max-w-lg text-lg leading-relaxed text-[#a39f94]">Paste a link to your post on X. Three AI judges score it and tell you why. Your points set your rank, your rank sets your tier.</p>
@@ -390,28 +373,6 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
 
         {/* The tile's edge: it shows as the stage closes, so the closing reads on a dark page too. */}
         {!stacked && <div data-edge aria-hidden className="pointer-events-none absolute z-30 rounded-[28px] border border-white/20 opacity-0" style={{ inset: "4% 3%" }} />}
-        {!stacked && (
-          <nav data-rail aria-label="Intro chapters" className="absolute inset-x-0 bottom-0 z-40">
-            <div className="mx-auto max-w-6xl px-4 pb-24 sm:px-6 md:pb-7">
-              <ol className="flex gap-5 sm:gap-8">
-                {CHAPTER_NAMES.map((name, i) => (
-                  <li key={name}>
-                    <button
-                      onClick={() => goTo(i)}
-                      aria-current={active === i ? "step" : undefined}
-                      className={cx("py-2 text-[13px] font-medium transition-colors duration-500", active === i ? "text-[#e8e3d5]" : "text-[#8c897f] hover:text-[#c9c4b6]")}
-                    >
-                      {name}
-                    </button>
-                  </li>
-                ))}
-              </ol>
-              <span aria-hidden className="block h-px w-full max-w-sm overflow-hidden bg-white/12">
-                <span ref={fillRef} className="block h-full origin-left bg-[#a9ddd3]" style={{ transform: "scaleX(0)" }} />
-              </span>
-            </div>
-          </nav>
-        )}
         </div>
       </section>
     </div>
