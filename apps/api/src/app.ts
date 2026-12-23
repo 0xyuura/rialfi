@@ -9,6 +9,7 @@ import { createPanel } from "./evaluators/index";
 import type { Config } from "./config";
 import { createNonce, deviceLabel, listSessions, revokeAllSessions, revokeSession, sessionCookie, sessionFromRequest, signInSite, verifyLogin, type ReqLike, type Session } from "./services/auth";
 import { disconnectX, listIdentities } from "./services/identities";
+import { confirmDeletion, deletionSummary, startDeletion } from "./services/account";
 import { searchCreators } from "./services/search";
 import { STATE_COOKIE, appBase, cookiePath, finishXSignIn, requestOrigin, startXLogin, startXSignIn, xAuthorizeUrl } from "./services/x-oauth";
 import { checkinStatus, doCheckin } from "./services/checkin";
@@ -155,6 +156,25 @@ export function createApp(ctx: Ctx) {
   app.post("/v1/auth/sessions/revoke-all", async (c) => {
     const r = await revokeAllSessions(ctx, await auth(c));
     c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
+    return c.json(r);
+  });
+
+  /* account deletion: the wallet signs a request naming this site, then everything the account holds goes */
+  app.get("/v1/account/delete", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(await deletionSummary(ctx, await auth(c)));
+  });
+  app.post("/v1/account/delete/start", async (c) => {
+    const s = await auth(c);
+    c.header("cache-control", "no-store");
+    return c.json(await startDeletion(ctx, s, signInSite(ctx, R(c))));
+  });
+  app.post("/v1/account/delete", async (c) => {
+    const s = await auth(c);
+    const b = await body<{ nonce: string; signature: Hex }>(c);
+    const r = await confirmDeletion(ctx, s, String(b.nonce ?? ""), b.signature, signInSite(ctx, R(c)));
+    c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
+    c.header("cache-control", "no-store");
     return c.json(r);
   });
 

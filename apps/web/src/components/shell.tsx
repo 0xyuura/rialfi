@@ -11,6 +11,7 @@ import { Button, Modal, Notice, cx } from "./ui";
 import { Avatar, TierChip } from "./fx";
 import { ConnectXModal, XMark, XReturn } from "./connect-x";
 import { CreatorSearch } from "./creator-search";
+import { AccountDeletedNotice } from "./delete-account";
 import { Mark } from "./mark";
 import { WALLET_DIALOG_EVENT, openWalletDialog, type WalletDialogMode } from "@/lib/dialogs";
 
@@ -384,6 +385,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 sm:py-12">{children}</main>
       <XReturn />
+      <AccountDeletedNotice />
       <WalletDialog />
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5">

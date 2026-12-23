@@ -102,8 +102,9 @@ export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, s
   if (!isAddress(rawAddress)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
   if (typeof signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signature)) throw new ApiError(400, "BAD_SIGNATURE", "wallet signature is not valid");
   const address = getAddress(rawAddress);
-  const row = await one<{ message: string; expires_at: Date; used_at: Date | null; rialo_address: string; domain: string | null }>(ctx.db, "SELECT * FROM auth_nonces WHERE nonce=$1", [String(nonce)]);
-  if (!row || row.rialo_address !== address || row.used_at || row.expires_at < ctx.now()) throw new ApiError(401, "NONCE_INVALID", "sign-in request expired, try again");
+  const row = await one<{ message: string; expires_at: Date; used_at: Date | null; rialo_address: string; domain: string | null; purpose: string }>(ctx.db, "SELECT * FROM auth_nonces WHERE nonce=$1", [String(nonce)]);
+  // A nonce made for something else (deleting the account) never signs anyone in.
+  if (!row || row.purpose !== "sign_in" || row.rialo_address !== address || row.used_at || row.expires_at < ctx.now()) throw new ApiError(401, "NONCE_INVALID", "sign-in request expired, try again");
   // The sign-in must be finished on the same site it was started on.
   const host = new URL(site).host;
   if (row.domain && row.domain !== host) throw new ApiError(401, "WRONG_SITE", "this sign-in request was made for another site");

@@ -66,7 +66,9 @@ export async function grantWelcome(q: Queryable, creatorId: string, platform: So
   const amount = RLO_BALANCE.welcomeGrant;
   const row = await one(
     q,
-    `INSERT INTO rlo_welcome_grants(platform, platform_user_id, creator_id, amount_atto) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING 1`,
+    // Kept by X account and by wallet address, so deleting the account and signing up again grants nothing.
+    `INSERT INTO rlo_welcome_grants(platform, platform_user_id, creator_id, amount_atto, rialo_address)
+     SELECT $1,$2,$3,$4, rialo_address FROM creators WHERE id=$3 ON CONFLICT DO NOTHING RETURNING 1`,
     [platform, platformUserId, creatorId, amount.toString()],
   );
   if (!row) return 0n;
@@ -77,7 +79,7 @@ export async function grantWelcome(q: Queryable, creatorId: string, platform: So
 /** Grants the welcome $RLO to a creator who already has wallet + X (creators from before the grant existed). */
 export async function ensureWelcome(ctx: Ctx, creatorId: string): Promise<bigint> {
   if (onchainRlo(ctx)) await tx(ctx.db, (c) => carryInApp(c, creatorId));
-  if (await one(ctx.db, "SELECT 1 FROM rlo_welcome_grants WHERE creator_id=$1", [creatorId])) return 0n;
+  if (await one(ctx.db, "SELECT 1 FROM rlo_welcome_grants g JOIN creators c ON c.id=$1 WHERE g.creator_id=$1 OR g.rialo_address=c.rialo_address", [creatorId])) return 0n;
   const x = await activeX(ctx.db, creatorId);
   if (!x) return 0n;
   try {

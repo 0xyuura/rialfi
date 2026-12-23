@@ -9,6 +9,7 @@ import { useWallet } from "@/lib/wallet";
 import { dateShort, num, shortAddr, weight } from "@/lib/format";
 import { ConnectedAccounts } from "./accounts";
 import { SignInSessions } from "./sessions";
+import { DeleteAccount } from "./delete-account";
 import { SmartEngagement } from "./engagement";
 import { MyPosts } from "./my-posts";
 import { WalletReputationCard } from "./wallet-rep";
@@ -151,6 +152,7 @@ export function ProfileView({ profileKey, follow = false }: { profileKey: string
             <ConnectedAccounts />
             <SignInSessions />
             <SmartEngagement />
+            <DeleteAccount />
           </div>
         </div>
       ) : (

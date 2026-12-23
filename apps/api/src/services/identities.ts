@@ -25,13 +25,15 @@ export const WALLET_MOVE_COOLDOWN_DAYS = 30;
 const COOLDOWN_MS = WALLET_MOVE_COOLDOWN_DAYS * 86_400_000;
 
 /** When this X account may next move to another wallet, or null if it may move now. */
-export async function nextWalletMove(ctx: Ctx, platform: SocialPlatform, platformUserId: string): Promise<Date | null> {
-  const last = await one<{ moved_at: Date }>(
+export async function nextWalletMove(ctx: Ctx, platform: SocialPlatform, platformUserId: string, address?: string): Promise<Date | null> {
+  const last = await one<{ moved_at: Date; reason: string; from_address: string | null }>(
     ctx.db,
-    "SELECT moved_at FROM identity_wallet_moves WHERE platform=$1 AND platform_user_id=$2 ORDER BY moved_at DESC LIMIT 1",
+    "SELECT moved_at, reason, from_address FROM identity_wallet_moves WHERE platform=$1 AND platform_user_id=$2 ORDER BY moved_at DESC LIMIT 1",
     [platform, platformUserId],
   );
   if (!last) return null;
+  // Deleting an account counts as a move, except for the wallet that deleted it coming back.
+  if (last.reason === "deleted" && address && last.from_address === address) return null;
   const next = new Date(last.moved_at.getTime() + COOLDOWN_MS);
   return next > ctx.now() ? next : null;
 }
@@ -51,10 +53,18 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
     );
     // An X account that another wallet authorized on X, and that is now free, is moving wallets: once every 30 days.
     let movedFrom: string | null = null;
+    // Free because its account was deleted: another wallet still waits out the 30 days.
+    if (!taken && proof.proofMethod === X_OAUTH) {
+      const next = await nextWalletMove(ctx, platform, proof.platformUserId, address);
+      if (next)
+        throw new ApiError(429, "WALLET_COOLDOWN", `this X account left a deleted RialFi account in the last ${WALLET_MOVE_COOLDOWN_DAYS} days; it can join another wallet on ${next.toISOString().slice(0, 10)}`, {
+          nextMoveAt: next.toISOString(),
+        });
+    }
     if (taken && taken.creator_id !== creatorId) {
       if (taken.is_active && taken.proof_method === X_OAUTH) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
       if (taken.proof_method === X_OAUTH) {
-        const next = await nextWalletMove(ctx, platform, proof.platformUserId);
+        const next = await nextWalletMove(ctx, platform, proof.platformUserId, address);
         if (next)
           throw new ApiError(429, "WALLET_COOLDOWN", `this X account changed wallets in the last ${WALLET_MOVE_COOLDOWN_DAYS} days; it can move again on ${next.toISOString().slice(0, 10)}`, {
             nextMoveAt: next.toISOString(),

@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
@@ -243,8 +244,10 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
       if (before && document.contains(before)) before.focus({ preventScroll: true });
     };
   }, [open]);
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  // Into <body>: a dialog opened from inside a card would otherwise be trapped by the card's scroll-driven
+  // transform, which makes `position: fixed` relative to the card instead of the window.
+  return createPortal(
     <div data-lenis-prevent className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
       <button aria-hidden tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fx-rise relative outline-none max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-[22px] border border-line bg-surface p-6 shadow-[0_32px_80px_-28px_rgb(0_0_0/0.6)] sm:rounded-[22px] sm:p-7">
@@ -256,6 +259,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
