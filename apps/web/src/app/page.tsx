@@ -6,7 +6,7 @@ import { RLO_BALANCE, RLO_CONFIG, SCORING, SMART_ENGAGEMENT, TIERS, TOP_TIER } f
 import { chainName, useWallet } from "@/lib/wallet";
 import { useApi } from "@/lib/use-api";
 import { mediaSrc, profileHref, type CampaignCard as C, type Me, type RankEntry, type Ranking, type SnapshotStatus } from "@/lib/api";
-import { dateShort, num, pct, rlo, shortAddr, timeUntil, weight } from "@/lib/format";
+import { num, pct, rlo, shortAddr, weight } from "@/lib/format";
 import { CampaignGrid } from "@/components/campaign-card";
 import { Avatar, NumberTicker, SpotlightCard, TierChip, Trace, avatarColor, tierTone } from "@/components/fx";
 import { CheckInCard } from "@/components/checkin";
@@ -35,10 +35,7 @@ function Board({ ranking, status, campaigns }: { ranking: Ranking | null; status
   return (
     <div data-fx="frame" className="relative overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-semibold">All-time standings</span>
-          <span className="text-sm text-muted">{ranking ? `Synced ${dateShort(ranking.sync.syncedAt)}, next ${timeUntil(ranking.sync.nextSyncAt)}` : ""}</span>
-        </div>
+        <span className="text-sm font-semibold">All-time standings</span>
         <TextLink href="/leaderboard">Full leaderboard</TextLink>
       </div>
       <dl data-fx="cols" className="grid grid-cols-2 border-b border-line md:grid-cols-4">
