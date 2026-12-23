@@ -104,6 +104,8 @@ export class NetworkScene {
   p = 0;
   /** 0 to 1, the one-time entrance after load. */
   intro = 0;
+  /** Width in pixels of the RialFi label that sits on the tile's top edge; the edge leaves this gap for it. */
+  tileGap = 0;
   readonly people: Person[] = [];
   readonly links: Link[] = [];
   readonly clusters: Cluster[] = [];
@@ -348,6 +350,17 @@ export class NetworkScene {
     return { x: this.ax + (q.x - cam.x) * cam.z + this.px * par, y: this.ay + cam.dy + (q.y - cam.y) * cam.z + this.py * par };
   }
 
+  /** The tile's box on screen, snapped to half pixels so its 1.25px line stays crisp, and its corner radius. */
+  private tileRect(cam: { x: number; y: number; z: number; dy: number }) {
+    const a = this.project({ x: -this.half, y: -this.half * 0.86, depth: 0.5 }, cam);
+    const b = this.project({ x: this.half, y: this.half * 0.86, depth: 0.5 }, cam);
+    const x = Math.round(a.x) + 0.5;
+    const y = Math.round(a.y) + 0.5;
+    const w = Math.round(b.x - a.x);
+    const h = Math.round(b.y - a.y);
+    return { x, y, w, h, r: Math.round(Math.min(w, h) * 0.12) };
+  }
+
   /** Screen positions for the HTML labels: you, the three labelled repliers, your Circle, the RialFi tile. */
   anchors(): Anchor[] {
     const p = this.p;
@@ -366,14 +379,16 @@ export class NetworkScene {
     const c = this.clusters[0]!;
     const top = this.project({ x: c.cx, y: c.cy - c.r, depth: 0.5 }, cam);
     out.push({ x: top.x, y: top.y - 6, alpha: smooth(1.45, 1.75, p) * (1 - smooth(2.2, 2.45, p)), ox: -0.5, oy: -1 });
-    const corner = this.project({ x: -this.half, y: -this.half * 0.86, depth: 0.5 }, cam);
-    out.push({ x: corner.x + 12, y: corner.y + 12, alpha: smooth(2.8, 2.97, p), ox: 0, oy: 0 });
+    // The RialFi label sits on the tile's top edge, like a legend: it starts where the top-left corner's
+    // curve ends and is centred on the line, which leaves a gap for it (see render).
+    const t = this.tileRect(cam);
+    out.push({ x: t.x + t.r, y: t.y, alpha: smooth(2.55, 2.72, p), ox: 0, oy: -0.5 });
     return out;
   }
 
   render() {
     const p = this.p;
-    const key = `${p.toFixed(4)}|${this.intro.toFixed(3)}|${this.px.toFixed(3)}|${this.py.toFixed(3)}|${this.w}|${this.h}`;
+    const key = `${p.toFixed(4)}|${this.intro.toFixed(3)}|${this.px.toFixed(3)}|${this.py.toFixed(3)}|${this.w}|${this.h}|${this.tileGap}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
 
@@ -432,21 +447,21 @@ export class NetworkScene {
       });
     }
 
-    // The RialFi tile, drawn closed around everyone: the same rounded square as the logo.
+    // The RialFi tile, drawn closed around everyone: the same rounded square as the logo. The line starts
+    // just after the RialFi label on the top edge, runs clockwise and ends where the label begins.
     const tile = smooth(2.55, 2.95, p);
     if (tile > 0) {
-      const tl = this.project({ x: -this.half, y: -this.half * 0.86, depth: 0.5 }, cam);
-      const br = this.project({ x: this.half, y: this.half * 0.86, depth: 0.5 }, cam);
-      const w = br.x - tl.x;
-      const h = br.y - tl.y;
-      const r = Math.min(w, h) * 0.12;
-      const per = 2 * (w + h) - 8 * r + 2 * Math.PI * r;
+      const { x, y, w, h, r } = this.tileRect(cam);
+      const tl = { x, y };
+      const br = { x: x + w, y: y + h };
+      const gap = Math.min(this.tileGap, w - 2 * r);
+      const per = 2 * (w + h) - 8 * r + 2 * Math.PI * r - gap;
       ctx.save();
       ctx.strokeStyle = rgba([232, 227, 213], 0.62);
       ctx.lineWidth = 1.25;
       ctx.setLineDash([per * tile, per]);
       ctx.beginPath();
-      ctx.moveTo(tl.x + r, tl.y);
+      ctx.moveTo(tl.x + r + gap, tl.y);
       ctx.lineTo(br.x - r, tl.y);
       ctx.arcTo(br.x, tl.y, br.x, tl.y + r, r);
       ctx.lineTo(br.x, br.y - r);

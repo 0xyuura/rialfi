@@ -111,6 +111,11 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
     const placeLabels = () => {
       const lbl = labelsRef.current;
       if (!lbl || !scene) return;
+      const tileLabel = lbl.querySelector<HTMLElement>("[data-tile-label]");
+      if (tileLabel && scene.tileGap !== tileLabel.offsetWidth) {
+        scene.tileGap = tileLabel.offsetWidth;
+        scene.render();
+      }
       const pos = scene.anchors();
       const W = lbl.clientWidth;
       Array.from(lbl.children).forEach((el, i) => {
@@ -122,8 +127,8 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
         // Keep every label inside the screen.
         const w = e.offsetWidth;
         const h = e.offsetHeight;
-        const x = Math.min(W - w - 8, Math.max(8, q.x + q.ox * w));
-        e.style.transform = `translate3d(${x.toFixed(1)}px, ${(q.y + q.oy * h).toFixed(1)}px, 0)`;
+        const x = Math.round(Math.min(W - w - 8, Math.max(8, q.x + q.ox * w)));
+        e.style.transform = `translate3d(${x}px, ${Math.round(q.y + q.oy * h)}px, 0)`;
       });
     };
 
@@ -262,8 +267,8 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
           <div className="absolute left-0 top-0 opacity-0 will-change-transform">
             <span className="block whitespace-nowrap text-xs font-semibold text-[#a9ddd3]">Your Circle</span>
           </div>
-          <div className="absolute left-0 top-0 opacity-0 will-change-transform">
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[13px] font-semibold tracking-[-0.02em]">
+          <div data-tile-label className="absolute left-0 top-0 opacity-0 will-change-transform">
+            <span className="flex h-5 items-center gap-1.5 whitespace-nowrap bg-[#010101] px-2 text-[13px] font-semibold leading-none tracking-[-0.02em]">
               <LogoTile /> RialFi
             </span>
           </div>

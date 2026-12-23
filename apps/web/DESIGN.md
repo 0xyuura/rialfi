@@ -34,6 +34,9 @@ asked for no "Skip intro". This replaces Revision 8's scroll rules:
   rounded tile with a thin edge, the way the drawing closes the RialFi tile around everyone.
 - The opening has no chrome of its own: no chapter names, no progress line or counter, no "Skip intro",
   and no "Next sync" pill above the headline. The scroll and the drawing are the only guide.
+- The RialFi tile in the drawing carries its name like a legend: the logo and "RialFi" sit centred on the
+  top edge, starting where the top-left corner's curve ends, with 8px of ground on each side and the
+  line broken behind them. The line starts drawing from the label and closes back at it.
 - Under reduced motion none of this runs: the chapters stack and the page is shown finished.
 
 ## Revision 8 (December 2026): Rialo's house
