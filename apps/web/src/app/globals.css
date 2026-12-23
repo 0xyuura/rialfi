@@ -190,24 +190,33 @@ p {
   to { opacity: 1; transform: none; }
 }
 
-/* ---------------------------------------------------------------- scroll (DESIGN.md, revision 8)
-   Lenis gives the page's scroll its weight (components/fx-root.tsx, 1.15s, exponential ease-out). Panels,
-   cards and rows are tied to their own position in the viewport (animation-timeline: view()), so they
-   settle as the reader scrolls and rewind when scrolled back, instead of playing once on a timer.
+/* ---------------------------------------------------------------- scroll (DESIGN.md, revision 9)
+   Lenis gives the page's scroll its weight (components/fx-root.tsx, 1.7s, exponential ease-out). Nothing fades
+   in. Three scroll-driven moves, each tied to the element's own position in the viewport (animation-timeline:
+   view()), so they follow the reader both ways:
+   - Headlines open along Mona Sans' width axis, from the condensed cut to the expanded one they rest in.
+   - Panels and cards are laid down onto the page: tipped back on their top edge, they flatten as they arrive.
+   - Rows are written in from the left, like lines entered on a ledger.
    Everything sits under html.fx (set only when motion is allowed) and @supports, so a browser without
    scroll-driven animations shows the finished page. */
 
 @supports (animation-timeline: view()) {
+  html.fx main :is(h1, h2):not([data-opening] *, [role="dialog"] *) {
+    animation: fx-open linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 38%;
+  }
   html.fx [data-fx~="frame"],
   html.fx [data-fx~="card"] {
-    animation: fx-settle linear both;
+    transform-origin: 50% 0;
+    animation: fx-lay linear both;
     animation-timeline: view();
-    animation-range: entry 0% entry 85%;
+    animation-range: entry 0% cover 42%;
   }
   html.fx [data-fx~="rows"] > :not(.fx-trace) {
-    animation: fx-row linear both;
+    animation: fx-write linear both;
     animation-timeline: view();
-    animation-range: entry 0% entry 100%;
+    animation-range: entry 0% cover 30%;
   }
   /* Parallax: the banner inside a card moves slower than the card, across the whole time it is on screen. */
   html.fx [data-fx~="parallax"] > .fx-depth {
@@ -215,30 +224,38 @@ p {
     animation-timeline: view();
     animation-range: cover 0% cover 100%;
   }
-  /* A section heading rises out of its own line as it enters. */
-  html.fx [data-fx~="heading"] {
-    animation: fx-heading linear both;
-    animation-timeline: view();
-    animation-range: entry 10% entry 90%;
-  }
 }
-@keyframes fx-settle {
-  from { opacity: 0.001; transform: translateY(56px) scale(0.965); }
-  60% { opacity: 1; }
-  to { opacity: 1; transform: none; }
+@keyframes fx-open {
+  from { font-stretch: 75%; }
 }
-@keyframes fx-row {
-  from { opacity: 0.001; transform: translateY(22px); }
-  to { opacity: 1; transform: none; }
+@keyframes fx-lay {
+  from { transform: perspective(1400px) rotateX(14deg) translateY(64px); }
+  to { transform: none; }
+}
+@keyframes fx-write {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 @keyframes fx-depth {
   from { transform: translateY(-7%) scale(1.08); }
   to { transform: translateY(7%) scale(1.08); }
 }
-@keyframes fx-heading {
-  from { clip-path: inset(0 0 100% 0); transform: translateY(0.5em); }
-  to { clip-path: inset(-0.3em 0 -0.3em 0); transform: none; }
+
+/* The opening's headlines (components/opening/opening.tsx): each word in a cell sized by an invisible copy at
+   the resting width, the visible copy animated inside it. The cell clips the word as it rises or folds away. */
+.fx-word {
+  display: inline-grid;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: 0.12em;
+  margin-bottom: -0.12em;
 }
+.fx-word > * {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+.fx-ghost { visibility: hidden; }
+.fx-live { justify-self: start; will-change: transform; }
 
 /* ---------------------------------------------------------------- one-shot entrances
    Played once by components/fx-root.tsx (data-in="1"), then dropped (data-in="done"). */

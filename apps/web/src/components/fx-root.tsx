@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import Lenis from "lenis";
 
 /* Plays each one-shot `data-fx` entrance (title, odo, seq, bar, ladder, reveal) once, when its element first
-   comes into view; panels, cards and rows are scroll-driven in CSS instead (DESIGN.md, revision 8).
+   comes into view; panels, cards and rows are scroll-driven in CSS instead (DESIGN.md, revision 9).
    `data-in="1"` starts it; `data-in="done"` afterwards removes every entrance rule, so rows a reader adds later by
    filtering, searching or loading more appear at once. Content that mounts right after a click or a key press that
    was not a link is a toggle the reader made, and it appears at once too. Under reduced motion `html.fx` is never
@@ -15,13 +15,14 @@ const SETTLE_MS: Record<string, number> = { odo: 1700, title: 1100, seq: 900, ba
 
 let lenis: Lenis | null = null;
 
-/** Scrolling with weight (DESIGN.md, revision 8): Lenis eases each wheel or trackpad scroll over 1.15s with an
- *  exponential ease-out. Touch keeps the device's own scrolling. Off under reduced motion. */
+/** Scrolling with weight (DESIGN.md, revision 9): Lenis eases each wheel or trackpad scroll over 1.7s with an
+ *  exponential ease-out, a little slower than the wheel asks. Touch keeps the device's own scrolling. Off under
+ *  reduced motion. */
 function useSmoothScroll() {
   const path = usePathname();
   useEffect(() => {
     if (!document.documentElement.classList.contains("fx")) return;
-    lenis = new Lenis({ duration: 1.15, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true, anchors: { offset: -88 } });
+    lenis = new Lenis({ duration: 1.7, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), wheelMultiplier: 0.85, smoothWheel: true, anchors: { offset: -88 } });
     let id = requestAnimationFrame(function raf(time) {
       lenis?.raf(time);
       id = requestAnimationFrame(raf);
@@ -36,6 +37,13 @@ function useSmoothScroll() {
   useEffect(() => {
     lenis?.scrollTo(0, { immediate: true, force: true });
   }, [path]);
+}
+
+/** Scrolls to a position or an element with the same weight as the wheel, or at once when smooth scrolling is off. */
+export function glideTo(target: number | HTMLElement, opts: { offset?: number; duration?: number } = {}) {
+  if (lenis) return lenis.scrollTo(target, { offset: opts.offset ?? 0, duration: opts.duration ?? 2.2, force: true });
+  const top = typeof target === "number" ? target : target.getBoundingClientRect().top + window.scrollY + (opts.offset ?? 0);
+  window.scrollTo({ top, behavior: document.documentElement.classList.contains("fx") ? "smooth" : "auto" });
 }
 
 export function FxRoot() {

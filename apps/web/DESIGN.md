@@ -18,6 +18,24 @@ No hype verbs, no emoji, no em dashes, no slogans in threes. Crypto words only w
 ($RLO, wallet, on-chain), each explained once where it first appears. One name per action:
 "Submit a post", "Check in", "Claim", "Appeal".
 
+## Revision 9 (December 2026): scroll as a camera, type as the instrument
+
+The owner found the scroll effects generic (fade and slide up on everything) and the intro too short, and
+asked for no "Skip intro". This replaces Revision 8's scroll rules:
+
+- Nothing fades in. Panels and cards are laid down onto the page as they arrive: tipped back on their top
+  edge, they flatten. Rows are written in from the left, like lines on a ledger. Page headlines open along
+  Mona Sans' width axis, from the condensed cut to the expanded one they rest in. All three follow the
+  scroll position both ways (CSS `animation-timeline: view()`), never a timer.
+- Scrolling weighs more: Lenis over 1.7s, wheel at 0.85.
+- The opening scrolls about 1.6 screens per chapter, with a heavy scrub and no snapping. Its headlines
+  rise word by word out of their own lines, condensed, and open to the expanded width; they leave the
+  same way upward. Body copy comes into focus instead of sliding. At the end the dark stage closes into a
+  rounded tile with a thin edge, the way the drawing closes the RialFi tile around everyone.
+- The opening's chrome is one row of chapter names (You, Replies, Circles, One board) over a thin line
+  that fills with the drawing. No progress bar, no chapter counter, no "Skip intro".
+- Under reduced motion none of this runs: the chapters stack and the page is shown finished.
+
 ## Revision 8 (December 2026): Rialo's house
 
 The owner found the Scoreboard still read as generic, asked for campaign banners in the style of
@@ -107,7 +125,8 @@ Reputation Passport, the one thing the product mints. Allowed for that opening o
   lights that pulse while it is on screen; rendering stops off screen. A flat card stands in without WebGL.
 - Numbered markers on those layers, matched to a four-column list of the real rules underneath.
 - A preloader whose percentage is real progress (fonts, the 3D code, the first frame).
-- HUD: a progress line, "Skip intro", a chapter counter (`01 / 04`) and dot navigation.
+- HUD: a progress line, "Skip intro", a chapter counter (`01 / 04`) and dot navigation (replaced in
+  Revision 9 by a row of chapter names).
 - One huge background figure that is real: rank #1's all-time points, named in the caption under the
   headline.
 - The development notice is no longer shown in the header; only an unreachable server is reported there.
