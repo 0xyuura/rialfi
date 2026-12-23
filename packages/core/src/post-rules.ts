@@ -27,6 +27,8 @@ export interface PostNeeds {
   media?: boolean;
   /** Fewest words, not counting links, mentions and hashtags. Defaults to MIN_WORDS. */
   minWords?: number;
+  /** Suggestions shown under "Optional": never checked and never a reason to send a post back. */
+  optional?: string[];
 }
 
 /** The parts of a post the rules read. */
@@ -288,6 +290,7 @@ export function parsePostNeeds(raw: unknown, mention: unknown = []): PostNeeds {
     link: str(o.link),
     media: o.media === true,
     minWords: Number.isFinite(minWords) && minWords > 0 ? Math.round(minWords) : MIN_WORDS,
+    optional: list(o.optional),
   };
 }
 
@@ -297,6 +300,7 @@ export function rulesForJudges(needs: PostNeeds): string {
   return [
     "The post must include:",
     ...lines,
+    ...(needs.optional?.length ? ["Optional (a post without these must not lose points or fail a gate for it):", ...needs.optional.map((x) => `- ${x}`)] : []),
     "House rules (a post that breaks one fails g_compliance):",
     ...HOUSE_RULES.map((r) => `- ${r.avoid}`),
   ].join("\n");

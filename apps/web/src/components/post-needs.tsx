@@ -104,7 +104,23 @@ export function PostNeeds({ needs, alsoDo = [], avoid = [] }: { needs: Needs; al
           );
         })}
       </ul>
-      <p className="mt-2 text-xs text-muted">Tick quote and media yourself; the rest is read from your draft.</p>
+      {items.some((i) => i.kind === "quote" || i.kind === "media") && (
+        <p className="mt-2 text-xs text-muted">Tick {items.some((i) => i.kind === "quote") && items.some((i) => i.kind === "media") ? "quote and media" : items.some((i) => i.kind === "quote") ? "the quote" : "media"} yourself; the rest is read from your draft.</p>
+      )}
+      {!!needs.optional?.length && (
+        <div className="mt-4">
+          <h3 className="text-sm font-semibold">Optional</h3>
+          <p className="text-xs text-muted">Not checked. Leaving these out never sends a post back.</p>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {needs.optional.map((x) => (
+              <li key={x} className="flex gap-2.5">
+                <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-ink/40" aria-hidden />
+                {x}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="mt-5">
         <label htmlFor="draft-check" className="text-sm font-semibold">

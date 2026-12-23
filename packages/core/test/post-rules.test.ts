@@ -60,6 +60,14 @@ describe("post rules", () => {
     expect(keys(`${GOOD} Read notrialo.io and fakerialo.io/x.`, link)).toEqual(["link"]);
   });
 
+  it("optional suggestions are never checked", () => {
+    const needs = parsePostNeeds({ optional: ["Quote a post from @RialoHQ"], minWords: 40 }, ["@RialoHQ"]);
+    expect(needs.optional).toEqual(["Quote a post from @RialoHQ"]);
+    expect(needsChecklist(needs).map((n) => n.kind)).toEqual(["mention", "length"]);
+    expect(checkPostRules({ text: GOOD }, needs).some((r) => r.key === "quote")).toBe(false);
+    expect(rulesForJudges(needs)).toMatch(/Optional \(a post without these must not lose points/);
+  });
+
   it("lists the checklist and the judges' rules", () => {
     const needs = parsePostNeeds({ quoteFrom: "RialoHQ", link: "rialo.io", media: true, minWords: 50 }, ["@RialoHQ"]);
     expect(needsChecklist(needs).map((n) => n.kind)).toEqual(["quote", "mention", "link", "media", "length"]);

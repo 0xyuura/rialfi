@@ -190,10 +190,10 @@ Explain why every update carrying its own proof matters more than raw speed.`,
 Explain how **Stake-for-Service** turns staking yield into service credits, then design one app that keeps itself running on those credits.
 
 Follow the loop: stake, routing fraction, ServicePaymaster, credits, providers paid in RLO.`,
-    checklist: ["Mention @RialoHQ", "The full loop in order", "One app that funds itself", "Say what the routing fraction controls"],
+    checklist: ["Mention @RialoHQ", "The full loop in order", "One app that funds itself", "Say what the routing fraction controls", "Optional: quote a post from @RialoHQ"],
     keyPoints: ["Principal, validator and routing fraction", "The ServicePaymaster minting credits backed 1:1 by RLO payouts", "One concrete app: gasless onboarding, a self-funding contract or sponsored gas"],
     mustMention: ["@RialoHQ"],
-    postNeeds: { quoteFrom: "@RialoHQ", minWords: 40 } as PostNeeds,
+    postNeeds: { minWords: 40, optional: ["Quote a post from @RialoHQ"] } as PostNeeds,
     avoid: ["Calling SfS extra yield or a way to earn more", ...COMMON_AVOID],
     example:
       "Airline miles, but for gas. On @RialoHQ you stake RLO and route, say, 20% of the yield to the ServicePaymaster. It mints credits that pay your contract's gas and scheduled runs. No top-ups, and the validators doing the work still get paid in RLO.",
