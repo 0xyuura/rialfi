@@ -37,3 +37,5 @@ Run `pnpm typecheck`, `pnpm --filter @rialfi/api exec vitest run test/discovery.
 ## Free draft scoring
 
 On the campaign brief, Check your draft runs a local heuristic with the campaign rules and the offline evaluator's neutral bias. A failed gate, rule, repeated passage or near-copy of the campaign example scores zero. Passing estimates normalize the existing depth and technical weights to 100. This is a writing aid. It cannot verify claims, detect all plagiarism, inspect media, or infer engagement. The example check only covers the campaign example when one is provided. Drafts do not enter the submission pipeline, settle tokens or affect standings. No AI credentials or demo mode are needed.
+
+For the ten seeded campaigns, the draft check asks for at least two distinct topic signals. Technical detail averages the neutral technical estimate with coverage of four topic concepts. Matching includes common English and Indonesian terms. This is keyword matching, so paraphrases can be missed and wrong claims can still pass.
