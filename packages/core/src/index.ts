@@ -13,3 +13,4 @@ export * from "./adapters/index";
 export * from "./abis";
 export * from "./wallet-rep";
 export * from "./post-rules";
+export { evaluateHeuristics } from "./heuristic";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { HOUSE_RULES, MIN_WORDS, checkPostRules, needsChecklist, wordCount, type PostNeeds as Needs } from "@rialfi/core/client";
+import { HOUSE_RULES, MIN_WORDS, previewDraft, checkPostRules, needsChecklist, wordCount, type PostNeeds as Needs } from "@rialfi/core/client";
 import { Card, PanelHead, cx, fieldCls } from "./ui";
 
 type Kind = ReturnType<typeof needsChecklist>[number]["kind"];
@@ -51,10 +51,14 @@ function Mark({ state }: { state: "ok" | "fail" | "open" }) {
  * "Your post needs": what this campaign asks every post to include, the house rules, and a draft checker that
  * runs the same rules the submit step runs, so a writer finds out before posting, not after paying.
  */
-export function PostNeeds({ needs, alsoDo = [], avoid = [] }: { needs: Needs; alsoDo?: string[]; avoid?: string[] }) {
+export function PostNeeds({ needs, alsoDo = [], avoid = [], knowledge, example }: { needs: Needs; knowledge?: string; example?: string | null; alsoDo?: string[]; avoid?: string[] }) {
   const [draft, setDraft] = useState("");
   const [quoting, setQuoting] = useState(false);
   const [media, setMedia] = useState(false);
+  const estimate = useMemo(
+    () => knowledge ? previewDraft({ text: draft, needs, knowledge, example, media, quoting }) : null,
+    [draft, needs, knowledge, example, media, quoting],
+  );
   const items = needsChecklist(needs);
   const written = draft.trim().length > 0;
 
@@ -126,12 +130,32 @@ export function PostNeeds({ needs, alsoDo = [], avoid = [] }: { needs: Needs; al
         <label htmlFor="draft-check" className="text-sm font-semibold">
           Check your draft
         </label>
-        <p className="text-xs text-muted">Paste it before you post. Nothing is sent anywhere.</p>
-        <textarea id="draft-check" value={draft} onChange={(e) => setDraft(e.target.value)} rows={6} placeholder="Your post, as you will publish it on X" className={cx(fieldCls, "mt-2 py-2.5 text-sm leading-relaxed")} />
+        <p className="text-xs text-muted">{knowledge ? "Free heuristic score as you type. Your draft stays in this browser." : "Paste it before you post. Nothing is sent anywhere."}</p>
+        <textarea id="draft-check" maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} rows={6} placeholder="Your post, as you will publish it on X" className={cx(fieldCls, "mt-2 py-2.5 text-sm leading-relaxed")} />
+        {estimate && (
+          <section aria-label="Heuristic draft score" className="mt-3 rounded-[var(--radius-control)] border border-line bg-sunken/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Heuristic score</h3>
+              <output className={cx("num text-xl font-semibold", estimate.passed ? "text-teal" : "text-amber")}>{estimate.score}/100</output>
+            </div>
+            {estimate.passed ? (
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {([["Depth", estimate.depth], ["Technical detail", estimate.technical]] as const).map(([label, value]) => (
+                  <div key={label}>
+                    <div className="flex flex-wrap justify-between gap-1 text-xs"><span>{label}</span><span className="num">{value}/5</span></div>
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-line"><div className="h-full bg-teal" style={{ width: (value * 20) + "%" }} /></div>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-1 text-xs font-medium text-amber">Revise to unlock a score.</p>}
+            {estimate.notes.map((note) => <p key={note} className="mt-2 text-sm">{note}</p>)}
+            <p className="mt-3 text-xs leading-relaxed text-muted">Rule-based text estimate only. No AI, fees, rewards or ranking. Facts, media quality and engagement are not verified.</p>
+          </section>
+        )}
         {written && (
           <div aria-live="polite" className="mt-3 text-sm">
             {broken.length === 0 && met === items.length ? (
-              <p className="font-medium text-teal">Every need is met and no house rule is broken.</p>
+              <p className="font-medium text-teal">Campaign checklist complete.</p>
             ) : (
               <ul className="space-y-1.5">
                 {results

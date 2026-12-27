@@ -33,3 +33,7 @@ Use the existing admin credential from a trusted server. Never include it in the
 ## Verification
 
 Run `pnpm typecheck`, `pnpm --filter @rialfi/api exec vitest run test/discovery.test.ts` and `pnpm --filter @rialfi/web build`. The focused test suite stubs provider calls. Configure a separate database and testnet credentials before enabling a Vercel preview of this branch. Its automatic deployment is disabled because the linked preview configuration shares production database settings and the hosted build also runs migrations and seeding.
+
+## Free draft scoring
+
+On the campaign brief, Check your draft runs a local heuristic with the campaign rules and the offline evaluator's neutral bias. A failed gate, rule, repeated passage or near-copy of the campaign example scores zero. Passing estimates normalize the existing depth and technical weights to 100. This is a writing aid. It cannot verify claims, detect all plagiarism, inspect media, or infer engagement. The example check only covers the campaign example when one is provided. Drafts do not enter the submission pipeline, settle tokens or affect standings. No AI credentials or demo mode are needed.
