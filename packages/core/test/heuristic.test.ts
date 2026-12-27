@@ -60,3 +60,10 @@ for (const [topic, phrase] of Object.entries(examples)) {
     assert.ok(previewDraft({ ...input, topic, text: phrase + ". " + prose })?.passed);
   });
 }
+
+test("a list of product names and generic identity terms does not explain REX", () => {
+  for (const prefix of ["Rialo offers REX, identity and agents.", "Rialo makes identity verifiable."]) {
+    const draft = { ...input, topic: "meet-rex", text: prefix + " " + text };
+    assert.equal(previewDraft(draft)?.score, 0);
+  }
+});

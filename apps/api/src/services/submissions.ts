@@ -1,3 +1,4 @@
+import { ACTIVE_STATUSES, checkOriginality } from "./originality";
 import { requirePanel } from "../evaluators/index";
 import {
   AdapterError,
@@ -62,7 +63,6 @@ interface Check {
 }
 
 const MAX_POST_AGE_DAYS = 14;
-const ACTIVE_STATUSES = "('pending_fetch','evaluating','escalated','scored','gate_failed','disputed','finalized')";
 
 export async function snapshot(ctx: Ctx, url: string, identityUserId: string | null, handle: string | null, demo?: DemoContent): Promise<CanonicalPost> {
   const found = detectPlatform(ctx.adapters, url);
@@ -140,14 +140,9 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   ]);
 
   const embedding = await ctx.embed(post.text);
-  const nearest = await one<{ sim: number }>(
-    ctx.db,
-    `SELECT 1 - (embedding <=> $1::vector) AS sim FROM submissions
-     WHERE embedding IS NOT NULL AND status IN ${ACTIVE_STATUSES} AND NOT (platform=$2 AND external_post_id=$3)
-     ORDER BY embedding <=> $1::vector LIMIT 1`,
-    [toVector(embedding), platform, post.externalPostId],
-  );
-  const duplicateSimilarity = Math.max(0, Number(nearest?.sim ?? 0));
+  const candidate = { creator: s.creatorId, text: post.text, platform, externalId: post.externalPostId, embedding, demo: Boolean(input.demoContent) };
+  const originality = await checkOriginality(ctx.db, candidate);
+  const duplicateSimilarity = originality.similarity;
 
   // A flat fee per post, no vouchers, no escrow deposit. On chain the fee is a transfer from the wallet.
   const points = true;
@@ -173,7 +168,7 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
       label: "Not submitted before",
       ok: !existing || (existing.status === "rate_limited" && existing.creator_id === s.creatorId),
     },
-    { key: "duplicate", label: "Not a copy of another post (under 88% similar)", ok: !isDuplicate(duplicateSimilarity), detail: `closest match ${(duplicateSimilarity * 100).toFixed(1)}%` },
+    { key: "duplicate", label: "Below the similarity and passage overlap limit", ok: !originality.blocked, detail: originality.detail },
     { key: "quota", label: `Within limits: ${quota.dailyUsed} of ${quota.dailyMax} today, ${quota.weeklyUsed} of ${quota.weeklyMax} this week`, ok: quota.allowed },
   ];
   if (campaign) {
@@ -212,11 +207,12 @@ async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
   });
 
   const warnings: string[] = [];
+  if (!originality.blocked && originality.coverage >= 0.65) warnings.push(originality.detail + " Credit sources and add independent analysis.");
   if (looksLikePromptInjection(post.text)) warnings.push(`The post contains text that reads like an instruction to an AI. The judges treat that as a violation and the ${points ? "fee is not refunded" : "deposit can be lost"}.`);
   if (!post.hasOriginalMedia) warnings.push("Without an original image or diagram, the original media score will be 0. A screenshot of something you built or a diagram you drew helps.");
 
   const failed = checks.find((c) => !c.ok);
-  return { platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, rules, warnings, failed, existing, today, points, feeAtto, balanceAtto, onchain };
+  return { candidate, platform, post, embedding, identity, campaign, quota, duplicateSimilarity, quote, checks, rules, warnings, failed, existing, today, points, feeAtto, balanceAtto, onchain };
 }
 
 export async function preflight(ctx: Ctx, s: Session, input: SubmitInput) {
@@ -290,6 +286,11 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
   const paidTx = r.onchain ? await verifyRloPayment(ctx, s.address, input.txHash, r.feeAtto, "submission fee") : null;
 
   const id = await tx(ctx.db, async (c) => {
+    // Different creators can pass preflight together. Serialize only the final database
+    // check and insert. No RPC or model requests run under this lock.
+    await c.query("SELECT pg_advisory_xact_lock(64712, 1)");
+    const latest = await checkOriginality(c, r.candidate);
+    if (latest.blocked) throw new ApiError(409, "CHECK_DUPLICATE", latest.detail + " The previous preflight is stale. Any unused fee transfer can be reused.");
     // One submission at a time per creator, so parallel requests cannot slip past the daily and weekly limits.
     await c.query("SELECT 1 FROM creators WHERE id=$1 FOR UPDATE", [s.creatorId]);
     const recount = await many<{ d: string }>(
@@ -312,7 +313,7 @@ export async function createSubmission(ctx: Ctx, s: Session, input: SubmitInput)
         JSON.stringify(r.post.mediaUrls),
         r.post.hasOriginalMedia,
         toVector(r.embedding),
-        r.duplicateSimilarity.toFixed(4),
+        latest.similarity.toFixed(4),
         r.post.engagement.likes,
         r.post.engagement.reposts,
         r.post.engagement.replies,
