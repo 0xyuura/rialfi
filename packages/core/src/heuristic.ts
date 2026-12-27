@@ -144,7 +144,9 @@ export function previewDraft({ text, knowledge, topic, needs, example, quoting, 
   const rubric = topics.get(topic ?? "");
   const covered = rubric?.[1].filter((pattern) => pattern.test(prose)).length ?? 0;
   if (!gates.g_alignment || (!rubric && !genericTopic)) notes.push("Explain a Rialo feature in your own words and avoid tag spam.");
-  if (rubric && covered < 2) notes.push("Connect your example to " + rubric[0] + ".");
+  // A list of technologies or generic identity/security prose is not a REX explanation.
+  const minimum = topic === "meet-rex" ? 3 : 2;
+  if (rubric && covered < minimum) notes.push("Connect your example to " + rubric[0] + ".");
   if (slop_flags.includes("PROMPT_INJECTION")) notes.push("Remove instructions directed at the judges.");
   if (slop_flags.includes("FACTUAL_ERROR")) notes.push("Remove price predictions and promises of returns.");
   if (slop_flags.includes("AI_BOILERPLATE")) notes.push("Replace generic phrases with your own observations.");

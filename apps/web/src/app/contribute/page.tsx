@@ -109,7 +109,7 @@ function Submission({ handle }: { handle: string }) {
             />
           </Field>
           <p className="text-xs leading-relaxed text-muted">
-            Approved entries publish your handle, title, explanation and link. Only submit public work you own. No points are awarded
+            Approved entries publish your handle, title, explanation and link. We compare descriptions and evidence links across accounts. Credit collaborators and explain your part. No points are awarded
             automatically.
           </p>
           {error && <Notice tone="red">{error}</Notice>}

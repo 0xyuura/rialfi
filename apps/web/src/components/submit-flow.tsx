@@ -82,7 +82,7 @@ function blockText(pf: Preflight): string {
     case "new":
       return "You already submitted this post";
     case "duplicate":
-      return `It is too close to a post already submitted on RialFi (${(pf.duplicateSimilarity * 100).toFixed(1)}% similar, the limit is 88%)`;
+      return (c?.detail ?? "Too close to a prior submission.") + " The limit is 88%. Add your own explanation.";
     case "quota":
       return `You reached the limit: ${pf.quota.dailyUsed} of ${pf.quota.dailyMax} today, ${pf.quota.weeklyUsed} of ${pf.quota.weeklyMax} this week`;
     case "balance":
@@ -214,6 +214,12 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
         txHash = (key && (sessionStorage.getItem(key) as Hex | null)) || undefined;
         if (!txHash) {
           setBusy(`Confirm the ${rlo(fee)} transfer in your wallet…`);
+          const refreshed = await api<Preflight>("/v1/submissions/preflight", { body });
+          if (!refreshed.eligible || refreshed.feeAtto !== pf.feeAtto || refreshed.payment?.treasury !== pf.payment.treasury || refreshed.payment?.token !== pf.payment.token || refreshed.payment?.chainId !== pf.payment.chainId || refreshed.preview.text !== pf.preview.text) {
+            setPf(refreshed);
+            setStep(2);
+            throw new Error("The checks or post changed. Review the updated result before paying.");
+          }
           const panel = await api<{panelMode:string}>("/v1/config",{auth:false});
           if (panel.panelMode !== "live") throw new Error("Live AI scoring is not available. No transfer was requested.");
           txHash = await w.write({ address: pf.payment.token, abi: RloTokenAbi, functionName: "transfer", args: [pf.payment.treasury, fee] });
