@@ -17,6 +17,7 @@ const DIM_WEIGHT: Record<string, number> = SCORING.qualWeights;
 
 /** "Why this score?" (blueprint §1.4): 4 gate lights, 3 quality bars, up to 3 concrete tips. */
 export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations?: SubmissionDetail["modelEvaluations"] }) {
+  const practice=evaluations?.some(e=>e.modelId.startsWith("heuristic-"));
   const [showModels, setShowModels] = useState(false);
   return (
     <div className="space-y-6">
@@ -88,7 +89,7 @@ export function ScoreExplainer({ ex, evaluations }: { ex: Explainer; evaluations
 
       {ex.panel && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          <span>{ex.panel.escalated ? `Scored by ${ex.panel.models} AI judges after the first three disagreed` : `Scored by ${ex.panel.models} AI judges, median taken`}</span>
+          <span>{practice ? "Practice score from local rules" : ex.panel.escalated ? `Scored by ${ex.panel.models} AI judges after the first three disagreed` : `Scored by ${ex.panel.models} AI judges, median taken`}</span>
           {evaluations && evaluations.length > 0 && (
             <button className="font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink" onClick={() => setShowModels((s) => !s)} aria-expanded={showModels}>
               {showModels ? "Hide each judge's scores" : "Show each judge's scores"}

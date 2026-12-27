@@ -160,7 +160,7 @@ const RETURN_TEXT: Record<string, { tone: "teal" | "amber" | "red"; text: string
   taken: { tone: "red", text: "That X account is already connected to another wallet. Disconnect it there first." },
   cooldown: { tone: "amber", text: "That X account changed wallets in the last 30 days. An X account can move to another wallet once every 30 days." },
   expired: { tone: "amber", text: "That sign-in had expired. Start again with Connect X." },
-  signedin: { tone: "teal", text: "Signed in with X. To sign or pay on-chain, your wallet asks when it is needed." },
+  signedin: { tone: "teal", text: "Signed in with X. You can share contributions now. On-chain actions require your wallet." },
   unlinked: { tone: "amber", text: "That X account is not linked to a RialFi wallet yet. Connect your wallet once, then sign in with X from your profile. After that, Continue with X signs you straight in." },
   failed: { tone: "red", text: "X did not finish the sign-in. Try again." },
   refused: { tone: "red", text: "X did not finish the sign-in. Try again." },

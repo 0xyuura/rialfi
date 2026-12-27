@@ -68,7 +68,7 @@ const RUBRIC: Array<{ t: string; d: ReactNode }> = [
   },
   {
     t: "Judges",
-    d: <>Three different AI models score the post separately and the median counts. If they disagree by more than {SCORING.escalationSpread} points, two more models score it.</>,
+    d: <>In live mode, three different AI models score the post separately and the median counts. If they disagree by more than {SCORING.escalationSpread} points, two more models score it.</>,
   },
 ];
 

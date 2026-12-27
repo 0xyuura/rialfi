@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import { getAddress, isAddress, verifyMessage } from "viem";
+import {linkIdentity,X_OAUTH} from "./identities";
+import { getAddress, isAddress, verifyMessage,keccak256,toHex } from "viem";
 import { createSiweMessage, parseSiweMessage, validateSiweMessage } from "viem/siwe";
 import type { Hex } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
@@ -61,7 +62,11 @@ export function signInSite(ctx: Ctx, req: ReqLike): string {
 
 const chainIdOf = (ctx: Ctx) => ctx.chain.deployment?.chainId ?? 1;
 
-export async function createNonce(ctx: Ctx, rawAddress: string, site: string) {
+const statementFor = (member?:{id:string;handle:string}|null) => member
+  ? `Link this wallet to RialFi X account @${member.handle} (X ID ${member.id}). That account can sign in to RialFi for this wallet. No funds will move.`
+  : STATEMENT;
+
+export async function createNonce(ctx: Ctx, rawAddress: string, site: string, member?:{id:string;handle:string}|null) {
   if (!isAddress(rawAddress)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
   const address = getAddress(rawAddress);
   const now = ctx.now();
@@ -79,7 +84,7 @@ export async function createNonce(ctx: Ctx, rawAddress: string, site: string) {
     uri: url.origin,
     nonce,
     version: "1",
-    statement: STATEMENT,
+    statement: statementFor(member),
     issuedAt: now,
     expirationTime: expiresAt,
   });
@@ -98,7 +103,7 @@ export function deviceLabel(ua: string | undefined): string | null {
   return [browser ?? "A browser", os].filter(Boolean).join(" on ").slice(0, 80);
 }
 
-export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, signature: Hex, site: string, device: string | null) {
+export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, signature: Hex, site: string, device: string | null, member?:{id:string;handle:string}|null) {
   if (!isAddress(rawAddress)) throw new ApiError(400, "INVALID_ADDRESS", "wallet address is not valid");
   if (typeof signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signature)) throw new ApiError(400, "BAD_SIGNATURE", "wallet signature is not valid");
   const address = getAddress(rawAddress);
@@ -109,6 +114,7 @@ export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, s
   const host = new URL(site).host;
   if (row.domain && row.domain !== host) throw new ApiError(401, "WRONG_SITE", "this sign-in request was made for another site");
   const parsed = parseSiweMessage(row.message);
+  if (parsed.statement !== statementFor(member)) throw new ApiError(401,"WRONG_SESSION","Your sign-in changed. Please sign again.");
   if (!validateSiweMessage({ message: parsed, address, domain: host, nonce: String(nonce), time: ctx.now() })) throw new ApiError(401, "NONCE_INVALID", "sign-in request expired, try again");
   const ok = await verifyMessage({ address, message: row.message, signature }).catch(() => false);
   if (!ok) throw new ApiError(401, "BAD_SIGNATURE", "wallet signature is not valid");
@@ -126,6 +132,11 @@ export async function verifyLogin(ctx: Ctx, rawAddress: string, nonce: string, s
       [address],
     );
     await c.query("INSERT INTO creator_streaks(creator_id) VALUES ($1) ON CONFLICT DO NOTHING", [cr!.id]);
+    // The wallet signature, first X link, welcome grant and session are one transaction.
+    if(member)await linkIdentity(ctx,cr!.id,address,"x_manual",{
+      platformUserId:member.id,handle:member.handle,proofMethod:X_OAUTH,
+      displayName:member.handle,evidenceHash:keccak256(toHex(`x_oauth2:${member.id}:${nonce}`))
+    },c);
     const s = await one<{ id: string }>(c, "INSERT INTO auth_sessions(creator_id, rialo_address, device, expires_at) VALUES ($1,$2,$3,$4) RETURNING id", [cr!.id, address, device, expiresAt]);
     return { creator: cr!, sessionId: s!.id };
   });

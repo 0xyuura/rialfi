@@ -25,7 +25,7 @@ import { boostForScoring } from "./wallet-rep";
 import { recordFromSubmission } from "./engagements";
 import type { Ctx } from "../context";
 import { many, one, tx, type Queryable } from "../db";
-import type { Evaluator } from "../evaluators/index";
+import { requirePanel, scoringReady, type Evaluator } from "../evaluators/index";
 
 const MAX_ATTEMPTS = 5;
 const LOCK_MS = 3 * 60_000;
@@ -117,15 +117,24 @@ export function scoreFromPanel(agg: PanelResult, eng: { likes: number; reposts: 
 
 /** Round 1 (3 models) + optional round 2 (+2 models → 5-model median). `forceFive` is used for disputes. */
 export async function runPanel(ctx: Ctx, s: Row, opts: { forceFive?: boolean; onEscalate?: (reasons: string[]) => Promise<void> } = {}) {
+  await requirePanel(ctx.panel);
   const payload = payloadFor(ctx, s);
   const id = s.id as string;
-  const r1 = await evaluateAll(ctx.panel.round1, SYSTEM_PROMPT, payload);
+  const evaluate = async (judges:Evaluator[])=>{
+    try { return await evaluateAll(judges,SYSTEM_PROMPT,payload); }
+    catch(error){
+      // Pause new fee preflights on this instance during upstream failures.
+      if(ctx.panel.mode==="live")ctx.panel.retryAt=Date.now()+60000;
+      throw error;
+    }
+  };
+  const r1 = await evaluate(ctx.panel.round1);
   await storeEvals(ctx.db, id, opts.forceFive ? 3 : 1, r1);
   let agg = aggregatePanel(asEvals(r1), { allowEscalation: true });
   const escalationReasons = opts.forceFive ? ["DISPUTE_REEVALUATION", ...agg.escalationReasons] : agg.escalationReasons;
   if (agg.escalate || opts.forceFive) {
     await opts.onEscalate?.(escalationReasons);
-    const r2 = await evaluateAll(ctx.panel.escalation, SYSTEM_PROMPT, payload);
+    const r2 = await evaluate(ctx.panel.escalation);
     await storeEvals(ctx.db, id, opts.forceFive ? 3 : 2, r2);
     agg = aggregatePanel([...asEvals(r1), ...asEvals(r2)], { allowEscalation: false });
   }
@@ -163,7 +172,7 @@ export async function processSubmission(ctx: Ctx, id: string) {
       `UPDATE submissions SET status=$2, gate_scores=$3, m_gate=$4, q_qual=$5, q_eng=$6, reply_quality=$7, final_points=$8,
          ep_score=$9, tq_score=$10, me_score=$11, slop_flags=$12, escalation_reasons=$13, quality_spread=$14, scored_at=$17,
          deposit_status=CASE WHEN deposit_status='held' THEN $15 ELSE deposit_status END, settle_tx_hash=$16, eval_error=NULL, eval_locked_until=NULL,
-         base_points=$18, wallet_boost=$19
+         base_points=$18, wallet_boost=$19, scoring_mode=$20
        WHERE id=$1`,
       [
         id,
@@ -185,6 +194,7 @@ export async function processSubmission(ctx: Ctx, id: string) {
         ctx.now(),
         sc.points.toFixed(4),
         boost.toFixed(2),
+        ctx.panel.mode,
       ],
     );
     if (deposit > 0n && s.deposit_status === "held") {
@@ -225,7 +235,7 @@ export async function claimDue(ctx: Ctx, limit = 4): Promise<string[]> {
 }
 
 export async function runWorkerOnce(ctx: Ctx, log: (m: string) => void = () => {}) {
-  const ids = await claimDue(ctx);
+  const ids = await scoringReady(ctx.panel) ? await claimDue(ctx, process.env.VERCEL ? 1 : 4) : [];
   const results = [];
   for (const id of ids) {
     try {

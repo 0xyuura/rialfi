@@ -166,10 +166,11 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
   }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!w.ready) return null;
+  if (!result && (!w.config || w.config.panelMode === "unavailable")) return <Notice tone="amber">{w.config ? "AI scoring is paused. You can check your draft or share a project in Contributions." : "Checking scoring availability…"}</Notice>;
   if (!w.address)
     return (
       <Card className="max-w-3xl">
-        <PanelHead title="Submit your post">Your wallet is your RialFi account. Connect it, then paste the link to your post on X.</PanelHead>
+        <PanelHead title="Submit your post">Link X and a wallet to submit a paid post. You can contribute a project with X alone.</PanelHead>
         <ul className="mt-4 space-y-2 text-sm text-muted">
           <li>
             {onchain
@@ -177,7 +178,7 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
               : `Signing in with X adds ${rlo(RLO_BALANCE.welcomeGrant)} to your balance.`}
           </li>
           <li>Each post costs {rlo(RLO_BALANCE.submitFee)}. Checks run first, so duplicates and posts over the limit of {SCORING.quotas.dailyMax} a day cost nothing.</li>
-          <li>Three AI judges score it and you see the reason for every point.</li>
+          <li>The panel scores your post and explains the result.</li>
         </ul>
         <Button className="mt-6" arrow onClick={() => openWalletDialog()}>
           Connect wallet
@@ -213,6 +214,8 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
         txHash = (key && (sessionStorage.getItem(key) as Hex | null)) || undefined;
         if (!txHash) {
           setBusy(`Confirm the ${rlo(fee)} transfer in your wallet…`);
+          const panel = await api<{panelMode:string}>("/v1/config",{auth:false});
+          if (panel.panelMode !== "live") throw new Error("Live AI scoring is not available. No transfer was requested.");
           txHash = await w.write({ address: pf.payment.token, abi: RloTokenAbi, functionName: "transfer", args: [pf.payment.treasury, fee] });
           if (key) sessionStorage.setItem(key, txHash);
         }
@@ -273,7 +276,7 @@ export function SubmitFlow({ campaign: target }: { campaign: SubmitCampaign }) {
           {pending && (
             <p className="mt-4 flex items-center gap-3 text-sm text-muted">
               <Spinner className="text-ink" />
-              {status === "escalated" ? "The first three judges disagreed, so two more are scoring it." : "Three AI judges are scoring it separately. This usually takes under 20 seconds."}
+              {status === "escalated" ? "The first three judges disagreed, so two more are scoring it." : "Your post is being evaluated. You can also check its status from your profile."}
             </p>
           )}
           {detail && !pending && (

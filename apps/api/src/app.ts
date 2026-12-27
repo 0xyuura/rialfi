@@ -1,3 +1,5 @@
+import * as community from "./services/community";
+import {explore,mindshare} from "./services/discovery";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -5,7 +7,7 @@ import { ENABLED_PLATFORMS, RLO_BALANCE, RLO_CONFIG, SMART_ENGAGEMENT, TIERS, ty
 import { ApiError, createEmbedder, defaultAdapters, type Ctx } from "./context";
 import { ChainError, createChain } from "./chain";
 import { createDb, one } from "./db";
-import { createPanel } from "./evaluators/index";
+import { createPanel, scoringReady } from "./evaluators/index";
 import type { Config } from "./config";
 import { createNonce, deviceLabel, listSessions, revokeAllSessions, revokeSession, sessionCookie, sessionFromRequest, signInSite, verifyLogin, type ReqLike, type Session } from "./services/auth";
 import { disconnectX, listIdentities } from "./services/identities";
@@ -64,7 +66,7 @@ export function createApp(ctx: Ctx) {
     return s;
   };
   const admin = (c: Context) => {
-    if (c.req.header("x-admin-token") !== ctx.cfg.adminToken) throw new ApiError(401, "ADMIN_ONLY", "admin token required");
+    if (!ctx.cfg.adminToken || (ctx.cfg.adminToken === "dev-admin" && !ctx.cfg.demoMode) || c.req.header("x-admin-token") !== ctx.cfg.adminToken) throw new ApiError(401, "ADMIN_ONLY", "admin token required");
   };
 
   // Postgres text cannot hold NUL characters: refuse them in the path and query up front.
@@ -105,7 +107,7 @@ export function createApp(ctx: Ctx) {
   });
 
   /** Public runtime config for the web app (modes, contracts, $RLO params). */
-  app.get("/v1/config", (c) =>
+  app.get("/v1/config", async (c) =>
     c.json({
       demoMode: ctx.cfg.demoMode,
       walletConnectProjectId: ctx.cfg.walletConnectProjectId,
@@ -113,7 +115,7 @@ export function createApp(ctx: Ctx) {
       // Without a chain, $RLO is the in-app balance kept in the ledger.
       rloMode: ctx.chain.enabled ? "onchain" : "balance",
       rloBalance: Object.fromEntries(Object.entries(RLO_BALANCE).map(([k, v]) => [k, typeof v === "bigint" ? v.toString() : v])),
-      panelMode: ctx.panel.mode,
+      panelMode: await scoringReady(ctx.panel) ? ctx.panel.mode : "unavailable",
       panelModels: [...ctx.panel.round1, ...ctx.panel.escalation].map((e) => ({ provider: e.provider, modelId: e.modelId })),
       faucet: ctx.cfg.faucetEnabled,
       chain: ctx.chain.deployment ? { ...ctx.chain.deployment, rpcUrl: ctx.cfg.rpcUrl, treasury: ctx.chain.treasury } : null,
@@ -127,11 +129,16 @@ export function createApp(ctx: Ctx) {
   /* auth: Sign-In with Ethereum, then an HttpOnly session cookie (see services/auth.ts) */
   app.post("/v1/auth/nonce", async (c) => {
     c.header("cache-control", "no-store");
-    return c.json(await createNonce(ctx, String((await body(c)).address ?? ""), signInSite(ctx, R(c))));
+    const b=await body(c);
+    const member=b.linkX===true ? await community.communitySession(ctx,R(c)) : null;
+    if(b.linkX===true && !member)throw new ApiError(401,"UNAUTHENTICATED","Sign in with X again.");
+    return c.json(await createNonce(ctx, String(b.address ?? ""), signInSite(ctx, R(c)),member));
   });
   app.post("/v1/auth/verify", async (c) => {
-    const b = await body<{ address: string; nonce: string; signature: Hex }>(c);
-    const r = await verifyLogin(ctx, String(b.address ?? ""), String(b.nonce ?? ""), b.signature, signInSite(ctx, R(c)), deviceLabel(c.req.header("user-agent")));
+    const b = await body<{ address: string; nonce: string; signature: Hex; linkX?:boolean }>(c);
+    const member=b.linkX===true ? await community.communitySession(ctx,R(c)) : null;
+    if(b.linkX===true && !member)throw new ApiError(401,"UNAUTHENTICATED","Sign in with X again.");
+    const r = await verifyLogin(ctx, String(b.address ?? ""), String(b.nonce ?? ""), b.signature, signInSite(ctx, R(c)), deviceLabel(c.req.header("user-agent")),member);
     c.header("set-cookie", sessionCookie(ctx, R(c), r.accessToken, Math.floor((r.expiresAt.getTime() - ctx.now().getTime()) / 1000)));
     c.header("cache-control", "no-store");
     // The browser keeps the session only in the HttpOnly cookie. API clients that ask for it get the token.
@@ -139,6 +146,7 @@ export function createApp(ctx: Ctx) {
     return c.json({ ...(bearer ? { accessToken: r.accessToken } : {}), expiresAt: r.expiresAt.toISOString(), creator: r.creator });
   });
   app.post("/v1/auth/logout", async (c) => {
+    await community.communitySession(ctx,R(c),true);
     const s = await auth(c).catch(() => null);
     if (s) await revokeSession(ctx, s, s.sessionId).catch(() => null);
     c.header("set-cookie", sessionCookie(ctx, R(c), "", 0));
@@ -205,7 +213,7 @@ export function createApp(ctx: Ctx) {
     c.header("cache-control", "no-store");
     return c.redirect(done.to, 302);
   });
-  /* Continue with X: sign in without a wallet session, for a creator whose wallet already holds the X account. */
+  /* X signs in an existing creator or starts a community account without a wallet. */
   app.post("/v1/auth/x/start", async (c) => {
     const site = signInSite(ctx, R(c));
     const b = await body<{ returnTo?: string }>(c).catch(() => ({}) as { returnTo?: string });
@@ -214,12 +222,32 @@ export function createApp(ctx: Ctx) {
   });
   /* Who the session cookie belongs to: how the page learns it was signed in by Continue with X. */
   app.get("/v1/auth/session", async (c) => {
+    c.header("cache-control","no-store");
+    const member = await community.communitySession(ctx,R(c));
+    if(member) return c.json({address:null,handle:member.handle});
     const s = await auth(c);
-    c.header("cache-control", "no-store");
     return c.json({ address: s.address, creatorId: s.creatorId });
   });
   app.get("/v1/identities", async (c) => c.json(await listIdentities(ctx, (await auth(c)).creatorId)));
   app.delete("/v1/identities/x", async (c) => c.json(await disconnectX(ctx, await auth(c))));
+
+  const member = async(c:Context)=>{
+    c.header("cache-control","private, no-store");
+    return await community.communitySession(ctx,R(c)) ?? community.linkedMember(ctx,await auth(c));
+  };
+  app.get("/v1/mindshare",async c=>c.json(await mindshare(ctx,c.req.query("window"))));
+  app.get("/v1/explore",async c=>c.json(await explore(ctx,c.req.query())));
+  app.get("/v1/contributions/mine",async c=>c.json(await community.mine(ctx,await member(c))));
+  app.post("/v1/contributions",async c=>c.json(await community.submitProof(ctx,await member(c),await body(c)),201));
+  app.get("/v1/admin/contributions",async c=>{
+    admin(c);
+    c.header("cache-control","no-store");
+    return c.json(await community.queue(ctx));
+  });
+  app.post("/v1/admin/contributions/:id",async c=>{
+    admin(c);
+    return c.json(await community.review(ctx,c.req.param("id"),await body(c)));
+  });
 
   /* creators */
   app.get("/v1/creators/me", async (c) => c.json(await me(ctx, await auth(c))));

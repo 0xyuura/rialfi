@@ -1,3 +1,4 @@
+import { requirePanel } from "../evaluators/index";
 import {
   AdapterError,
   PLATFORM_LABEL,
@@ -102,6 +103,7 @@ export async function snapshot(ctx: Ctx, url: string, identityUserId: string | n
 
 /** Shared pre-flight used by both the free preview and the real submit (blueprint §2.2 — before any $RLO tx). */
 async function runChecks(ctx: Ctx, s: Session, input: SubmitInput) {
+  await requirePanel(ctx.panel);
   const found = detectPlatform(ctx.adapters, input.url);
   if (!found) throw new ApiError(400, "INVALID_URL", X_ONLY_MESSAGE);
   const platform = found.adapter.platform as SocialPlatform;

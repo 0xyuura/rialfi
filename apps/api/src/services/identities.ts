@@ -1,6 +1,7 @@
 import { grantWelcome, onchainRlo } from "./rlo";
 import type { Hex, SocialPlatform } from "@rialfi/core";
 import { ApiError, type Ctx } from "../context";
+import type { PoolClient } from "pg";
 import { many, one, tx } from "../db";
 import { platformIdHash } from "../chain";
 import type { Session } from "./auth";
@@ -42,10 +43,14 @@ export async function nextWalletMove(ctx: Ctx, platform: SocialPlatform, platfor
  * Stores a proven account for a creator. One X account per creator: linking another retires the old one.
  * An account another wallet linked earlier without X sign-in gives way to the wallet that authorized it on X.
  */
-export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, platform: SocialPlatform, proof: LinkProof) {
+export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, platform: SocialPlatform, proof: LinkProof, linkTransaction?: PoolClient) {
   // One account, one link at a time: two wallets finishing Sign in with X for the same account are serialized.
-  const linked = await tx(ctx.db, async (c) => {
+  const persist = async (c:PoolClient) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`identity:${platform}:${proof.platformUserId}`]);
+    const owner=await one<{is_suspended:boolean}>(c,"SELECT is_suspended FROM creators WHERE id=$1 FOR UPDATE",[creatorId]);
+    if(!owner || owner.is_suspended)throw new ApiError(403,"SUSPENDED","Wallet not available.");
+    if(linkTransaction && await one(c,"SELECT 1 FROM social_identities WHERE creator_id=$1 AND platform=$2 AND is_active AND platform_user_id<>$3",[creatorId,platform,proof.platformUserId]))
+      throw new ApiError(409,"WALLET_TAKEN","This wallet already has another X account. Choose another wallet.");
     const taken = await one<{ id: string; creator_id: string; proof_method: string; is_active: boolean }>(
       c,
       "SELECT id, creator_id, proof_method, is_active FROM social_identities WHERE platform=$1 AND platform_user_id=$2",
@@ -120,15 +125,19 @@ export async function linkIdentity(ctx: Ctx, creatorId: string, address: Hex, pl
 
     if (!row) throw new ApiError(409, "ALREADY_CLAIMED", "this X account is already connected to another wallet");
 
+    if (proof.proofMethod===X_OAUTH) {
+      await c.query("DELETE FROM community_sessions WHERE member=$1",[proof.platformUserId]);
+      await c.query("UPDATE community_members SET handle=$2 WHERE x_id=$1",[proof.platformUserId,proof.handle]);
+    }
     // Wallet + X: the welcome $RLO (once per X account and per wallet).
     const welcomeAtto = proof.proofMethod === X_OAUTH ? await grantWelcome(c, creatorId, platform, proof.platformUserId, onchainRlo(ctx)) : 0n;
     return { row, idHash, welcomeAtto };
-  });
-  const { row, idHash, welcomeAtto } = linked;
+  };
+  const { row, idHash, welcomeAtto } = linkTransaction ? await persist(linkTransaction) : await tx(ctx.db,persist);
 
   let onchainCalldata: Hex | null = null;
   let attestation: Hex | null = null;
-  if (ctx.cfg.scorerKey && ctx.cfg.deployment) {
+  if (!linkTransaction && ctx.cfg.scorerKey && ctx.cfg.deployment) {
     const a = await ctx.chain.attestIdentity(address, platform, idHash, proof.evidenceHash);
     onchainCalldata = a.calldata;
     attestation = a.signature;
