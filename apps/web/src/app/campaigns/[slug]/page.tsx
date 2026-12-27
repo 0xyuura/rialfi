@@ -96,6 +96,16 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (window.location.hash === "#submit") setTab("submit");
   }, []);
+  const paused = w.config?.panelMode === "unavailable";
+  const openDraft = () => {
+    setTab("brief");
+    window.history.replaceState(null, "", "#draft-check");
+    requestAnimationFrame(() => {
+      const field = document.getElementById("draft-check");
+      field?.focus({ preventScroll: true });
+      field?.scrollIntoView({ block: "center" });
+    });
+  };
   const openSubmit = () => {
     setTab("submit");
     window.history.replaceState(null, "", "#submit");
@@ -164,8 +174,8 @@ export default function CampaignDetail() {
               Tiers follow the leaderboard. Score posts in a beginner campaign to climb it.
             </Notice>
           ) : (
-            <Button onClick={openSubmit} size="lg" arrow className="shrink-0">
-              Submit a post
+            <Button onClick={paused ? openDraft : openSubmit} size="lg" arrow className="shrink-0">
+              {paused ? "Check draft for free" : "Submit a post"}
             </Button>
           )}
         </div>
@@ -195,10 +205,10 @@ export default function CampaignDetail() {
                 <BriefParts c={c} />
               </div>
               <div className="space-y-6">
-                <PostNeeds needs={c.postNeeds ?? { mention: c.mustMention ?? [] }} avoid={c.avoid} />
+                <PostNeeds key={c.slug} knowledge={c.knowledgeBase || c.briefMarkdown} example={c.examplePost} needs={c.postNeeds ?? { mention: c.mustMention ?? [] }} avoid={c.avoid} />
                 <Card>
                   <PanelHead title="How to take part" />
-                  <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
+                  {paused ? <p className="mt-3 text-sm">Live AI scoring is paused. Check your draft here for free or <Link className="underline" href="/contribute">submit proof of contribution</Link>.</p> : <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">
                     <li>Write the post on X with everything under Your post needs, and check the draft there.</li>
                     <li>Copy the link to the post.</li>
                     <li>
@@ -212,7 +222,7 @@ export default function CampaignDetail() {
                       )}
                       . Automatic checks run before anything is charged.
                     </li>
-                  </ol>
+                  </ol>}
                 </Card>
                 {c.gate && (
                   <Card>
@@ -239,7 +249,11 @@ export default function CampaignDetail() {
             </div>
           )}
 
-          {tab === "submit" && !locked && !closed && <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention, postNeeds: c.postNeeds }} />}
+          {tab === "submit" && !locked && !closed && (paused ? (
+            <Card><PanelHead title="AI scoring is paused">Check your text privately with the free heuristic score. Paid submissions are closed.</PanelHead>
+              <Button className="mt-4" onClick={openDraft}>Check draft for free</Button>
+            </Card>
+          ) : <SubmitFlow campaign={{ slug: c.slug, title: c.title, mustMention: c.mustMention, postNeeds: c.postNeeds }} />)}
 
           {tab === "rubric" && (
             <div className="grid gap-6 lg:grid-cols-2">
