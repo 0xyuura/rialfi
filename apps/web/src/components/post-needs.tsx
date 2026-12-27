@@ -77,7 +77,7 @@ export function PostNeeds({ needs, alsoDo = [], avoid = [] }: { needs: Needs; al
 
   return (
     <Card>
-      <PanelHead title="Your post needs" action={<span className="num text-xs text-muted">{met}/{items.length} met</span>}>
+      <PanelHead title="Your post needs" action={<span className="num text-xs text-muted">{written && (broken.length || met < items.length) ? "Needs revision · " : ""}{met}/{items.length} requirements met</span>}>
         Checked again when you submit. A post that misses one comes back before any fee.
       </PanelHead>
 

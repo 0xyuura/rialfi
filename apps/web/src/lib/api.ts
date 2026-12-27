@@ -69,7 +69,7 @@ export interface RuntimeConfig {
   rloMode: "onchain" | "balance";
   /** In-app balance rules: amounts in atto-$RLO, check-in reward range in whole $RLO. */
   rloBalance?: { welcomeGrant: string; checkinRewardMin: number; checkinRewardMax: number; submitFee: string };
-  panelMode: "live" | "heuristic";
+  panelMode: "live" | "heuristic" | "unavailable";
   panelModels: Array<{ provider: string; modelId: string }>;
   faucet: boolean;
   chain: (Record<string, string | number> & { chainId: number; rpcUrl: string | null }) | null;

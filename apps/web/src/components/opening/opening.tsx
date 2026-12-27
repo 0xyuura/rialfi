@@ -318,10 +318,10 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
             <h1 data-head className="text-[clamp(2rem,9.6vw,2.6rem)] font-semibold leading-[1.02] tracking-[-0.05em] sm:text-6xl lg:text-[76px] [@media(max-height:500px)]:text-5xl">
               <Words text="Get your posts about Rialo scored, with the reasons." />
             </h1>
-            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-[#a39f94] sm:mt-5 sm:text-lg">Paste a link to your post on X. Three AI judges score it and tell you why. Your points set your rank, your rank sets your tier.</p>
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-[#a39f94] sm:mt-5 sm:text-lg">Paste a link to your post on X. See the score and the reasons behind it. Your points set your rank, your rank sets your tier.</p>
             <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-8 sm:gap-3">
               <button onClick={onConnect} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#e8e3d5] px-4 text-sm font-medium sm:h-12 sm:px-5 sm:text-[15px] text-[#010101] transition-opacity hover:opacity-85">
-                Connect wallet <Arrow />
+                Get started <Arrow />
               </button>
               <Link href="/campaigns" className="inline-flex h-11 items-center rounded-full px-4 text-sm font-medium ring-1 sm:h-12 sm:px-5 sm:text-[15px] ring-inset ring-white/25 transition-colors hover:ring-white/50">
                 See open campaigns
@@ -379,7 +379,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
               <Words text="One board for everyone." />
             </h2>
             <p className="mt-4 hidden max-w-md text-[#a39f94] sm:block md:text-[17px] md:leading-relaxed">
-              Every ranked creator sits on the same leaderboard, synced every 6 hours. Your rank sets your tier. Connect a wallet with one signature and no fee, then sign in with X.
+              Every ranked creator sits on the same leaderboard, synced every 6 hours. Your rank sets your tier. Join with X or your wallet. Link both to enter the rankings.
             </p>
             <ul className="mt-5 flex max-w-md flex-wrap gap-x-4 gap-y-2 text-sm md:mt-6">
               {[...LADDER].reverse().map((t) => (
@@ -392,7 +392,7 @@ export function Opening({ status, ranking, onConnect }: { status: SnapshotStatus
             </ul>
             <div className="mt-6 flex flex-wrap gap-3 md:mt-7">
               <button onClick={onConnect} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#e8e3d5] px-4 text-sm font-medium sm:h-12 sm:px-5 sm:text-[15px] text-[#010101] transition-opacity hover:opacity-85">
-                Connect an EVM wallet <Arrow />
+                Get started <Arrow />
               </button>
               <button onClick={toScoring} className="hidden h-12 items-center rounded-full px-5 text-[15px] font-medium ring-1 ring-inset ring-white/25 transition-colors hover:ring-white/50 sm:inline-flex">
                 How scoring works

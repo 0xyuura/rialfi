@@ -125,7 +125,7 @@ function HowScoring() {
       fig: "3",
       body: (
         <p className="text-muted">
-          Three AI judges score the post and the median counts. Two more join when the first three are more than <span className="num text-ink">{SCORING.escalationSpread}</span> points apart.
+          In live mode, three AI judges score the post and the median counts. Two more join when the first three are more than <span className="num text-ink">{SCORING.escalationSpread}</span> points apart.
         </p>
       ),
     },
@@ -314,6 +314,7 @@ export default function Home() {
   const w = useWallet();
   const campaigns = useApi<C[]>("/v1/campaigns");
   if (!w.ready) return <Skeleton className="h-96" />;
+  if(w.xHandle)return <Card><h1 className="text-3xl font-semibold">Welcome, @{w.xHandle}</h1><p className="my-4 text-muted">Share your work now. Add a wallet from your profile when you need it.</p><div className="flex flex-wrap gap-2"><ButtonLink href="/explore">Explore</ButtonLink><ButtonLink href="/contribute" variant="secondary">Submit proof</ButtonLink><ButtonLink href="/profile" variant="secondary">Profile</ButtonLink></div></Card>;
   if (!w.address) return <Landing campaigns={campaigns.data} />;
   const me = w.me;
   if (!me) return <Skeleton className="h-96" />;

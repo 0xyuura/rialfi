@@ -8,11 +8,11 @@ import { EvaluatorError, OUTPUT_JSON_SCHEMA, type EvaluationRequest, type Evalua
 async function postJson(provider: string, url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
+    res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(45_000) });
   } catch (e) {
     throw new EvaluatorError(provider, `network: ${(e as Error).message}`);
   }
-  if (!res.ok) throw new EvaluatorError(provider, `HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status >= 500 || res.status === 429);
+  if (!res.ok) throw new EvaluatorError(provider, `HTTP ${res.status}`, res.status >= 500 || res.status === 429);
   return res.json();
 }
 
@@ -49,7 +49,7 @@ export class OpenAICompatibleEvaluator implements Evaluator {
   constructor(
     readonly provider: string,
     readonly modelId: string,
-    private readonly apiKey: string,
+    private readonly apiKey: string | (() => Promise<string>),
     private readonly baseUrl = "https://api.openai.com/v1",
   ) {}
 
@@ -58,7 +58,7 @@ export class OpenAICompatibleEvaluator implements Evaluator {
     const data = (await postJson(
       this.provider,
       `${this.baseUrl}/chat/completions`,
-      { authorization: `Bearer ${this.apiKey}` },
+      { authorization: `Bearer ${typeof this.apiKey === "function" ? await this.apiKey() : this.apiKey}` },
       {
         model: this.modelId,
         messages: [

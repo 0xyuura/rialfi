@@ -127,7 +127,8 @@ export async function confirmDeletion(ctx: Ctx, s: Session, nonce: string, signa
       `SELECT platform, platform_user_id, handle FROM social_identities WHERE creator_id=$1 AND is_active AND proof_method='${X_OAUTH}'`,
       [s.creatorId],
     );
-    for (const x of xs)
+    for (const x of xs) {
+      await c.query("DELETE FROM community_members WHERE x_id=$1",[x.platform_user_id]);
       await c.query("INSERT INTO identity_wallet_moves(platform, platform_user_id, from_creator_id, to_creator_id, moved_at, reason, from_address) VALUES ($1,$2,NULL,NULL,$3,'deleted',$4)", [
         x.platform,
         x.platform_user_id,
@@ -135,6 +136,7 @@ export async function confirmDeletion(ctx: Ctx, s: Session, nonce: string, signa
         s.address,
       ]);
 
+    }
     const mine = "SELECT id FROM submissions WHERE creator_id=$1";
     await c.query(`DELETE FROM disputes WHERE challenger_id=$1 OR submission_id IN (${mine})`, [s.creatorId]);
     // Other creators' ledger lines that point at these posts keep their amounts, without the link.

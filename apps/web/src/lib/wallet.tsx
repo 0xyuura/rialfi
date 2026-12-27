@@ -17,6 +17,7 @@ interface Session {
 }
 
 interface EthProvider {
+  providers?: EthProvider[];
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
   on?(event: string, fn: (...args: unknown[]) => void): void;
   removeListener?(event: string, fn: (...args: unknown[]) => void): void;
@@ -62,21 +63,31 @@ function useBrowserWallets(): BrowserWallet[] {
     const found = new Map<string, BrowserWallet>();
     const publish = () => {
       const all = [...found.values()];
-      if (!all.length && window.ethereum) all.push({ rdns: LEGACY_RDNS, name: "Browser wallet", icon: null, provider: window.ethereum });
+      const injected=window.ethereum;
+      const legacy=injected?.providers?.length ? injected.providers : injected ? [injected] : [];
+      for(const [index,provider] of legacy.entries()){
+        if(typeof provider?.request!=="function"||all.some(b=>b.provider===provider))continue;
+        all.push({rdns:legacy.length===1?LEGACY_RDNS:LEGACY_RDNS+"."+index,name:legacy.length===1?"Browser wallet":"Browser wallet "+(index+1),icon:null,provider});
+      }
       setList(all);
     };
     const onAnnounce = (e: Event) => {
-      const d = (e as CustomEvent<{ info: { rdns: string; name: string; icon: string }; provider: EthProvider }>).detail;
-      if (!d?.info?.rdns || !d.provider) return;
+      const d = (e as CustomEvent<{ info: { rdns: string; name: string; icon: string; uuid?:string }; provider: EthProvider }>).detail;
+      if (!d?.info?.rdns || typeof d.provider?.request!=="function" || [...found.values()].some(b=>b.provider===d.provider)) return;
       // Only data: image icons, never remote URLs, so a wallet cannot make the page load arbitrary content.
       const icon = typeof d.info.icon === "string" && d.info.icon.startsWith("data:image/") ? d.info.icon : null;
-      found.set(d.info.rdns, { rdns: d.info.rdns, name: d.info.name || d.info.rdns, icon, provider: d.provider });
+      const key=found.has(d.info.rdns) ? d.info.rdns+"#"+(d.info.uuid||found.size) : d.info.rdns;
+      found.set(key, { rdns: key, name: d.info.name || d.info.rdns, icon, provider: d.provider });
       publish();
     };
     window.addEventListener("eip6963:announceProvider", onAnnounce);
     window.dispatchEvent(new Event("eip6963:requestProvider"));
     publish();
-    return () => window.removeEventListener("eip6963:announceProvider", onAnnounce);
+    window.addEventListener("ethereum#initialized",publish);
+    return () => {
+      window.removeEventListener("ethereum#initialized",publish);
+      window.removeEventListener("eip6963:announceProvider",onAnnounce);
+    };
   }, []);
   return list;
 }
@@ -89,6 +100,7 @@ export interface WriteReq {
 }
 
 interface WalletCtx {
+  xHandle:string|null;
   config: RuntimeConfig | null;
   configError: string | null;
   address: Address | null;
@@ -155,6 +167,7 @@ export function walletError(e: unknown, chainId?: number | null): string {
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<RuntimeConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [xHandle,setXHandle]=useState<string|null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
@@ -166,35 +179,30 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const saveSession = useCallback((s: Session | null) => {
     setSession(s);
+    setXHandle(null);
     if (s) localStorage.setItem(SESSION_KEY, JSON.stringify({ address: s.address, kind: s.kind, rdns: s.rdns }));
     else localStorage.removeItem(SESSION_KEY);
     if (!s) setMe(null);
   }, []);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) {
-        const s = JSON.parse(raw) as Session & { token?: string };
-        // Older builds kept the session token here. It no longer works anywhere: drop it.
-        if (s.token) localStorage.setItem(SESSION_KEY, JSON.stringify({ address: s.address, kind: s.kind, rdns: s.rdns }));
-        setSession({ address: s.address, kind: s.kind, rdns: s.rdns });
-      }
-    } catch {
-      localStorage.removeItem(SESSION_KEY);
-    }
-    if (xSignedIn)
-      // Continue with X set the session cookie on the way back; ask the server whose it is.
-      api<{ address: Address }>("/v1/auth/session")
-        .then((r) => saveSession({ address: r.address, kind: "x" }))
-        .catch(() => undefined)
-        .finally(() => setReady(true));
-    else setReady(true);
+    let cancelled=false;
+    let saved:Session|null=null;
+    try { saved=JSON.parse(localStorage.getItem(SESSION_KEY)??"null") as Session|null; } catch { /* invalid cache */ }
+    api<{address:Address|null;handle?:string}>("/v1/auth/session")
+      .then(r=>{
+        if(cancelled)return;
+        if(!r.address){saveSession(null);setXHandle(r.handle??null);return;}
+        const old=!xSignedIn && saved?.address===r.address ? saved : null;
+        saveSession({address:r.address,kind:old?.kind??"x",rdns:old?.rdns});
+      })
+      .catch(()=>undefined)
+      .finally(()=>{if(!cancelled)setReady(true)});
     api<RuntimeConfig>("/v1/config", { auth: false })
       .then(setConfig)
       .catch((e: Error) => setConfigError(e.message));
     setUnauthorizedHandler(() => saveSession(null));
-    return () => setUnauthorizedHandler(null);
+    return () => { cancelled=true;setUnauthorizedHandler(null); };
   }, [saveSession, xSignedIn]);
 
   const refreshMe = useCallback(async () => {
@@ -268,18 +276,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const connect = useCallback(
     async (kind: Exclude<Kind, "x">, rdns?: string, opts?: { pick?: boolean }) => {
       const { client, account, address } = await walletClient(kind, false, rdns, true, opts?.pick);
-      const nonce = await api<{ nonce: string; message: string; domain: string }>("/v1/auth/nonce", { body: { address } });
+      const nonce = await api<{ nonce: string; message: string; domain: string }>("/v1/auth/nonce", { body: { address,linkX:!!xHandle } });
       // The API binds the request to the site it was made from; refuse anything else before the wallet sees it.
       if (nonce.domain !== window.location.host || !nonce.message.startsWith(`${window.location.host} wants you to sign in`)) throw new Error("This sign-in request is not for this site. Nothing was signed.");
+      if(xHandle && !nonce.message.includes(`Link this wallet to RialFi X account @${xHandle} (`)) throw new Error("The X account changed. Reload and try again.");
       const signature = await client.signMessage({ account, message: nonce.message });
-      await api("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature } });
+      await api("/v1/auth/verify", { body: { address, nonce: nonce.nonce, signature,linkX:!!xHandle } });
       saveSession({ address, kind, rdns: kind === "injected" ? rdns : undefined });
     },
-    [walletClient, saveSession],
+    [walletClient, saveSession,xHandle],
   );
 
   const signInWithX = useCallback(async () => {
-    const r = await api<{ authorizeUrl: string }>("/v1/auth/x/start", { body: { returnTo: window.location.pathname.startsWith("/u/") ? "/profile" : window.location.pathname } });
+    const r = await api<{ authorizeUrl: string }>("/v1/auth/x/start", { body: { returnTo: window.location.pathname.startsWith("/u/") || window.location.pathname==="/signup" ? "/profile" : window.location.pathname } });
     window.location.assign(r.authorizeUrl);
   }, []);
 
@@ -368,6 +377,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [session, publicClient, config]);
 
   const value: WalletCtx = {
+    xHandle,
     config,
     configError,
     address: session?.address ?? null,

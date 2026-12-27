@@ -4,6 +4,7 @@
  * A post can be appealed for 48 hours after it is scored. On chain, the appeal challenges the newest published snapshot
  * that includes the post; the next 6-hour sync publishes corrected standings under a new root.
  */
+import { requirePanel } from "../evaluators/index";
 import { spendRlo } from "./rlo";
 import { keccak256, stringToHex } from "viem";
 import { RLO_CONFIG, type Hex } from "@rialfi/core";
@@ -43,6 +44,7 @@ export function disputeWindow(s: Record<string, unknown>, now: Date) {
 }
 
 export async function openDispute(ctx: Ctx, sess: Session, body: OpenInput) {
+  await requirePanel(ctx.panel);
   if (typeof body.reasonCode !== "string" || !Object.hasOwn(REASON_CODES, body.reasonCode)) throw new ApiError(400, "INVALID_REASON", "unknown appeal reason");
   if (!isUuid(body.submissionId)) throw new ApiError(404, "NOT_FOUND", "submission not found");
   if (body.evidence !== undefined && typeof body.evidence !== "string") throw new ApiError(400, "EVIDENCE_REQUIRED", "explain the appeal in 10 to 2000 characters");

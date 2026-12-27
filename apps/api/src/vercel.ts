@@ -1,7 +1,6 @@
 /**
  * Serverless entry for Vercel: the Next.js app mounts this under /api (apps/web/src/app/api/[[...path]]/route.ts).
- * A hosted demo has no local chain, so unless the environment says otherwise it runs with demo snapshots,
- * the offline judges and a simulated $RLO ledger. Each of those is overridable with its env var.
+ * Hosted builds require a live scoring provider unless demo mode is explicitly enabled.
  * There is no background interval here: `kick()` runs one worker pass after each response, and the
  * worker claims rows with SKIP LOCKED, so parallel function instances never score a post twice.
  * Migrations run at build time (`pnpm db:migrate` in apps/web/vercel.json), not here.
@@ -17,7 +16,7 @@ import { rotateCampaigns } from "./services/rotation";
 import { processPayouts } from "./services/rlo";
 import { refreshStaleWalletReputations } from "./services/wallet-rep";
 
-const DEMO_DEFAULTS = { DEMO_MODE: "1", ALLOW_HEURISTIC_PANEL: "1", ALLOW_SIMULATED_RLO: "1", API_PATH_PREFIX: "/api" };
+const DEMO_DEFAULTS = { DEMO_MODE: "0", ALLOW_HEURISTIC_PANEL: "0", ALLOW_SIMULATED_RLO: "1", API_PATH_PREFIX: "/api" };
 
 type Booted = { ctx: Ctx; app: ReturnType<typeof createApp> };
 let booted: Promise<Booted> | null = null;

@@ -15,9 +15,10 @@ import { AccountDeletedNotice } from "./delete-account";
 import { Mark } from "./mark";
 import { WALLET_DIALOG_EVENT, openWalletDialog, type WalletDialogMode } from "@/lib/dialogs";
 
-/** Five navigation items. Posts are submitted from their campaign page, so there is no Submit item. */
+/** Discovery pages share a second navigation inside Explore. */
 const NAV = [
   { href: "/", label: "Home", icon: "M4 10.5 12 4l8 6.5V20H14.5v-5.5h-5V20H4z" },
+  { href: "/explore", label: "Explore", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M16 8l-2.5 5.5L8 16l2.5-5.5z" },
   { href: "/campaigns", label: "Campaigns", icon: "M4 5.5h16M4 12h16M4 18.5h10" },
   { href: "/leaderboard", label: "Leaderboard", icon: "M5 20v-6M12 20V5M19 20v-10" },
   { href: "/rewards", label: "Rewards", icon: "M4 9h16v4H4zM5.5 13v7h13v-7M12 9v11M12 9c-1.5-.2-4.5-1-4.5-3a1.8 1.8 0 0 1 3.2-1.1L12 9l1.3-4.1A1.8 1.8 0 0 1 16.5 6c0 2-3 2.8-4.5 3z" },
@@ -115,7 +116,7 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
   const option = "flex w-full items-center gap-3 rounded-[var(--radius-control)] border border-line p-3.5 text-left transition-[border-color,background-color] hover:border-ink/50 hover:bg-sunken/60 disabled:pointer-events-none disabled:opacity-50";
   const connecting = <span className="font-normal text-muted"> connecting…</span>;
   return (
-    <Modal open={open} onClose={onClose} title={switchFrom ? "Switch wallet" : "Connect a wallet"}>
+    <Modal open={open} onClose={onClose} title={switchFrom ? "Switch wallet" : w.xHandle ? "Link a wallet" : "Sign up or sign in"}>
       {switchFrom ? (
         <div className="space-y-2 text-sm text-muted">
           <p>
@@ -133,7 +134,7 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
           </p>
         </div>
       ) : (
-        <p className="text-sm text-muted">Your EVM wallet is your RialFi account. Connecting asks for one signature. It is not a transaction and costs nothing.</p>
+        <p className="text-sm text-muted">{w.xHandle ? `One signature links this wallet to @${w.xHandle}. You can then sign in with either account.` : "Start with X or choose your EVM wallet. Signing in is free."}</p>
       )}
       <div className="mt-5 space-y-2">
         {w.browserWallets.map((b) => (
@@ -173,7 +174,7 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
           </div>
         )}
       </div>
-      {!switchFrom && w.config?.xSignIn && (
+      {!switchFrom && !w.xHandle && w.config?.xSignIn && (
         <>
           <div className="my-4 flex items-center gap-3 text-xs text-faint" aria-hidden>
             <span className="h-px flex-1 bg-line" />
@@ -189,7 +190,7 @@ export function ConnectModal({ open, onClose, switchFrom }: { open: boolean; onC
                 Continue with X
                 {busy === "x" && connecting}
               </span>
-              <span className="block text-[13px] text-muted">For accounts that already linked X to their wallet. New here? Connect a wallet first.</span>
+              <span className="block text-[13px] text-muted">Create your account or sign in. Add a wallet later for on-chain actions.</span>
             </span>
           </button>
         </>
@@ -230,12 +231,13 @@ function WalletButton() {
     };
   }, [menu]);
   if (!w.ready) return <div className="h-9 w-32" />;
+  if(w.xHandle)return <Link href="/profile" className="max-w-28 truncate rounded-full bg-action px-3 py-2 text-xs text-action-ink">@{w.xHandle}</Link>;
   if (!w.address)
     return (
       <>
-        <Button size="sm" onClick={() => openWalletDialog()} aria-label="Connect wallet">
+        <Button size="sm" onClick={() => openWalletDialog()} aria-label="Sign up or sign in">
           <span>
-            Connect<span className="max-[380px]:hidden">&nbsp;wallet</span>
+            <span className="min-[500px]:hidden">Join</span><span className="max-[499px]:hidden">Sign in / Sign up</span>
           </span>
         </Button>
       </>
@@ -327,7 +329,7 @@ function WalletButton() {
 /** Shown only when the web app cannot reach the API, so a blank page is never left unexplained. */
 function ServerError() {
   const w = useWallet();
-  if (!w.configError) return null;
+  if (!w.configError) return w.config && w.config.panelMode!=="live" ? <div role="status" className="bg-sunken p-2 text-center text-xs">{w.config.panelMode==="heuristic"?"Practice mode. Scores use local rules and stay out of Explore.":"AI scoring is paused. Browsing and project contributions are open."}</div> : null;
   return (
     <div className="bg-red-soft text-red">
       <div className="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">Cannot reach the RialFi server: {w.configError}</div>
@@ -338,8 +340,8 @@ function ServerError() {
 /** The RialFi mark: two people joined head to head, inside the tile that holds them. Yours is ink, the other is teal. */
 
 const FOOT = [
-  { title: "Create", links: [["Campaigns", "/campaigns"], ["Leaderboard", "/leaderboard"]] },
-  { title: "You", links: [["Your profile", "/profile"], ["Rewards", "/rewards"]] },
+  { title: "Create", links: [["Explore", "/explore"],["Mindshare", "/mindshare"],["Contribute", "/contribute"],["Campaigns", "/campaigns"], ["Leaderboard", "/leaderboard"]] },
+  { title: "You", links: [["Sign up", "/signup"],["Your profile", "/profile"], ["Rewards", "/rewards"]] },
   {
     title: "Rialo",
     links: [
@@ -354,17 +356,17 @@ const FOOT = [
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href==="/explore" && ["/mindshare","/contribute"].includes(path)));
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip pb-20 lg:pb-0">
       <ServerError />
       <header className="sticky top-0 z-40 border-b border-line bg-canvas">
-        <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="mx-auto grid h-14 max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-4 sm:px-6 lg:grid-cols-[auto_1fr_auto]">
           <Link href="/" className="flex w-fit items-center gap-2 text-[17px] font-semibold tracking-[-0.03em]">
             <Mark />
             <span className="max-[359px]:sr-only">RialFi</span>
           </Link>
-          <nav aria-label="Main" className="hidden h-14 items-stretch gap-6 lg:flex">
+          <nav aria-label="Main" className="hidden h-14 items-stretch justify-center gap-4 xl:gap-6 lg:flex">
             {NAV.map((n) => (
               <Link
                 key={n.href}
@@ -388,7 +390,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <AccountDeletedNotice />
       <WalletDialog />
       <nav aria-label="Main" data-tabbar className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-5">
+        <div className="mx-auto grid max-w-xl grid-cols-6">
           {NAV.map((n) => (
             <Link
               key={n.href}
@@ -398,7 +400,7 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               {active(n.href) && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 bg-ink" />}
               <Icon d={n.icon} />
-              {n.label}
+              {n.href==="/leaderboard" ? "Ranks" : n.href==="/campaigns" ? "Briefs" : n.label}
             </Link>
           ))}
         </div>

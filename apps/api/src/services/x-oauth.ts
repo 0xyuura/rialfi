@@ -4,6 +4,7 @@
  * the server swaps the code for a token, reads GET /2/users/me once (name, picture, banner and bio), links that account and forgets the token.
  * Scopes are the two users/me needs: users.read and tweet.read. RialFi never posts or reads a timeline.
  */
+import {communityLogin} from "./community";
 import { createHash, randomBytes } from "node:crypto";
 import { keccak256, toHex, type Hex } from "viem";
 import { formatRlo } from "@rialfi/core";
@@ -209,8 +210,7 @@ export async function finishXSignIn(ctx: Ctx, q: { state?: string; code?: string
 
 /**
  * Continue with X, after X answered: sign in the creator whose wallet holds this X account, refreshing the
- * name, picture, banner and bio from X. An X account no wallet holds yet is sent back with x=unlinked: the
- * first sign-in has to be with the wallet, which then links X once.
+ * name, picture, banner and bio from X. New X accounts may contribute before linking a wallet.
  */
 async function finishXLogin(
   ctx: Ctx,
@@ -233,7 +233,10 @@ async function finishXLogin(
      WHERE si.platform='x_manual' AND si.platform_user_id=$1 AND si.is_active AND si.proof_method=$2 LIMIT 1`,
     [user.id, X_OAUTH],
   );
-  if (!row) return back("unlinked");
+  if (!row) {
+    const session = await communityLogin(ctx,{id:user.id,handle:user.username});
+    return {...back("signedin"),session};
+  }
   if (row.suspended) return back("failed");
   await ctx.db.query(
     "UPDATE creators SET avatar_media_id=NULL, updated_at=NOW() WHERE id=$1",
