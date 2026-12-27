@@ -205,7 +205,7 @@ export default function CampaignDetail() {
                 <BriefParts c={c} />
               </div>
               <div className="space-y-6">
-                <PostNeeds key={c.slug} knowledge={c.knowledgeBase || c.briefMarkdown} example={c.examplePost} needs={c.postNeeds ?? { mention: c.mustMention ?? [] }} avoid={c.avoid} />
+                <PostNeeds key={c.slug} topic={c.topic ?? c.slug} knowledge={c.knowledgeBase || c.briefMarkdown} example={c.examplePost} needs={c.postNeeds ?? { mention: c.mustMention ?? [] }} avoid={c.avoid} />
                 <Card>
                   <PanelHead title="How to take part" />
                   {paused ? <p className="mt-3 text-sm">Live AI scoring is paused. Check your draft here for free or <Link className="underline" href="/contribute">submit proof of contribution</Link>.</p> : <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm marker:text-muted">

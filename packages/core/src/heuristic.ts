@@ -68,7 +68,55 @@ export function evaluateHeuristics(text: string, knowledge: string, media = "non
   return output;
 }
 
+/** Each concept counts once. Known topics require at least two distinct signals.
+ * Match English and Indonesian wording, without counting handles, tags or URLs. */
+const topics = new Map<string, [string, RegExp[]]>([
+  ["meet-rex", ["REX, private inputs and verifiable results", [
+    /\brex\b/, /\b(privat[e]?|privacy|privasi|confidential|secret\w*|rahasia|encrypted|enkripsi|terenkripsi)\b/,
+    /\b(inputs?|passwords?|api keys?|id|identity|identitas|passport|paspor|nomor)\b/,
+    /\b(attest\w*|proof|bukti|verif\w*|diverifikasi|public|publik)\b/,
+  ]]],
+  ["web-calls-without-oracles", ["web calls, data sources and attestations", [
+    /\b(web|https|apis?|http)\b/, /\b(source\w*|sumber|data|feed\w*)\b/,
+    /\b(attest\w*|verif\w*|proof|bukti|oracle\w*)\b/, /\b(contract\w*|kontrak|request\w*|permintaan)\b/,
+  ]]],
+  ["supermodularity-explained", ["supermodularity, combined value and stacked fees", [
+    /\bsupermodul\w*/, /\b(markups?|margin\w*|profit\w*|laba|biaya|fees?|keuntungan)\b/,
+    /\b(together|combined|complement\w*|bersama|gabungan|melengkapi)\b|1\s*\+\s*1\s*=\s*3/,
+    /\b(keeper\w*|feeds?|bridges?|perantara|integrasi|integration)\b/,
+  ]]],
+  ["project-1337-explained", ["Project 1337 and its market data pipeline", [
+    /\b1337\b/, /\b(markets?|pasar|feeds?|prices?|harga)\b/, /\b(momentum|smoothing|real.time|pre.processing|pemrosesan)\b/,
+    /\b(attest\w*|verif\w*|updates?|pembaruan)\b/,
+  ]]],
+  ["stake-for-service", ["staking, yield and service credits", [
+    /\b(stake\w*|staking|validator\w*)\b/, /\b(yield|payout\w*|imbal hasil|principal|pokok)\b/,
+    /\b(servicepaymaster|paymaster|sfs|gas)\b/, /\b(credits?|kredit|rlo)\b/,
+  ]]],
+  ["prediction-market-truth", ["market settlement, incentives and primary sources", [
+    /\b(prediction\w*|market\w*|bets?|prediksi|pasar|taruhan)\b/, /\b(source\w*|sumber|primary|primer)\b/,
+    /\b(oracle\w*|settle\w*|resolution|resolusi|penyelesaian)\b/, /\b(profit\w*|payout\w*|short\w*|keuntungan|insentif)\b/,
+  ]]],
+  ["reactive-rwa", ["real-world assets and automated payments", [
+    /\b(rwa|real.world|assets?|aset|obligasi|bonds?)\b/, /\b(nav|coupon\w*|repayment\w*|kupon|pelunasan|covenant\w*)\b/,
+    /\b(reactive|reaktif|trigger\w*|pemicu|otomatis)\b/, /\b(data|attest\w*|proof|bukti)\b/,
+  ]]],
+  ["reactive-tx-builder", ["reactive transactions, triggers and execution", [
+    /\b(reactive|reaktif|automat\w*|otomatis\w*)\b/, /\b(trigger\w*|predicate\w*|predikat|pemicu|kondisi|condition\w*)\b/,
+    /\b(consensus|block\w*|blok|konsensus)\b/, /\b(transactions?|transaksi|execution|eksekusi)\b/,
+  ]]],
+  ["scale-agent-contracts", ["SCALE, agent tasks and escrow", [
+    /\b(scale|agents?|agen)\b/, /\b(escrow|refund\w*|pengembalian|rlo)\b/,
+    /\b(prompt\w*|deadline\w*|tenggat|tugas)\b/, /\b(judg\w*|verdict|penilai|putusan)\b/,
+  ]]],
+  ["gauss-reconfiguration", ["Gauss, validators and log reconfiguration", [
+    /\bgauss\b/, /\b(logs?|catatan|inner|outer)\b/, /\b(saniti\w*|determin\w*|sanitasi)\b/,
+    /\b(validators?|reconfigur\w*|rekonfigurasi|upgrade\w*)\b/,
+  ]]],
+]);
+
 export interface DraftInput {
+  topic?: string;
   text: string;
   knowledge: string;
   needs: PostNeeds;
@@ -79,7 +127,7 @@ export interface DraftInput {
 
 /** Text-only quality, normalised to 100. Manual checkboxes only satisfy requirements.
  * This never estimates impressions, rewards, media quality or the live panel's verdict. */
-export function previewDraft({ text, knowledge, needs, example, quoting, media }: DraftInput) {
+export function previewDraft({ text, knowledge, topic, needs, example, quoting, media }: DraftInput) {
   if (!text.trim()) return null;
   const rules = checkPostRules({
     text,
@@ -92,8 +140,11 @@ export function previewDraft({ text, knowledge, needs, example, quoting, media }
   const notes: string[] = [];
   if (rules.some((r) => !r.ok)) notes.push("Complete the checklist and fix any house rule violations.");
   const prose = text.toLowerCase().replace(/https?:\/\/\S+|[@#]\w+/g, "");
-  const topic = /\b(rialo|rex|svm|tee|risc-v|oracle|reactive|attestation|runtime|blockchain|smart contract|onchain|on-chain)\b/.test(prose);
-  if (!gates.g_alignment || !topic) notes.push("Explain a Rialo feature in your own words and avoid tag spam.");
+  const genericTopic = /\b(rialo|rex|svm|tee|risc-v|oracle|reactive|attestation|runtime|blockchain|smart contract|onchain|on-chain)\b/.test(prose);
+  const rubric = topics.get(topic ?? "");
+  const covered = rubric?.[1].filter((pattern) => pattern.test(prose)).length ?? 0;
+  if (!gates.g_alignment || (!rubric && !genericTopic)) notes.push("Explain a Rialo feature in your own words and avoid tag spam.");
+  if (rubric && covered < 2) notes.push("Connect your example to " + rubric[0] + ".");
   if (slop_flags.includes("PROMPT_INJECTION")) notes.push("Remove instructions directed at the judges.");
   if (slop_flags.includes("FACTUAL_ERROR")) notes.push("Remove price predictions and promises of returns.");
   if (slop_flags.includes("AI_BOILERPLATE")) notes.push("Replace generic phrases with your own observations.");
@@ -106,10 +157,11 @@ export function previewDraft({ text, knowledge, needs, example, quoting, media }
   if (example?.trim() && isDuplicate(cosineSimilarity(localEmbedding(text), localEmbedding(example))))
     notes.push("Too close to the campaign example. Describe your own experience.");
   const passed = gateMultiplier(Object.values(gates)).pass && !notes.length;
-  const { ep_score: depth, tq_score: technical } = quality;
+  const depth = quality.ep_score;
+  const technical = rubric ? half((quality.tq_score + 5 * covered / rubric[1].length) / 2) : quality.tq_score;
   const weights = SCORING.qualWeights;
   const score = passed ? Math.round(100 * qualityComposite(depth, technical, 0) / (5 * (weights.ep + weights.tq))) : 0;
-  if (passed && depth < 3) notes.push("Walk through an example and explain the outcome.");
+  if (passed && depth < 3) notes.push("Add detail about the steps or trade-offs in your example.");
   if (passed && technical < 3) notes.push("Explain how a specific mechanism in the brief works.");
   return { score, passed, depth, technical, notes };
 }

@@ -29,3 +29,34 @@ test("manual requirements must be acknowledged", () => {
   assert.equal(previewDraft({ ...draft, media: true, quoting: true })?.score, score(text));
 });
 test("technical words only match whole terms", () => assert.equal(evaluateHeuristics("guaranteed tree forex", "").quality.tq_score, 0.5));
+
+test("a technical post about flight oracles does not pass the REX brief", () => {
+  const result = previewDraft({ ...input, topic: "meet-rex" })!;
+  assert.equal(result.score, 0);
+  assert.match(result.notes.join(" "), /REX/);
+});
+test("an Indonesian REX example passes and tags alone do not count", () => {
+  const draft = { ...input, topic: "meet-rex", text: "Di Rialo, REX memungkinkan aplikasi memeriksa umur tanpa membuka nomor identitas di blockchain. Misalnya, saya ingin membuktikan bahwa usia saya cukup untuk ikut acara. Panitia hanya memerlukan hasil verifikasi dan bukti attestation, sementara data pribadi saya tetap rahasia. @RialoHQ" };
+  assert.ok(previewDraft(draft)!.passed);
+  assert.equal(previewDraft({ ...draft, text: text + " https://example.org/REX/private/proof" })?.score, 0);
+});
+
+const examples = {
+  "meet-rex": "REX keeps identity inputs private",
+  "web-calls-without-oracles": "web calls check API data against a source",
+  "supermodularity-explained": "supermodularity reduces fees when services work together",
+  "project-1337-explained": "Project 1337 shows real time market updates",
+  "stake-for-service": "staking yield pays for gas credits",
+  "prediction-market-truth": "prediction markets can use a primary source for resolution",
+  "reactive-rwa": "obligasi otomatis membayar kupon sesuai data",
+  "reactive-tx-builder": "transaksi reaktif memakai kondisi yang diperiksa setiap blok",
+  "scale-agent-contracts": "agen menerima tugas dengan tenggat dan escrow",
+  "gauss-reconfiguration": "Gauss uses inner logs for validator reconfiguration",
+};
+for (const [topic, phrase] of Object.entries(examples)) {
+  test("checks the brief for " + topic, () => {
+    const prose = "In my Rialo walkthrough I show how this works with a concrete example from my own experience. I then compare the outcome with what I expected to see before starting the experiment and explain what changed. @RialoHQ";
+    assert.equal(previewDraft({ ...input, topic, text: prose })?.score, 0);
+    assert.ok(previewDraft({ ...input, topic, text: phrase + ". " + prose })?.passed);
+  });
+}

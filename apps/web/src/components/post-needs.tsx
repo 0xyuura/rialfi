@@ -51,13 +51,13 @@ function Mark({ state }: { state: "ok" | "fail" | "open" }) {
  * "Your post needs": what this campaign asks every post to include, the house rules, and a draft checker that
  * runs the same rules the submit step runs, so a writer finds out before posting, not after paying.
  */
-export function PostNeeds({ needs, alsoDo = [], avoid = [], knowledge, example }: { needs: Needs; knowledge?: string; example?: string | null; alsoDo?: string[]; avoid?: string[] }) {
+export function PostNeeds({ needs, alsoDo = [], avoid = [], knowledge, topic, example }: { needs: Needs; knowledge?: string; topic?: string; example?: string | null; alsoDo?: string[]; avoid?: string[] }) {
   const [draft, setDraft] = useState("");
   const [quoting, setQuoting] = useState(false);
   const [media, setMedia] = useState(false);
   const estimate = useMemo(
-    () => knowledge ? previewDraft({ text: draft, needs, knowledge, example, media, quoting }) : null,
-    [draft, needs, knowledge, example, media, quoting],
+    () => knowledge ? previewDraft({ text: draft, needs, knowledge, topic, example, media, quoting }) : null,
+    [draft, needs, knowledge, topic, example, media, quoting],
   );
   const items = needsChecklist(needs);
   const written = draft.trim().length > 0;
