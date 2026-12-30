@@ -32,8 +32,7 @@ It installs packages if needed, migrates, starts anvil, deploys every contract, 
 
 One Vercel project serves both the web app and the API: `apps/web/src/app/api/[[...path]]/route.ts` mounts the API at `/api`,
 and a worker pass runs after each response (there are no background processes on Vercel). A hosted deploy has no local chain,
-so it runs as a demo: post snapshots typed in by hand, the offline judges, and `$RLO` simulated in a ledger. The banner on
-every page says so.
+so it runs as a demo: post snapshots typed in by hand, the offline judges, and `$RLO` simulated in a ledger. The practice banner identifies local scoring.
 
 1. On vercel.com: **Add New → Project**, import this GitHub repository, and set **Root Directory** to `apps/web`.
    The build command comes from `apps/web/vercel.json`: it migrates and seeds the database, then builds Next.js.
@@ -105,7 +104,7 @@ curl -X POST -H "x-admin-token: $ADMIN_TOKEN" http://localhost:8787/v1/admin/sna
 | `JWT_SECRET`, `ADMIN_TOKEN` | session signing; `x-admin-token` for campaign create / snapshot and leaderboard admin routes |
 | `RPC_URL`, `SCORER_PRIVATE_KEY` and `DEPLOYMENT_JSON` (or `CHAIN_ID` / `DEPLOYMENT_FILE`) | on-chain mode: $RLO is the ERC-20 token. Grants and check-in rewards are sent from the scorer key; post fees are wallet transfers to the deployment's `Treasury` (the scorer when absent). Without them $RLO is an in-app balance |
 | `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `OPENAI_API_KEY` (or `OPEN_WEIGHTS_API_KEY` + `OPEN_WEIGHTS_BASE_URL`) | real 3-model panel |
-| `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override model ids (Claude: `claude-sonnet-5-5` panel, `claude-opus-5-5` escalation) |
+| `PANEL_MODEL_*`, `ESCALATION_MODEL_*` | override panel and escalation model IDs |
 | `FARCASTER_HUB_URL`, `DEFAULT_KB` | adapter hub, default knowledge base |
 | `WORKER_INTERVAL_MS`, `DISABLE_WORKER=1` | worker loop |
 | `WALLETCONNECT_PROJECT_ID` | Reown project id; shows the WalletConnect (QR) option. Public value, add the site domain to its allowlist on Reown |
@@ -113,10 +112,10 @@ curl -X POST -H "x-admin-token: $ADMIN_TOKEN" http://localhost:8787/v1/admin/sna
 | `X_REDIRECT_URI`, `APP_ORIGIN`, `API_PATH_PREFIX` | override the callback URL, the site users return to, and the API mount path (`/api` on Vercel) |
 | **Dev-only flags** | `DEMO_MODE` (paste post text instead of fetching), `ALLOW_HEURISTIC_PANEL` (offline deterministic judges), `ALLOW_SIMULATED_RLO`, `DEV_FAUCET` |
 
-Agent browser (optional): `pnpm camofox` starts [camofox-browser](https://github.com/jo-inc/camofox-browser) on
-`127.0.0.1:9377` for the `camofox-browser` MCP tools in `.mcp.json`. See `.claude/skills/camofox-browser/SKILL.md`.
+For local browser tests, `pnpm camofox` starts [camofox-browser](https://github.com/jo-inc/camofox-browser)
+on `127.0.0.1:9377` using `.mcp.json`. Keep the port local. Do not deploy this service to Vercel, automate X, scrape timelines, or collect engagement through the browser.
 
-The web app reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`). The UI shows a banner whenever a dev flag is on.
+The web app reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8787`). The practice banner appears when scoring uses local rules.
 
 ## Tests
 
@@ -156,7 +155,7 @@ free check-in → voucher submit → Boosted upgrade (permit) → $RLO deposit s
 
 - Contracts are EVM reference Solidity; Rialo itself is SVM/RISC-V, so porting is future work. The TEE attestation is stubbed with the scorer key's signature.
 - The dispute bond is paid in `$RLO` (approve + `openDispute`), not in a native token.
-- No `temperature` is sent to Claude (rejected by current models); Claude calls use structured JSON output plus server-side refusal fallback.
+- The Anthropic evaluator omits `temperature` and uses structured JSON output with a fallback for model refusals.
 - Gemini/OpenAI model ids are defaults and not verified against live APIs. The heuristic panel is for offline dev only.
 - The slash ledger row records amount 0 because the funds go on-chain (burn + pool), not back to the user.
 - On-chain appeals need a published snapshot that includes the post (the next 6-hour sync). Off chain an appeal opens right after scoring.

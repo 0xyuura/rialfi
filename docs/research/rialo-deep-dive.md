@@ -4,7 +4,7 @@ Diambil 18 Desember 2026 lewat camofox-browser dari rialo.io: 18 post (docs dan 
 Setiap klaim di bawah ditandai dengan sumbernya: `rialo.io/posts/<slug>`, atau `rialo.io/for-devs` untuk Dev Portal.
 
 Yang tidak bisa dibaca:
-- **x.com/RialoHQ**: tidak dibuka. Aturan repo ini (`.claude/skills/camofox-browser`, rialfi-spec AC-01) melarang otomasi dan scraping X.
+- **x.com/RialoHQ**: tidak dibuka. Aturan repo ini (rialfi-spec AC-01) melarang otomasi dan scraping X.
 - **reddit.com/r/Rialo**: layanan environment menolak menambahkan host reddit ke jaringan, jadi tidak terbaca.
 - **github.com/rialo**: hanya berisi satu repo `Tutorial` yang kosong (cuma `.gitattributes` dan `.gitignore`).
 

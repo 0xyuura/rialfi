@@ -50,6 +50,8 @@ function useBoard(version: number) {
   return { ...first, entries, loadMore, loadingMore };
 }
 
+const circlesEnabled = false;
+
 export default function Leaderboard() {
   const w = useWallet();
   const now = useNow();
@@ -111,13 +113,19 @@ export default function Leaderboard() {
             <Tabs
               tabs={[
                 { id: "creators", label: "Creators" },
-                { id: "circles", label: "Circles" },
+                { id: "circles", label: circlesEnabled ? "Circles" : "Circles (Coming soon)" },
               ]}
               value={view}
               onChange={setView}
             />
           </div>
-          {view === "circles" ? <CircleBoard version={version} /> : <Board board={board} me={w.address} />}
+          {view === "creators" ? (
+            <Board board={board} me={w.address} />
+          ) : circlesEnabled ? (
+            <CircleBoard version={version} />
+          ) : (
+            <Empty title="Circles">Coming soon</Empty>
+          )}
         </div>
         <aside className="min-w-0 space-y-6">
           <Standing data={data} />

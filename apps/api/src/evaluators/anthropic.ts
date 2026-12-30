@@ -1,6 +1,6 @@
 /**
- * Panel member A — Claude (Anthropic SDK).
- * Determinism comes from strict structured output + schema validation; current Claude models reject
+ * Panel member A uses the Anthropic SDK.
+ * Determinism comes from strict structured output + schema validation; the configured models reject
  * non-default sampling params, so the spec's `temperature = 0.1` is intentionally not sent.
  */
 import Anthropic from "@anthropic-ai/sdk";

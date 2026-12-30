@@ -181,9 +181,6 @@ view (`components/fx-root.tsx`, rules in `globals.css` under "entrances"):
 - Easing: `cubic-bezier(0.23, 1, 0.32, 1)` for entrances, `cubic-bezier(0.65, 0, 0.35, 1)` for the drawn
   outline. Boards finish inside about 0.9 s, figures inside about 1.2 s.
 
-Project skills used for this: `frontend-design` (Anthropic), `emil-design-eng` and `choreograph`
-(Emil Kowalski), in `.claude/skills`.
-
 ## Not allowed
 
 Gradient text, gradient-filled cards, glass or blurred panels, glows, blobs, pointer spotlights, border

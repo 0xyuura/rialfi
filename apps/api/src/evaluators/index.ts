@@ -18,7 +18,7 @@ export interface Panel {
 }
 
 /**
- * Round 1: Claude + Gemini + OpenAI/open-weights. Round 2 adds two more models.
+ * Round 1: Anthropic + Gemini + OpenAI/open-weights. Round 2 adds two more models.
  * Otherwise try Gateway. Only an explicitly enabled offline demo may use heuristics.
  */
 export function createPanel(cfg: Config, env = process.env): Panel {

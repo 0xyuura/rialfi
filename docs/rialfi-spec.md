@@ -422,7 +422,7 @@ Menangani banding kreator maupun laporan anti-abuse komunitas secara optimistik 
 ### 7.1 Konfigurasi Panel & Konsensus
 
 - **Panel Ronde 1 (3 Model Heterogen, `temperature = 0.1`, JSON strict mode)**:
-  - Model A: Claude Sonnet-class (Anthropic)
+  - Model A: Anthropic (kelas Sonnet)
   - Model B: Gemini Pro-class (Google)
   - Model C: GPT-4.1/5-class atau Llama-3.3/DeepSeek-V3 (OpenAI / Open-Weights di TEE)
 - **Aturan Agregasi**:

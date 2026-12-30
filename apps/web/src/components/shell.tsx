@@ -326,10 +326,17 @@ function WalletButton() {
   );
 }
 
-/** Shown only when the web app cannot reach the API, so a blank page is never left unexplained. */
+/** Report connection failures and label practice scores. */
 function ServerError() {
   const w = useWallet();
-  if (!w.configError) return w.config && w.config.panelMode!=="live" ? <div role="status" className="bg-sunken p-2 text-center text-xs">{w.config.panelMode==="heuristic"?"Practice mode. Scores use local rules and stay out of Explore.":"AI scoring is paused. Browsing and project contributions are open."}</div> : null;
+  if (!w.configError) {
+    if (w.config?.panelMode !== "heuristic") return null;
+    return (
+      <div role="status" className="bg-sunken p-2 text-center text-xs">
+        Practice mode. Scores use local rules and stay out of Explore.
+      </div>
+    );
+  }
   return (
     <div className="bg-red-soft text-red">
       <div className="mx-auto max-w-6xl px-4 py-2 text-sm sm:px-6">Cannot reach the RialFi server: {w.configError}</div>
